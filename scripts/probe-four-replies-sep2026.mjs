@@ -57,7 +57,7 @@ import { printSearchAnalyticsNotice } from './lib/probe-search-notice.mjs';
 const require = createRequire(import.meta.url);
 
 const argv = new Set(process.argv.slice(2));
-const API = process.env.PROBE_API || 'https://ink-backend-sg.onrender.com';
+const API = process.env.PROBE_API || 'https://api.inkcartridges.co.nz';
 const SITE = (process.env.PROBE_SITE || 'https://www.inkcartridges.co.nz').replace(/\/+$/, '');
 const BASE = (process.env.PROBE_BASE || SITE).replace(/\/+$/, '');
 const SUPABASE = process.env.SUPABASE_URL || 'https://lmdlgldjgcanknsjrcxh.supabase.co';

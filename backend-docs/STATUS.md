@@ -1,11 +1,18 @@
 # Backend correspondence — status index
 
-Audited **2026-09-09**; restructured **2026-10-15** (owner): one outgoing file, answered docs deleted. Last updated **2026-11-28**.
+Audited **2026-09-09**; restructured **2026-10-15** (owner): one outgoing file, answered docs deleted. Last updated **2026-11-30**.
 `outbox/` = what we still need from the backend. `inbox/` = what the backend sent us. See `README.md`.
 
 ---
 
 ## `outbox/` — the ONE outgoing file
+
+**2026-11-30:** `outbox/fe-reply-2026-11-29.md` — **NOT sent.** Answers `inbox/backend-update-2026-11-29.md` (coupon refusals ERR-410,
+consent 0030 ERR-407, admin grants ERR-406, patch series rebuilt ERR-408, Render address ERR-409) and the 27 Nov note. Asks: resend patches
+0011/0013/0016/0023/0024/0026/0029 + `fe-qa-patches-2026-11-28.md`; missing-compatibility count on diagnostics; `compatible_printer_count` on
+admin list rows; "Cookie settings" in the bot footer; current `fe-p1-bundle.md` §7 + sample URLs for 27 Nov claims 1/3; optional
+`localhost:*` CORS. Gives: Vercel team slug `omivies-projects`; the three `/privacy` §6 paragraphs for their bot copy (send with the
+0030 go-live date).
 
 **2026-11-26:** `outbox/backend-asks-2026-11-26-dashboard-followup.md` — §1–§6 **ANSWERED** by
 `inbox/backend-asks-2026-11-26-dashboard-followup-backend-response.md` (`bc40b01`, migration 221) and deleted from the file;

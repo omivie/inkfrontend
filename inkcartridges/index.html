@@ -30,8 +30,8 @@
     <title>Ink Cartridges NZ — Genuine &amp; Compatible | InkCartridges.co.nz</title>
 
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-YJXTSGLM28"></script>
-    <script src="/js/gtag.js?v=e974b7a3" defer></script>
-    <script defer src="/js/consent-banner.js?v=dbc6e734"></script>
+    <script src="/js/gtag.js?v=f832adab" defer></script>
+    <script defer src="/js/consent-banner.js?v=1d0504d3"></script>
 
     <link rel="preconnect" href="https://api.inkcartridges.co.nz">
     <link rel="preload" href="/assets/images/hero-background-phone.webp" as="image" type="image/webp" media="(max-width: 768px)" fetchpriority="high">
@@ -471,7 +471,13 @@
                                     placeholder="e.g. HP 63, TN-2450, CLI-681..."
                                     autocomplete="off"
                                     maxlength="100"
+                                    required
+                                    pattern=".*\S.*"
+                                    title="Enter the cartridge number"
                                 >
+                                <!-- Patch 0022 (ERR-408): an empty or spaces-only submit stays
+                                     here and the browser focuses this field — native validation,
+                                     no script. -->
                                 <button type="submit" class="btn btn--primary btn--large ink-finder__cartridge-btn">
                                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                                     Search
@@ -575,18 +581,18 @@
 
     <footer class="site-footer"><noscript><p>InkCartridges.co.nz is operated by Office Consumables Ltd (NZBN 9429033934204, GST 94-509-459). Phone <a href="tel:0274740115">027 474 0115</a> &mdash; Email <a href="mailto:support@inkcartridges.co.nz">support@inkcartridges.co.nz</a> &mdash; 37A Archibald Road, Kelston, Auckland 0602, New Zealand.</p></noscript></footer>
 
-    <script defer src="/js/config.js?v=32c37d87"></script>
+    <script defer src="/js/config.js?v=a6f21280"></script>
     <script defer src="/js/security.js?v=258e462a"></script>
     <script defer src="/js/utils.js?v=f0d29e78"></script>
-    <script defer src="/js/api.js?v=7e71cda7"></script>
+    <script defer src="/js/api.js?v=91122338"></script>
     <script defer src="/js/seo-meta.js?v=a3856e52"></script>
-    <script defer src="/js/auth.js?v=6dd8f705"></script>
+    <script defer src="/js/auth.js?v=53e5098e"></script>
     <script defer src="/js/business.js?v=cb786305"></script>
     <script defer src="/js/products.js?v=dcc4b979"></script>
     <link rel="prefetch" href="/js/search.js?v=d5e6325f" as="script">
-    <script defer src="/js/main.js?v=f19d9306"></script>
-    <script defer src="/js/legal-config.js?v=51bcb348"></script>
-    <script defer src="/js/footer.js?v=0d5c3db4"></script>
+    <script defer src="/js/main.js?v=2e9aad4d"></script>
+    <script defer src="/js/legal-config.js?v=49c6df5d"></script>
+    <script defer src="/js/footer.js?v=0b2ff9b5"></script>
     <script defer src="/js/mega-nav.js?v=41f146a4"></script>
     <script defer src="/js/landing.js?v=93cfdc87"></script>
     <script defer src="/js/modern-effects.js?v=2a4368fc"></script>
@@ -597,6 +603,6 @@
     <script defer src="/js/ink-finder.js?v=0b06e5d7"></script>
     <script defer src="/js/printer-data.js?v=2431d3ae"></script>
     <script defer src="/js/analytics.js?v=8c9ee196"></script>
-    <script defer src="/js/site-guard.js?v=fcfda757"></script>
+    <script defer src="/js/site-guard.js?v=1dc5a39a"></script>
 </body>
 </html>

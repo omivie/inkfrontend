@@ -64,7 +64,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ARGS = process.argv.slice(2);
 const FAST = ARGS.includes('--fast');
 
-const BASE = process.env.API_BASE || 'https://ink-backend-sg.onrender.com';
+const BASE = process.env.API_BASE || 'https://api.inkcartridges.co.nz';
 const SUPABASE = process.env.SUPABASE_URL || 'https://lmdlgldjgcanknsjrcxh.supabase.co';
 const ANON = process.env.SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxtZGxnbGRqZ2Nhbmtuc2pyY3hoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njc1MTg1NjksImV4cCI6MjA4MzA5NDU2OX0.7Wk6k6avT5AUJnTkJ5VKlzJ54Tm6lbdx9WPnJsXb5Mo';
 
@@ -212,7 +212,11 @@ async function main() {
   const selectCols = shippedSelectCols();
   let supabaseLegHealthy = null;
   if (!selectCols) {
-    skip('read the shipped selectCols', 'could not find `const selectCols = \'…\'` in pages/products.js — the probe would be measuring a guess');
+    // ERR-406 (29 Nov 2026): the direct-Supabase leg was DELETED — it was
+    // refused on every load (cost_price since ERR-170/220; supplier,
+    // supplier_sku, reviewed_by_email, internal_notes since migrations
+    // 226/228). The list reads only /api/admin/products, which §2 checks.
+    console.log('  \x1b[90mretired: pages/products.js has no direct products select any more (ERR-406) — nothing to measure here\x1b[0m');
   } else {
     const cols = splitSelect(selectCols);
     console.log(`  \x1b[90m${cols.length} columns/embeds, read from pages/products.js\x1b[0m`);

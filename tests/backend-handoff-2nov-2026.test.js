@@ -188,12 +188,13 @@ test('46 the writer sets text, never HTML; the slot is printer-page + in-stock o
 
 test('50 the policy date is the publish day, in the config and in every static fallback', () => {
     const cfg = read('js/legal-config.js');
-    assert.match(cfg, /policyEffectiveDate:\s*'2026-11-07'/);
-    assert.match(cfg, /policyVersion:\s*'2026\.11'/);
+    // Bumped by patch 0030 (ERR-407) to the day it goes live.
+    assert.match(cfg, /policyEffectiveDate:\s*'2026-11-30'/);
+    assert.match(cfg, /policyVersion:\s*'2026\.11\.2'/);
     for (const f of ['privacy', 'terms', 'returns', 'shipping', 'genuine-vs-compatible']) {
         const html = read(`html/${f}.html`);
-        assert.match(html, /data-legal-bind="policy-date">7 November 2026</, f);
-        assert.match(html, /data-legal-bind="policy-version">2026\.11</, f);
+        assert.match(html, /data-legal-bind="policy-date">30 November 2026</, f);
+        assert.match(html, /data-legal-bind="policy-version">2026\.11\.2</, f);
     }
 });
 

@@ -60,7 +60,10 @@ const COST_COLUMNS = ['cost_price', 'profit_ex_gst', 'margin_pct'];
  * /api/admin/products (tracked as BF-044). Until then this entry documents the
  * exception; it must not grow.
  */
-const ALLOWED = new Set(['pages/products.js']);
+// EMPTY since ERR-406 (29 Nov 2026): the products list's direct select — the
+// one documented exception — was refused on every load (phase 2 of the revoke
+// landed, ERR-220) and is deleted; the list reads only /api/admin/products.
+const ALLOWED = new Set();
 
 function adminJsFiles() {
     const out = [];
@@ -119,6 +122,7 @@ test('the documented exception is still real — the allowlist must not outlive 
     // reads as a live exception while quietly permitting nothing, and the next
     // person adds to it instead of deleting it. (ERR-063 was an allowlist that
     // silently stopped covering what it claimed to.)
+    assert.equal(ALLOWED.size, 0, 'cost_price is backend-only; no direct read may be allowlisted again (ERR-406)');
     for (const rel of ALLOWED) {
         const src = stripComments(fs.readFileSync(path.join(ADMIN, rel), 'utf8'));
         const stillReads = selectArgs(src).some((arg) => /\bcost_price\b/.test(arg));

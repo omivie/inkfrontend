@@ -36,7 +36,7 @@ import { chromium } from 'playwright';
 import { PHONE, IPHONE_UA } from './lib/mobile-viewports.mjs';
 
 const BASE = (process.env.PROBE_BASE || 'http://localhost:3000').replace(/\/+$/, '');
-const API = process.env.PROBE_API || 'https://ink-backend-sg.onrender.com';
+const API = process.env.PROBE_API || 'https://api.inkcartridges.co.nz';
 const DESKTOP = { width: 1440, height: 900 };
 // The handoff named CLC73BK and "for example CTN2450" — CTN2450 is a 404
 // (measured 2026-09-28), so the toner check uses two live compatible toners.

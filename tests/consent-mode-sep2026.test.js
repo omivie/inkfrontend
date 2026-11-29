@@ -118,7 +118,7 @@ test('§1 the banner tag is deferred — root 404.html does not defer its siblin
 
 /** The smallest DOM that consent-banner.js can actually run against. */
 function makeEnv({ pathname = '/checkout', stored = null, storedVersion = null,
-    withCustomEvent = true } = {}) {
+    withCustomEvent = true, cookies = '' } = {}) {
     const store = new Map();
     if (stored !== null) store.set('cookie_consent', stored);
     if (storedVersion !== null) store.set('cookie_consent_v', storedVersion);
@@ -166,22 +166,28 @@ function makeEnv({ pathname = '/checkout', stored = null, storedVersion = null,
 
     const body = new El('body');
     const dispatched = [];
+    const cookieWrites = [];
+    const docListeners = [];
     const document = {
         readyState: 'complete',
         body,
         createElement: (t) => new El(t),
         createTextNode: (t) => { const e = new El('#text'); e.textContent = t; return e; },
         getElementById: (id) => body.find((e) => e.id === id),
-        addEventListener: () => {},
+        addEventListener: (ev, fn) => docListeners.push({ ev, fn }),
         dispatchEvent: (e) => { dispatched.push(e); return true; },
+        get cookie() { return cookies; },
+        set cookie(v) { cookieWrites.push(v); },
     };
+    let reloads = 0;
 
     const gtagCalls = [];
     const win = {
-        location: { pathname },
+        location: { pathname, hostname: 'www.inkcartridges.co.nz', reload: () => { reloads++; } },
         localStorage: {
             getItem: (k) => (store.has(k) ? store.get(k) : null),
             setItem: (k, v) => { store.set(k, String(v)); },
+            removeItem: (k) => { store.delete(k); },
         },
     };
     const ctx = {
@@ -210,8 +216,13 @@ function makeEnv({ pathname = '/checkout', stored = null, storedVersion = null,
         listeners.filter((l) => l.el === btn && l.ev === 'click').forEach((l) => l.fn());
     };
 
+    /** A click anywhere on the page, landing on `target` (delegation). */
+    const docClick = (target) => docListeners.filter((l) => l.ev === 'click')
+        .forEach((l) => l.fn({ target, preventDefault() {} }));
+
     return {
-        body, store, gtagCalls, click, win, dispatched,
+        body, store, gtagCalls, click, win, dispatched, cookieWrites, docClick,
+        reloads: () => reloads,
         banner: () => body.find((e) => e.id === 'consent-banner'),
         raw: (k) => (store.has(k) ? store.get(k) : null),
     };
@@ -261,17 +272,18 @@ test('§2 deciding removes the bar and releases the space it reserved', () => {
 
 test('§2 an existing decision shows nothing at all', () => {
     for (const v of ['accepted', 'declined']) {
-        const env = makeEnv({ stored: v, storedVersion: '1' });
+        const env = makeEnv({ stored: v, storedVersion: '2' });
         assert.equal(env.banner(), null, `re-prompted a visitor who already chose "${v}"`);
         assert.equal(env.body.classList.contains('has-consent-banner'), false);
     }
 });
 
-test('§2 a pre-existing accept with NO version key is honoured, never re-asked', () => {
-    // Absent version means version 1 — the accounts that accepted before this
-    // shipped must not be re-prompted on deploy day.
-    const env = makeEnv({ stored: 'accepted' });
-    assert.equal(env.banner(), null);
+test('§2 an accept from the analytics-only bar (no version, or v1) is asked again (0030, ERR-407)', () => {
+    // Inverted by patch 0030: that accept was given to a bar headed "Analytics
+    // cookies" whose text spoke of analytics only. It now also grants ads, so
+    // the owner chose to ask once more (backend note 29 Nov §2).
+    assert.ok(makeEnv({ stored: 'accepted' }).banner(), 'absent version = v1 = asked again');
+    assert.ok(makeEnv({ stored: 'accepted', storedVersion: '1' }).banner());
 });
 
 test('§2 admin pages are skipped', () => {
@@ -294,12 +306,18 @@ test('§2 the bar reserves its MEASURED height, not a hardcoded constant', () =>
 
 /* ── §3 SCOPE AND SHAPE ──────────────────────────────────────────────────────── */
 
-test('§3 the banner never touches ad_storage', () => {
-    // gtag.js declares only analytics_storage, so ad_storage is granted and Ads
-    // conversion tracking works. Denying it here would silently switch off the
-    // measurement ERR-224 exists to rescue.
-    assert.doesNotMatch(BANNER, /ad_storage|ad_user_data|ad_personalization/,
-        'this would disable Google Ads conversion tracking as a side effect');
+test('§3 one answer for all four types: Accept grants, Decline denies (0030, ERR-407)', () => {
+    // Inverted by patch 0030 (owner 28 Nov): the bar governs ads too.
+    for (const [label, want] of [['Accept', 'granted'], ['Decline', 'denied']]) {
+        const env = makeEnv();
+        env.click(label);
+        const update = env.gtagCalls.find((c) => c[0] === 'consent' && c[1] === 'update');
+        for (const k of ['analytics_storage', 'ad_storage', 'ad_user_data', 'ad_personalization']) {
+            assert.equal(update[2][k], want, `${label}: ${k}`);
+        }
+        const redaction = env.gtagCalls.find((c) => c[0] === 'set' && c[1] === 'ads_data_redaction');
+        assert.equal(redaction[2], want === 'denied', `${label}: ads_data_redaction`);
+    }
 });
 
 test('§3 it is a bottom bar, not a full-screen interstitial', () => {
@@ -329,6 +347,8 @@ test('§4 gtag.js still reads exactly the key and value the banner writes', () =
     const gtag = codeOnly(GTAG_SRC);
     assert.match(gtag, /localStorage\.getItem\('cookie_consent'\)\s*===\s*'accepted'/,
         'gtag.js changed its side of the contract');
+    assert.match(gtag, /localStorage\.getItem\('cookie_consent_v'\)\s*===\s*String\(CONSENT_VERSION\)/,
+        'and the version key the banner writes beside it (0030)');
     assert.match(BANNER, /'cookie_consent'/);
     assert.match(BANNER, /accepted:\s*'accepted'/);
 });
@@ -341,10 +361,13 @@ test('§4 the banner does NOT route storage through setStorage()', () => {
     assert.match(BANNER, /localStorage\.setItem\(/, 'must write storage directly');
 });
 
-test('§4 gtag.js declares only analytics_storage in its consent default', () => {
-    const dflt = GTAG_SRC.slice(GTAG_SRC.indexOf("gtag('consent', 'default'"), GTAG_SRC.indexOf('});'));
-    assert.doesNotMatch(dflt, /ad_storage/,
-        'if this ever declares ad_storage, the banner must be revisited deliberately');
+test('§4 gtag.js declares all four types in its consent default (0030, ERR-407)', () => {
+    // An undeclared type counts as GRANTED — a Decline left Ads at gcs=G1-0.
+    const at = GTAG_SRC.indexOf("gtag('consent', 'default'");
+    const dflt = GTAG_SRC.slice(at, GTAG_SRC.indexOf('});', at));
+    for (const k of ['analytics_storage', 'ad_storage', 'ad_user_data', 'ad_personalization']) {
+        assert.match(dflt, new RegExp(`${k}: granted`), `${k} must be declared from the stored decision`);
+    }
 });
 
 
@@ -526,13 +549,15 @@ test('§6 the survey is gated and the badge is NOT', () => {
 
 test('§6 it asks the question EXACTLY as gtag.js asks it', () => {
     const footer = codeOnly(FOOTER_SRC);
-    assert.match(footer, /localStorage\.getItem\('cookie_consent'\)\s*===\s*'accepted'/,
+    // Since 0030 by CALLING gtag.js's one reader (it also checks the version).
+    assert.match(footer, /typeof consentAccepted === 'function' && consentAccepted\(\) === true/,
         'a third reader of this key must not invent a fourth interpretation');
+    assert.doesNotMatch(footer, /localStorage\.getItem\('cookie_consent'\)/,
+        'no private copy of the reader');
     assert.doesNotMatch(footer, /setStorage\s*\(/,
         'setStorage() JSON-quotes; the comparison would be false for ever');
     assert.doesNotMatch(footer, /ad_storage|ad_user_data|ad_personalization/,
-        'gtag.js declares only analytics_storage, so ad_storage is granted and Ads '
-        + 'conversion tracking works — the ERR-224 rescue depends on it');
+        'consent types are gtag.js + consent-banner.js business, not the footer\'s');
 });
 
 test('§6 the pairing: the banner announces and the footer listens', () => {
@@ -565,4 +590,74 @@ test('§6 a DOM without CustomEvent still dismisses the bar and stores the decis
     assert.equal(env.raw('cookie_consent'), 'accepted', 'the decision was lost');
     assert.equal(env.banner(), null, 'the bar survived because announce() threw');
     assert.equal(env.dispatched.length, 0, 'dispatched an event with no CustomEvent');
+});
+
+
+/* ── §7 PATCH 0030 — withdraw, re-ask, reopen (owner 29 Nov 2026, ERR-407) ──── */
+
+const GTAG_VERSION = Number((GTAG_SRC.match(/var CONSENT_VERSION = (\d+);/) || [])[1]);
+const BANNER_VERSION = Number((BANNER_SRC.match(/version: (\d+),/) || [])[1]);
+
+test('§7 gtag.js CONSENT_VERSION is the pinned twin of CONSENT.version', () => {
+    assert.ok(GTAG_VERSION >= 2, 'gtag.js must carry the version');
+    assert.equal(GTAG_VERSION, BANNER_VERSION,
+        'bump both together, or gtag.js grants ads on a decision the banner treats as unanswered');
+});
+
+test('§7 Decline deletes the first-party ad cookies on host + registrable domain, and nothing else', () => {
+    const env = makeEnv({ cookies: '_gcl_au=1; _gac_UA-1=x; _uetsid=a; _uetvid=b; _ga=GA1; cart_id=9' });
+    env.store.set('_uetsid', 'a'); env.store.set('_uetsid_exp', '1'); env.store.set('_uetvid', 'b');
+    env.click('Decline');
+    const names = new Set(env.cookieWrites.map((w) => w.split('=')[0]));
+    assert.deepEqual([...names].sort(), ['_gac_UA-1', '_gcl_au', '_uetsid', '_uetvid']);
+    for (const n of names) {
+        const w = env.cookieWrites.filter((x) => x.startsWith(n + '='));
+        assert.ok(w.every((x) => /Max-Age=0; path=\//.test(x)), n);
+        assert.ok(w.some((x) => !/domain=/.test(x)), `${n}: host-only`);
+        assert.ok(w.some((x) => /domain=\.inkcartridges\.co\.nz$/.test(x)), `${n}: registrable domain`);
+    }
+    assert.equal(env.raw('_uetsid'), null);
+    assert.equal(env.raw('_uetsid_exp'), null);
+    assert.equal(env.raw('_uetvid'), null);
+});
+
+test('§7 Accept deletes nothing', () => {
+    const env = makeEnv({ cookies: '_gcl_au=1' });
+    env.click('Accept');
+    assert.deepEqual(env.cookieWrites, []);
+});
+
+test('§7 Cookie settings reopens the bar after a decision; Decline after Accept reloads (UET cannot unload)', () => {
+    const env = makeEnv({ stored: 'accepted', storedVersion: String(BANNER_VERSION) });
+    assert.equal(env.banner(), null);
+    const link = { closest: (sel) => (sel === '[data-cookie-settings]' ? link : null) };
+    env.docClick(link);
+    assert.ok(env.banner(), 'data-cookie-settings must reopen the bar');
+    env.click('Decline');
+    assert.equal(env.raw('cookie_consent'), 'declined');
+    assert.equal(env.reloads(), 1);
+});
+
+test('§7 a first Decline (no earlier Accept) does not reload', () => {
+    const env = makeEnv();
+    env.click('Decline');
+    assert.equal(env.reloads(), 0);
+});
+
+test('§7 a click elsewhere does not open the bar', () => {
+    const env = makeEnv({ stored: 'declined', storedVersion: String(BANNER_VERSION) });
+    env.docClick({ closest: () => null });
+    assert.equal(env.banner(), null);
+});
+
+test('§7 the footer and /privacy §6 carry the Cookie settings link', () => {
+    const footer = fs.readFileSync(path.join(ROOT, 'inkcartridges/js/footer.js'), 'utf8');
+    assert.match(footer, /<a href="\/privacy#cookies" data-cookie-settings>Cookie settings<\/a>/);
+    const privacy = fs.readFileSync(path.join(ROOT, 'inkcartridges/html/privacy.html'), 'utf8');
+    assert.match(privacy, /data-cookie-settings>Cookie settings<\/a>/);
+});
+
+test('§7 the bar names what Accept now covers', () => {
+    assert.match(BANNER_SRC, /heading: 'Analytics and advertising cookies'/);
+    assert.match(BANNER_SRC, /Google Ads and Microsoft Advertising/);
 });

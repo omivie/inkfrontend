@@ -13,12 +13,11 @@ const Config = {
     //    Browser→Cloudflare→Vercel→Render hop that caused /shop 504s and the
     //    long skeleton-loader hangs (api-subdomain cutover, May 2026). The apex
     //    and www origins are the two the backend CORS allow-list accepts.
-    //  • localhost / Vercel previews / anything else → Render origin direct. The
-    //    backend already accepts these origins, and this path needs no Vercel
-    //    /api rewrite (which has been removed from vercel.json).
-    API_URL: (location.hostname === 'www.inkcartridges.co.nz' || location.hostname === 'inkcartridges.co.nz')
-        ? 'https://api.inkcartridges.co.nz'
-        : 'https://ink-backend-sg.onrender.com',
+    //  • localhost / Vercel previews / anything else → the SAME api subdomain.
+    //    Until 29 Nov these went to the Render origin direct; the backend now
+    //    logs, and will refuse, calls that skip Cloudflare, and its CORS list
+    //    accepts these origins at api (backend note 29 Nov §5 item 7, ERR-409).
+    API_URL: 'https://api.inkcartridges.co.nz',
 
     // Supabase configuration
     SUPABASE_URL: 'https://lmdlgldjgcanknsjrcxh.supabase.co',

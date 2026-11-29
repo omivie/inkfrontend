@@ -195,7 +195,8 @@ const COLUMNS = {
     // that volume pricing exists. It sits last in Help, next to /quote, because
     // /quote is the intake it hands off to.
     Help: ['/track-order', '/shipping', '/returns', '/faq', '/guides', '/contact', '/quote', '/business'],
-    Company: ['/about', '/genuine-vs-compatible', '/terms', '/privacy'],
+    // '/privacy#cookies' = "Cookie settings" (patch 0030, ERR-407): reopens the cookie bar.
+    Company: ['/about', '/genuine-vs-compatible', '/terms', '/privacy', '/privacy#cookies'],
 };
 
 test('§3 the three nav columns carry exactly the links the spec lists', () => {
@@ -242,7 +243,7 @@ test('§3 every footer href resolves to a real vercel.json route', () => {
         if (href === '/') continue; // the brand logo
         // A query string (e.g. /shop?category=drums) resolves via the base route's
         // rewrite — vercel passes the query through — so match on the path only.
-        const routePath = href.split('?')[0];
+        const routePath = href.split('?')[0].split('#')[0];
         assert.ok(routes.has(routePath), `footer links to ${href}, which is not a route in vercel.json`);
     }
 });

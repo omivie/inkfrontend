@@ -42,7 +42,7 @@
         async init() {
             await this.waitForAuth();
             if (!Auth.isAuthenticated()) {
-                window.location.href = '/account/login?redirect=/account/loyalty';
+                window.location.href = Auth.loginUrl();   // keeps the query (ERR-408)
                 return;
             }
 

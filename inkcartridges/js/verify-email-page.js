@@ -1,5 +1,6 @@
-        // Update year
-        document.getElementById('current-year').textContent = new Date().getFullYear();
+        // Patch 0018 (ERR-408): this page has no #current-year (main.js fills it
+        // where it exists), and the old line threw before the listener below
+        // was registered — so the Resend button never worked.
 
         // Handle Supabase email verification callback if tokens are in URL
         document.addEventListener('DOMContentLoaded', async () => {
@@ -8,8 +9,10 @@
             const resendStatus = document.getElementById('resend-status');
 
             // Show resend button for authenticated users who haven't verified yet
+            if (!resendBtn || !resendStatus) return;
             if (typeof Auth !== 'undefined') {
-                await Auth.initialized;
+                // Auth.initialized is a boolean; readyPromise is what settles.
+                if (Auth.readyPromise) await Auth.readyPromise;
                 if (Auth.isAuthenticated()) {
                     resendBtn.style.display = '';
                 }

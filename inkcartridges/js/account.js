@@ -69,13 +69,13 @@ const AccountPage = {
             // this must not become an open redirect or a reflection sink.
             const intent = new URLSearchParams(window.location.search).get('intent');
             const tab = intent === 'signup' ? '&tab=register' : '';
-            // A scheduled-reorder outcome must survive the sign-in round trip,
-            // or a signed-out shopper never learns what their click did (ERR-300).
-            // Only an allowlisted value is carried — never the raw query.
-            const outcome = this.subscriptionOutcome();
-            const back = window.location.pathname + (outcome ? `?subscription=${outcome}` : '');
-            window.location.href = '/account/login?redirect='
-                + encodeURIComponent(back) + tab;
+            // The page's own query now survives the sign-in round trip whole
+            // (patches 0017 + 0028, ERR-408): order detail needs its ?id=, and a
+            // scheduled-reorder ?subscription= outcome (ERR-300) rides along.
+            // It is this page's own URL, same origin; the login page passes it
+            // through Security.safeRedirect, and handleSubscriptionParam still
+            // shows only allowlisted outcomes.
+            window.location.href = Auth.loginUrl(null, tab);
             return;
         }
 

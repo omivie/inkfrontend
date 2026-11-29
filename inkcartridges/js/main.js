@@ -444,6 +444,18 @@ function initNavigation() {
         }
     });
 
+    // Patch 0021 (ERR-408): Escape closes the open mobile menu and hands focus
+    // back to the toggle that opened it (WCAG 2.1.2 — no keyboard trap).
+    document.addEventListener('keydown', function(e) {
+        if (e.key !== 'Escape' || !navMenu || !navMenu.classList.contains('is-open')) return;
+        navMenu.classList.remove('is-open');
+        if (navToggle) {
+            navToggle.setAttribute('aria-expanded', 'false');
+            navToggle.focus();
+        }
+        setNavMenuBound(navMenu, false);
+    });
+
     // Orientation change / resize while open: re-measure so the bound tracks
     // the new viewport height.
     window.addEventListener('resize', function() {

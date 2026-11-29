@@ -23,7 +23,7 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 const GOOGLEBOT = 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)';
 const HUMAN = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1';
-const BACKEND = 'https://ink-backend-sg.onrender.com';
+const BACKEND = 'https://api.inkcartridges.co.nz';   // ERR-409
 const SITE = 'https://www.inkcartridges.co.nz';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -570,7 +570,8 @@ test('§10 the consent banner is one row with the short wording (every width sin
     const block = css.slice(i, css.indexOf('\n@media (min-width: 769px)', i));
     assert.doesNotMatch(css, /\.consent-banner \{[^}]*flex-direction:\s*column/, 'the 148px stack (and the corner card) are gone');
     assert.match(block, /\.consent-banner__body-long\s*\{\s*display:\s*none/);
-    assert.match(read('js/consent-banner.js'), /bodyShort: 'We use analytics cookies\.'/);
+    // Patch 0030 (ERR-407): the bar now covers ads too, still one short line.
+    assert.match(read('js/consent-banner.js'), /bodyShort: 'We use analytics and ad cookies\.'/);
 });
 
 test('§10 the phone header hides on scroll-down only when it is safe to', () => {

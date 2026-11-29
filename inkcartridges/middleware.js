@@ -1,6 +1,9 @@
-// Render Singapore since 2026-09-28 (backend handoff §0): the Oregon service
-// ink-backend-zaeq is switched off once nothing calls it. tests/backend-move-sep2026.test.js §0.
-const BACKEND = 'https://ink-backend-sg.onrender.com';
+// The api subdomain (Cloudflare in front of Render Singapore). Until 29 Nov this
+// called ink-backend-sg.onrender.com directly; the backend now logs — and will
+// refuse — calls that skip Cloudflare, and ~20 bot-prerender requests a minute
+// were ours (backend note 29 Nov §5 item 7, ERR-409). Prerender secret + client
+// IP headers ride through Cloudflare unchanged (ERR-400).
+const BACKEND = 'https://api.inkcartridges.co.nz';
 
 // Bot prerender budget (ERR-296). The backend's first response on a cold printer
 // page measured 3.6s (turnaround doc #4); 8s leaves headroom for that and still

@@ -115,9 +115,7 @@
     // mirrors config.js's host rule exactly, so both branches give one answer.
     function getApiUrl() {
         if (typeof Config !== 'undefined' && Config.API_URL) return Config.API_URL;
-        return (location.hostname === 'www.inkcartridges.co.nz' || location.hostname === 'inkcartridges.co.nz')
-            ? 'https://api.inkcartridges.co.nz'
-            : 'https://ink-backend-sg.onrender.com';
+        return 'https://api.inkcartridges.co.nz';   // every host (ERR-409)
     }
 
     // Resolve the current Supabase access token, optionally waiting for Auth.init().

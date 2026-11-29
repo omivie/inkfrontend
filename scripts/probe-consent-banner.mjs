@@ -82,6 +82,7 @@ const check = (n, cond, d) => (cond ? ok(n, d) : bad(n, d));
 
 console.log('\n\x1b[1mprobe:consent-banner — can a visitor actually press Accept? (ERR-233)\x1b[0m');
 console.log('\x1b[33mMODE: READ-ONLY.\x1b[0m No --record, no --update-baseline, no ctx.route(), no writes.');
+console.log('\x1b[33m§5 fires real Google pings (denied, then granted) and one UET pageview after Accept — as one visitor would.\x1b[0m');
 console.log(`Target: ${BASE}\n`);
 console.log(`Phone:  ${describeViewport(PHONE)}`);
 
@@ -445,6 +446,99 @@ try {
             `Accept right=${accept && accept.right} vs viewport ${m.viewport.w}`);
 
         await ctx.close();
+    }
+
+    /* ── §5 Patch 0030 — what Accept and Decline actually DO (ERR-407) ─────────
+       Each case in a FRESH context (no stored choice, no cookies). Reads the
+       `gcs` value Google's own pings carry: G1<ad><analytics>, so G100 = both
+       denied, G111 = both granted. "G1-0" (ad never declared) is the A2 bug.
+       Fires real cookieless (or, after Accept, normal) Google pings and, after
+       Accept, one UET pageview — the same as one visitor. Writes nothing of ours. */
+    {
+        console.log('\n\x1b[1m§5 Patch 0030 — Decline / no choice keep ads off; Accept turns them on\x1b[0m');
+        const AD_COOKIE = /^(_gcl_|_gac_|_uetsid$|_uetvid$)/;
+        const watch = (page) => {
+            const seen = { gcs: [], bat: 0 };
+            page.on('request', (req) => {
+                const u = req.url();
+                const m = u.match(/[?&]gcs=([^&]+)/);
+                if (m) seen.gcs.push(decodeURIComponent(m[1]));
+                if (/bat\.bing\.com\/bat\.js/.test(u)) seen.bat++;
+            });
+            return seen;
+        };
+        const adCookies = async (ctx) => (await ctx.cookies()).map((c) => c.name).filter((n) => AD_COOKIE.test(n));
+        const settle = (page) => page.waitForTimeout(4000);
+
+        // 5a — no choice
+        {
+            const ctx = await browser.newContext({ viewport: DESKTOP });
+            const page = await ctx.newPage();
+            const seen = watch(page);
+            await page.goto(BASE, { waitUntil: 'networkidle', timeout: 45000 });
+            await settle(page);
+            const gcs = [...new Set(seen.gcs)];
+            if (!gcs.length) soft('no choice: no Google ping carried gcs', 'cannot read the consent state from the wire');
+            else check('no choice: every Google ping says ads AND analytics denied (G100)', gcs.every((g) => g === 'G100'), `gcs seen: ${gcs.join(', ')}`);
+            check('no choice: bat.js not requested', seen.bat === 0, `${seen.bat} request(s)`);
+            const ac = await adCookies(ctx);
+            check('no choice: no _gcl_* / _gac_* / _uet* cookie set', ac.length === 0, ac.join(', ') || 'none');
+            await ctx.close();
+        }
+
+        // 5b — Accept, then Cookie settings → Decline (withdrawal)
+        {
+            const ctx = await browser.newContext({ viewport: DESKTOP });
+            const page = await ctx.newPage();
+            const seen = watch(page);
+            await page.goto(BASE, { waitUntil: 'networkidle', timeout: 45000 });
+            seen.gcs.length = 0;
+            await page.click('#consent-banner .consent-banner__btn--accept', { timeout: 5000 });
+            await settle(page);
+            const stored = await page.evaluate(() => [localStorage.getItem('cookie_consent'), localStorage.getItem('cookie_consent_v')]);
+            check('Accept stores accepted under version 2', stored[0] === 'accepted' && stored[1] === '2', JSON.stringify(stored));
+            const gcs = [...new Set(seen.gcs)];
+            if (!gcs.length) soft('after Accept: no Google ping carried gcs', 'cannot read the consent state from the wire');
+            else check('after Accept: Google pings say granted (G111)', gcs.includes('G111'), `gcs seen: ${gcs.join(', ')}`);
+            check('after Accept: bat.js requested on the same page', seen.bat >= 1, `${seen.bat} request(s)`);
+
+            const link = page.locator('footer [data-cookie-settings]').first();
+            if (!(await link.count())) {
+                bad('footer Cookie settings link', 'not found in the footer');
+            } else {
+                await link.click();
+                const reopened = await page.locator('#consent-banner').count();
+                check('Cookie settings reopens the bar after a decision', reopened === 1, `${reopened} bar(s)`);
+                if (reopened) {
+                    const nav = page.waitForEvent('load', { timeout: 15000 }).then(() => true).catch(() => false);
+                    await page.click('#consent-banner .consent-banner__btn--decline', { timeout: 5000 });
+                    check('Decline after Accept reloads the page (UET cannot unload)', await nav, 'load event');
+                    await settle(page);
+                    const ac = await adCookies(ctx);
+                    check('withdrawal deleted _gcl_* / _gac_* / _uetsid / _uetvid', ac.length === 0, ac.join(', ') || 'none left');
+                }
+            }
+            await ctx.close();
+        }
+
+        // 5c — an accept from the old analytics-only bar is asked again
+        {
+            const ctx = await browser.newContext({ viewport: DESKTOP });
+            await ctx.addInitScript(() => {
+                if (!sessionStorage.getItem('__seeded')) {
+                    localStorage.setItem('cookie_consent', 'accepted');
+                    localStorage.removeItem('cookie_consent_v');
+                    sessionStorage.setItem('__seeded', '1');
+                }
+            });
+            const page = await ctx.newPage();
+            const seen = watch(page);
+            await page.goto(BASE, { waitUntil: 'networkidle', timeout: 45000 });
+            await settle(page);
+            check('a v1 accept (analytics-only bar) sees the bar again', (await page.locator('#consent-banner').count()) === 1, 'owner: ask once more');
+            check('…and that old accept does not load UET', seen.bat === 0, `${seen.bat} request(s)`);
+            await ctx.close();
+        }
     }
 } catch (err) {
     fatal = err;

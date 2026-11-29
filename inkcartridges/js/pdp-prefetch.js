@@ -40,10 +40,9 @@
 (function () {
     // MIRROR of Config.API_URL (js/config.js), which is not loaded yet.
     // tests/conversion-fixes-sep2026.test.js runs both and asserts they agree.
-    function apiBase(host) {
-        return (host === 'www.inkcartridges.co.nz' || host === 'inkcartridges.co.nz')
-            ? 'https://api.inkcartridges.co.nz'
-            : 'https://ink-backend-sg.onrender.com';
+    // Every host since ERR-409 (the Render origin refuses direct callers).
+    function apiBase() {
+        return 'https://api.inkcartridges.co.nz';
     }
 
     // MIRROR of the PDP hero <img> (see the header). null ⇒ no preload: a local

@@ -146,7 +146,9 @@ test('all three known call sites are escaped', () => {
   const products = R('inkcartridges/js/admin/pages/products.js');
   assert.ok(api.includes('name.ilike.${pgrstLike(filters.search)}'), 'ribbon products');
   assert.ok(api.includes('full_name.ilike.${pgrstLike(search)}'), 'printer models');
-  assert.ok(products.includes('name.ilike.${pgrstLike(_search)}'), 'products list');
+  // The products list's direct query is DELETED (ERR-406: refused 403 every load);
+  // its search goes to /api/admin/products, so no PostgREST filter is built there.
+  assert.ok(!products.includes('name.ilike.'), 'products list builds no raw PostgREST filter');
 });
 
 // ── 4. getPrinters must not swallow a failure into an empty list ────────────

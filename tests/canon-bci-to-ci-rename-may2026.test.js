@@ -380,6 +380,6 @@ test('vercel.json keeps /p/:sku proxied to backend so slug_redirects fires', () 
         fs.readFileSync(path.join(HTML_ROOT, 'vercel.json'), 'utf8'));
     const rewrite = (vercelJson.rewrites || []).find(r => r.source === '/p/:sku');
     assert.ok(rewrite, '/p/:sku rewrite must exist');
-    assert.match(rewrite.destination, /onrender\.com\/p\/:sku$/,
+    assert.match(rewrite.destination, /api\.inkcartridges\.co\.nz\/p\/:sku$/,
         '/p/:sku must pass through to Render backend (preserves backend 301)');
 });

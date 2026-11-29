@@ -85,7 +85,7 @@ test('track-order controller is auth-aware: only the account mount redirects', (
   // It detects the account-embedded mount and gates ONLY that one.
   assert.match(ctrl, /account-sidebar/, 'must detect the account mount via .account-sidebar');
   assert.match(ctrl, /isAccountMount\s*&&\s*!authed/, 'redirect must be gated on account-mount AND unauthenticated');
-  assert.match(ctrl, /\/account\/login\?redirect=/, 'account mount redirects unauthenticated visitors to login');
+  assert.match(ctrl, /Auth\.loginUrl\(\)/, 'account mount redirects unauthenticated visitors to login (query kept, ERR-408)');
 });
 
 test('track-order controller renders inline tracking, prefills email when signed in', () => {

@@ -441,6 +441,10 @@
                                 <li><a href="/genuine-vs-compatible">Genuine vs Compatible</a></li>
                                 <li><a href="/terms">Terms of Service</a></li>
                                 <li><a href="/privacy">Privacy Policy</a></li>
+                                <!-- Patch 0030 (owner 29 Nov, ERR-407): reopens the cookie bar
+                                     (consent-banner.js listens for data-cookie-settings). Without
+                                     the banner script it is a plain link to the policy section. -->
+                                <li><a href="/privacy#cookies" data-cookie-settings>Cookie settings</a></li>
                             </ul>
                         </details>
                     </nav>
@@ -837,25 +841,19 @@
          everyone — narrowing it further is a separate decision with a
          review-volume cost attached, not something to fold in here.
 
-         ASK THE QUESTION EXACTLY AS gtag.js ASKS IT. js/gtag.js line 9 decides
-         analytics_storage from `localStorage.getItem('cookie_consent') ===
-         'accepted'` — the bare string, never JSON. This is the third reader of
-         that one key and it must not invent a fourth interpretation: no
-         setStorage() (it JSON-quotes and would compare false for ever), and no
-         re-implementation of the banner's policy-version logic, which would
-         make this surface disagree with gtag.js about the same visitor.
+         ASK THE QUESTION EXACTLY AS gtag.js ASKS IT — by calling it.
+         gtag.js's consentAccepted() reads the raw key AND the policy version;
+         a copy here would be a second interpretation of the same visitor.
 
-         AND NOTHING HERE MAY TOUCH ad_storage. gtag.js declares only
-         analytics_storage, so under Consent Mode ad_storage is granted and Ads
-         conversion tracking works — which is what the ERR-224 mobile-checkout
-         work exists to rescue. */
+         Nothing here touches Consent Mode: gtag.js declares every type and
+         consent-banner.js updates them (ERR-407). */
+      /* Since patch 0030 (ERR-407) gtag.js owns the ONE reader,
+         consentAccepted(), which also checks the policy version — so an
+         `accepted` given to the old analytics-only banner no longer counts
+         here either. gtag.js is a blocking <head> script; if a blocker removed
+         it, Google's survey script is blocked too, so "not accepted" is right. */
       function analyticsAccepted() {
-        try {
-          return localStorage.getItem('cookie_consent') === 'accepted';
-        } catch (_) {
-          /* Private mode / storage disabled. Not consent. */
-          return false;
-        }
+        return typeof consentAccepted === 'function' && consentAccepted() === true;
       }
 
       var surveyRendered = false;

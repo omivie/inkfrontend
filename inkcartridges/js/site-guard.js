@@ -15,10 +15,9 @@
   // removed the Vercel `/api` rewrite. On www that path 404s (measured
   // 2026-09-25), 404 is a non-answer, the retry 404s too, and the overlay stays
   // up: with the site locked, the owner could not get past their own lock.
-  // Non-production hosts keep the Render origin, matching config.js.
-  const BACKEND_URL = (location.hostname === 'www.inkcartridges.co.nz' || location.hostname === 'inkcartridges.co.nz')
-    ? 'https://api.inkcartridges.co.nz'
-    : 'https://ink-backend-sg.onrender.com';
+  // Every host uses it, matching config.js — the Render origin is refused
+  // to direct callers (backend note 29 Nov §5 item 7, ERR-409).
+  const BACKEND_URL = 'https://api.inkcartridges.co.nz';
 
   let _sb = null;
 

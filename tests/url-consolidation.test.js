@@ -230,7 +230,7 @@ test('vercel.json — /product-by-name rewrites to backend (so /html/product-by-
     const rewrite = cfg.rewrites.find((r) => r.source === '/product-by-name');
     assert.ok(rewrite, '/product-by-name rewrite missing — without this, the /html/:path* wildcard would 301 ' +
         '/html/product-by-name → /product-by-name and 404, breaking the backend-served route');
-    assert.ok(/ink-backend.*\/html\/product-by-name/.test(rewrite.destination),
+    assert.ok(/api\.inkcartridges\.co\.nz\/html\/product-by-name/.test(rewrite.destination),   // via Cloudflare since ERR-409
         'rewrite must target the backend /html/product-by-name route (the backend keeps that URL per spec)');
 });
 

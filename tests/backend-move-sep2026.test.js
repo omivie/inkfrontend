@@ -58,37 +58,43 @@ test('§0 nothing under the web root or scripts/ names the old Render host', () 
     assert.deepEqual(hits, [], `still naming ${OLD_HOST}:\n  ${hits.join('\n  ')}`);
 });
 
-test('§0 middleware and every Render-bound rewrite target the Singapore service', () => {
-    assert.match(read('middleware.js'), new RegExp(`^const BACKEND = '${NEW_ORIGIN}';`, 'm'));
+// ERR-409 (backend note 29 Nov 2026 §5 item 7): the Singapore service is
+// reached ONLY through https://api.inkcartridges.co.nz (Cloudflare). The
+// backend logs — and will refuse — calls that skip it.
+const API_ORIGIN = 'https://api.inkcartridges.co.nz';
+
+test('§0 middleware and every backend-bound rewrite go through the api subdomain', () => {
+    assert.match(read('middleware.js'), new RegExp(`^const BACKEND = '${API_ORIGIN}';`, 'm'));
     const vercel = JSON.parse(read('vercel.json'));
-    const renderBound = vercel.rewrites.filter((r) => /onrender\.com/.test(r.destination));
+    assert.deepEqual(vercel.rewrites.filter((r) => /onrender\.com/.test(r.destination)).map((r) => r.source), [],
+        'no rewrite may name the Render origin');
+    const apiBound = vercel.rewrites.filter((r) => r.destination.startsWith(`${API_ORIGIN}/`));
     // sitemap, sitemap-:path, robots, llms, 3 feeds, /p, /html/p, /product-by-name, /shop, /html/shop
-    assert.ok(renderBound.length >= 12, `expected the full Render-bound rewrite set, got ${renderBound.length}`);
-    for (const r of renderBound) {
-        assert.ok(r.destination.startsWith(`${NEW_ORIGIN}/`), `${r.source} → ${r.destination}`);
-    }
+    assert.ok(apiBound.length >= 12, `expected the full backend-bound rewrite set, got ${apiBound.length}`);
     const csp = vercel.headers.flatMap((h) => h.headers)
         .find((h) => h.key === 'Content-Security-Policy').value;
     const connect = csp.match(/connect-src ([^;]*)/)[1].split(/\s+/);
-    assert.ok(connect.includes(NEW_ORIGIN), 'connect-src allows the non-production API origin');
+    assert.ok(connect.includes(API_ORIGIN));
+    assert.ok(!connect.includes(NEW_ORIGIN), 'connect-src no longer allows the Render origin');
 });
 
 test('§0 the four pre-Config mirrors of Config.API_URL agree on every host', () => {
     // config.js, pdp-prefetch.js, site-guard.js and traffic-tracker.js each carry
-    // the same host rule because three of them run before config.js exists. A
-    // mirror left on the old host would break only off-production — silently.
-    const configExpr = read('js/config.js').match(/API_URL: (\(location\.hostname[\s\S]*?'),\n/)[1];
-    const prefetch = read('js/pdp-prefetch.js').match(/function apiBase\(host\) \{[\s\S]*?\n {4}\}/)[0];
+    // the host because three of them run before config.js exists. Since ERR-409
+    // it is one constant everywhere — still checked on every host, so a mirror
+    // that grows a host branch back is caught.
+    const configExpr = read('js/config.js').match(/API_URL: ('[^']+'),\n/)[1];
+    const prefetch = read('js/pdp-prefetch.js').match(/function apiBase\(\) \{[\s\S]*?\n {4}\}/)[0];
     const guardExpr = read('js/site-guard.js').match(/const BACKEND_URL = ([\s\S]*?);/)[1];
     const tracker = read('js/traffic-tracker.js').match(/function getApiUrl\(\) \{[\s\S]*?\n {4}\}/)[0];
     for (const hostname of ['www.inkcartridges.co.nz', 'inkcartridges.co.nz', 'localhost', 'feink.vercel.app']) {
         const ctx = { location: { hostname } };
         const want = vm.runInNewContext(configExpr, ctx);
-        assert.equal(vm.runInNewContext(`${prefetch}; apiBase(${JSON.stringify(hostname)})`, {}), want, `pdp-prefetch @ ${hostname}`);
+        assert.equal(want, API_ORIGIN, `config @ ${hostname}`);
+        assert.equal(vm.runInNewContext(`${prefetch}; apiBase()`, {}), want, `pdp-prefetch @ ${hostname}`);
         assert.equal(vm.runInNewContext(guardExpr, ctx), want, `site-guard @ ${hostname}`);
         assert.equal(vm.runInNewContext(`${tracker}; getApiUrl()`, ctx), want, `traffic-tracker @ ${hostname}`);
     }
-    assert.equal(vm.runInNewContext(configExpr, { location: { hostname: 'localhost' } }), NEW_ORIGIN);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

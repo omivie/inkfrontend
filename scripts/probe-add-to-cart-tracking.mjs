@@ -59,7 +59,7 @@ import { fileURLToPath } from 'node:url';
 import { printSearchAnalyticsNotice, probeQuery } from './lib/probe-search-notice.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const BASE = process.env.API_BASE || 'https://ink-backend-sg.onrender.com';
+const BASE = process.env.API_BASE || 'https://api.inkcartridges.co.nz';
 // The CDN-fronted host. Edge-cache questions can ONLY be asked here — see §2.
 const PROD = process.env.PROD_BASE || 'https://api.inkcartridges.co.nz';
 const ORIGIN = 'https://inkcartridges.co.nz';

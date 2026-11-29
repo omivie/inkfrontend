@@ -448,8 +448,9 @@ test('§8 admin_only is NOT yet added to any PostgREST select', () => {
   // set. Adding it before the backend migration would take down the admin
   // Products list outright — the ERR-193 shape, where a failed read printed
   // empty-shelf copy on 63 brand pages for 44 hours.
-  const selects = ADMIN_PRODUCTS_SRC.match(/const selectCols = '[^']*'/g) || [];
-  assert.ok(selects.length > 0, 'located the products select');
+  // The list's own select was deleted (ERR-406: refused 403 on every load);
+  // any select left in the file must still not name the column.
+  const selects = ADMIN_PRODUCTS_SRC.match(/\.select\('[^']*'/g) || [];
   for (const sel of selects) {
     assert.ok(!/admin_only/.test(sel),
       'admin_only must not enter a PostgREST select until the column exists');

@@ -182,11 +182,10 @@ test('§2 Turnstile is still allowed — a guest cannot pay without it', () => {
     assert.ok(directive('frame-src').includes('https://challenges.cloudflare.com'));
 });
 
-test('§3 connect-src still reaches both API hosts', () => {
+test('§3 connect-src reaches the API host — and only through Cloudflare (ERR-409)', () => {
     const c = directive('connect-src');
-    for (const host of ['https://api.inkcartridges.co.nz', 'https://ink-backend-sg.onrender.com']) {
-        assert.ok(c.includes(host), `${host} must stay reachable`);
-    }
+    assert.ok(c.includes('https://api.inkcartridges.co.nz'), 'the api subdomain must stay reachable');
+    assert.ok(!/onrender\.com/.test(String(c)), 'the Render origin refuses direct callers (backend note 29 Nov §5 item 7)');
 });
 
 test('§3 the CSP is a single well-formed header', () => {

@@ -879,7 +879,11 @@ function catalogQueryString(opts = {}) {
  * deadest member. `npm run probe:mig132-admin` asserts every name in here still
  * resolves, so the next drop is caught by a probe rather than by an operator.
  */
-const RIBBON_PRODUCT_COLS = 'id, sku, brand_id, name, manufacturer_part_number, retail_price, compare_price, stock_quantity, low_stock_threshold, stock_status, color, color_hex, page_yield, barcode, category, weight_kg, image_url, product_type, is_active, is_featured, is_reviewed, reviewed_at, reviewed_by_email, import_locked, source, pack_type, supplier, supplier_sku, description, description_html, related_product_skus, slug, meta_title, meta_description, meta_keywords, tags, internal_notes, ribbon_brand_id, created_at, updated_at';
+// reviewed_by_email + internal_notes (migration 226) and supplier + supplier_sku
+// (migration 228) are no longer readable by `authenticated`; PostgREST refuses
+// the WHOLE statement for one of them (403 / 42501, measured 29 Nov). Read them
+// from GET /api/admin/products (admins only) — ERR-406.
+const RIBBON_PRODUCT_COLS = 'id, sku, brand_id, name, manufacturer_part_number, retail_price, compare_price, stock_quantity, low_stock_threshold, stock_status, color, color_hex, page_yield, barcode, category, weight_kg, image_url, product_type, is_active, is_featured, is_reviewed, reviewed_at, import_locked, source, pack_type, description, description_html, related_product_skus, slug, meta_title, meta_description, meta_keywords, tags, ribbon_brand_id, created_at, updated_at';
 
 function productListParams(filters, page, limit) {
   const params = new URLSearchParams();
@@ -2582,25 +2586,10 @@ const AdminAPI = {
     }
   },
 
-  async deleteRibbonProduct(productId) {
-    try {
-      const sb = this._sb();
-      if (!sb) throw new Error('Supabase not available');
-      // Remove all FK references before deleting the product
-      const fkTables = [
-        'product_ribbon_brands', 'product_compatibility', 'product_images',
-        'product_faqs', 'reviews', 'user_favourites', 'cart_items',
-        'cart_analytics_events', 'page_views', 'order_items',
-      ];
-      await Promise.all(fkTables.map(t => sb.from(t).delete().eq('product_id', productId)));
-      const { error } = await sb.from('products').delete().eq('id', productId);
-      if (error) throw error;
-      return true;
-    } catch (e) {
-      DebugLog.warn('[AdminAPI] deleteRibbonProduct failed:', e.message);
-      throw e;
-    }
-  },
+  // deleteRibbonProduct DELETED (ERR-406, backend note 29 Nov §3): it had no
+  // caller, and since migration 230 its last step (DELETE on products) is
+  // refused (42501) AFTER it has already deleted the product's rows in ten
+  // related tables — a broken product, not a deleted one.
 
   // ---- Product ↔ Ribbon Brand assignments (junction table) ----
   async getProductRibbonBrands(productId) {
@@ -2646,7 +2635,8 @@ const AdminAPI = {
    * the backend product PUT doesn't round-trip this column. Ribbons are manual-only
    * (ERR-085) — this array IS the entire "Products related to …" section on the PDP,
    * with no backend inference. SKUs are trimmed + de-duped (order preserved). An
-   * empty list clears the column to null.
+   * empty list is written as [] — never null: a save with no change used to turn
+   * an empty list ({}) into null (backend note 29 Nov §3, ERR-406).
    */
   async setRelatedProductSkus(productId, skus) {
     try {
@@ -2657,7 +2647,7 @@ const AdminAPI = {
         .map(s => String(s == null ? '' : s).trim())
         .filter(s => s && !seen.has(s.toUpperCase()) && seen.add(s.toUpperCase()));
       const { error } = await sb.from('products')
-        .update({ related_product_skus: clean.length ? clean : null })
+        .update({ related_product_skus: clean })
         .eq('id', productId);
       if (error) throw error;
       return true;

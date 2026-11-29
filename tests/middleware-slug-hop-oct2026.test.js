@@ -19,7 +19,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'inkcartridges', 'middleware.js'), 'utf8');
-const BACKEND = 'https://ink-backend-sg.onrender.com';
+const BACKEND = 'https://api.inkcartridges.co.nz';
 const GOOGLEBOT = 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)';
 const HUMAN = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15';
 const OLD = '/products/lc3313kcmy-compatible-ink-cartridge-for-brother-lc3313-kcmy-4-pack/CLC3313KCMY';

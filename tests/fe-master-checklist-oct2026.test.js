@@ -113,8 +113,9 @@ test('§8 /faq: the visible South Island line equals the FAQPage JSON-LD answer'
     const html = read('html/faq.html');
     const ld = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html);
     const data = JSON.parse(ld[1]);
-    const q = data.mainEntity.find((e) => e.name === 'How fast do you ship within New Zealand?');
-    const json = /South Island ([^.;]+)/.exec(q.acceptedAnswer.text)[1];
+    const q = data.mainEntity.find((e) => e.name === 'How fast is delivery?');   // the visible question (0020)
+    // Since patch 0020 (ERR-408) the JSON-LD is the visible text verbatim, colon included.
+    const json = /South Island:? ([^.;]+)/.exec(q.acceptedAnswer.text)[1];
     const visible = /<li>South Island: ([^<.]+)\.<\/li>/.exec(html)[1];
     assert.equal(json, '1–3 working days');
     assert.equal(visible, json);

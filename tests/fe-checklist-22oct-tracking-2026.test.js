@@ -67,26 +67,29 @@ test('§35 dataProcessors names Google Ads / Microsoft Advertising in the backen
         'the processor row must match the spec (and the prerendered page) word for word');
 });
 
-test('§35 the cookie table has an Advertising row that does NOT claim to be optional', () => {
+test('§35 the cookie table\'s Advertising row says it is optional — because it now is (0030, ERR-407)', () => {
     const src = read('js/legal-config.js');
     const row = src.match(/\{ category: 'Advertising',[^}]*\}/);
     assert.ok(row, 'an "Advertising" cookie row must exist');
     assert.match(row[0], /Google Ads tag, Microsoft Advertising \(UET\) tag/);
-    // gtag.js declares only analytics_storage — the ad tags are not behind the
-    // bar, so "Optional" would be a false statement on a legal page.
-    assert.match(row[0], /optional: false/);
-    assert.match(row[0], /status: '[^']+'/, 'an explicit status label, not the derived "Required"');
-    assert.match(code('js/gtag.js'), /gtag\('consent', 'default', \{\s*analytics_storage:[^}]*\}\);/,
-        'premise check: consent mode still declares analytics_storage only');
+    // Inverted by patch 0030: the ad tags ARE behind the bar now.
+    assert.match(row[0], /optional: true/);
+    assert.match(row[0], /status: 'Optional \(off until you accept\)'/);
+    assert.match(code('js/gtag.js'), /ad_storage: granted/,
+        'premise check: consent mode declares the ad types from the stored decision');
     assert.match(code('js/legal-page.js'), /escapeHtml\(c\.status \|\| \(c\.optional \? 'Optional' : 'Required'\)\)/,
         'the renderer honours (and escapes) the status override');
 });
 
-test('§35 the cookie paragraph carries the owner-approved sentence', () => {
+test('§35 the cookie paragraphs say what the code does: Accept, Decline, click ids (0030, ERR-407)', () => {
+    // The backend's bot copy of /privacy takes these paragraphs word for word
+    // once 0030 is live (backend note 29 Nov §2) — change them together.
     const html = read('html/privacy.html');
-    assert.ok(html.includes("Google Ads and Microsoft Advertising tags set cookies that tell us which ads led to an order, and let those platforms build audiences of our site's visitors, which we can use to decide who sees our ads."));
-    assert.doesNotMatch(html, /Analytics and advertising cookies are optional/,
-        'advertising cookies are not behind the consent bar — the page must not say they are optional');
+    assert.match(html, /If you choose <strong>Accept<\/strong> on the cookie bar, Google Analytics, Google Ads and Microsoft Advertising \(UET\) tags set cookies on this site\./);
+    assert.match(html, /If you choose <strong>Decline<\/strong>, or until you choose, those tags set no cookies: the Microsoft Advertising tag does not load/);
+    assert.match(html, /keep the ad&rsquo;s click identifier \(gclid, gbraid or wbraid\) in your browser&rsquo;s local storage for 90 days[\s\S]{0,200}The cookie bar does not change this\./);
+    assert.match(html, /<a href="\/privacy#cookies" data-cookie-settings>Cookie settings<\/a>/);
+    assert.match(html, /Analytics and advertising cookies are optional/);
 });
 
 test('§35 no page or script says the site uses no advertising cookies / profile', () => {

@@ -40,6 +40,128 @@ since `.claude/` is gitignored and absent in a fresh clone — that ERR-126+ app
 describing the same incident.
 
 ---
+## ERR-410 — A refused coupon stayed on the cart and every new Pay was refused the same way, with no button to drop it — **FIXED (frontend)** (2026-11-30)
+
+**Context.** Backend `88f7b2d` (live 29 Nov 01:39 UTC) now counts a promo use inside `POST /api/orders`. Two new codes: `PROMO_COUPON_ALREADY_USED` (409) and `PROMO_COUPON_UNAVAILABLE` (503). `DUPLICATE_REQUEST` gained a case, and `PROMO_COUPON_LIMIT_REACHED` / `PENDING_PAYMENT_IN_PROGRESS` can now come back on a coupon checkout (`inbox/backend-update-2026-11-29.md` §1). **A refusal leaves the coupon on the cart**, so the shopper is refused again and again until they remove it.
+
+**What was wrong.** The two new codes reached the generic `throw new Error(errorMsg)`: a sensible sentence, but no way out. LIMIT_REACHED had its own fixed text ("Please remove it and try again") and no button. The card path had no `PENDING_PAYMENT_IN_PROGRESS` case at all.
+
+**Fix.** One translator, `PaymentPage.orderRefusal(code, res)`, used by `createStripeOrder` (card + wallet), PayPal `createOrder` and `createPointsOrder`. It returns an Error carrying `actions` and an optional `cooldown`. `showError(message, actions, flow)` renders escaped text plus buttons in `#card-errors`:
+- ALREADY_USED / LIMIT_REACHED → **Remove coupon**
+- UNAVAILABLE → **Try again**; the second 503 in a row adds Remove
+- DUPLICATE_REQUEST (after the existing check-pending) → Pay held 5 s; the second time → **Check your orders**
+- PENDING_PAYMENT_IN_PROGRESS → order number + Check your orders
+
+The backend's `error.message` is shown word for word. Try again appears only on the card flow, because a wallet sheet or the PayPal popup can't be reopened from a click. Remove goes through ONE owner, `CheckoutPage.removeAppliedCoupon()`, which the summary pill also uses now (exposed as `PaymentPage.removeCoupon`). A 404 from the DELETE counts as removed. Nothing retries by itself.
+
+**Verified.** `tests/checkout-coupon-refusals-nov2026.test.js` (13, vm-executed). Not exercised live: no orders and no coupons were used.
+
+**Files.** `js/payment-page.js`, `js/checkout-page.js`, `css/cart-checkout.css` (`.card-errors__action`), test.
+
+---
+## ERR-409 — The FE called the Render origin directly; the backend began logging calls that skip Cloudflare and will refuse them — **FIXED (frontend)** (2026-11-30)
+
+**Context.** Backend note 29 Nov §5 item 7: about 20 bot-prerender requests in two minutes went straight to `ink-backend-sg.onrender.com`. That was our middleware and our Vercel rewrites. `config.js`, `site-guard.js`, `traffic-tracker.js` and `pdp-prefetch.js` also sent localhost and preview hosts to Render.
+
+**Fix.** `https://api.inkcartridges.co.nz` everywhere: `middleware.js` `BACKEND` (prerender + slug hop), all 12 backend rewrites in `vercel.json`, and the four host mirrors, which are now one constant on every host. Render is removed from CSP `connect-src`. Probe defaults in `scripts/` point at the api host (`probe-backend-move.mjs` keeps its deliberate OLD/NEW constants, and §H now says it is retired).
+
+**Measured before switching (30 Nov, GET).** The api subdomain and Render answer the same status and type for sitemap.xml, sitemap-printers.xml, robots, llms, the 3 feeds, `/shop?printer=` (301) and /health. A Googlebot or bingbot UA is not challenged from here.
+
+**Measured on a Vercel Preview of exactly this change** (worktree = HEAD + middleware.js + vercel.json, `vercel deploy` + `vercel curl`):
+- robots, sitemap, sitemap-printers (900 KB), llms and google-promotions: all 200.
+- Googlebot: `/` and `/shop?brand=brother` → 200 `x-prerendered: true`, `x-prerender-client: forwarded` (secret + client IP pass through Cloudflare). A stale PDP slug → 301 to the canonical slug; the canonical slug prerenders.
+- `/shop?printer_slug=…` and `/products/x/NOPE` match production today.
+
+**CORS (measured).** The api host allows `http://localhost:3000` and our preview origins. It refuses `localhost:3017` and `127.0.0.1:3000`, exactly as the Render origin already did, so nothing regressed. Local dev stays on :3000.
+
+**Files.** `middleware.js`, `vercel.json`, `js/config.js`, `js/site-guard.js`, `js/traffic-tracker.js`, `js/pdp-prefetch.js`, ~45 `scripts/*.mjs` defaults, and the host-pinning tests (backend-move, api-subdomain-cutover, page-load-latency, value-pack contract, the CSP tests, the rewrite-destination tests).
+
+---
+## ERR-408 — The backend's patch series 0011–0030 never reached us; the patches its note describes were rebuilt from the descriptions — **FIXED (frontend), 7 patches still to receive** (2026-11-30)
+
+**Context.** `inbox/backend-update-2026-11-29.md` §4–§5 asks us to apply patches 0011–0030 (0010 is live) and to run `fe-qa-patches-2026-11-28.md` §5a. Neither the patches nor the QA doc are on this machine (searched Downloads, Desktop, the repo and Spotlight). Owner: rebuild what the note describes, and ask for the rest.
+
+**Rebuilt** (one test file, `tests/patch-series-29nov-2026.test.js`, 13 tests):
+- **0012:** `ShopPage` trims `?q=`/`?search=`; spaces only = no search.
+- **0014 (high):** the failed-log-in branch called `auth.signUp()` "to detect an unverified account", which created an account for an unknown email. Removed. Supabase's "Email not confirmed" already covers the real case.
+- **0015 (high):** `method="post"` on every form holding a password: log-in, register, reset-password and the order-confirmation account form. A pre-JS submit was a GET with the password in the URL.
+- **0017 / 0028:** ONE builder, `Auth.loginUrl(back, extra)`, keeps the page's own query. It's used by `requireAuth`, account.js (the ERR-300 allowlist is replaced, and the toast is still allowlisted), reviews, favourites, track-order, loyalty and order detail.
+- **0018:** removed the null `#current-year` write that threw before the Resend handler bound; it now awaits `Auth.readyPromise`, not the boolean `Auth.initialized`.
+- **0019:** `API.getProduct` flags `not_found: true` on a genuine 404. The PDP's `markNotFound()` then sets the title "Product not found", `noindex, follow`, and removes the canonical + hreflang. A 5xx is not a removal.
+- **0020:** the FAQPage JSON-LD is regenerated from the 20 visible Q&As, word for word (it had 6, some reworded). The test compares the two.
+- **0021:** Escape closes the mobile menu and returns focus to the toggle.
+- **0022 / 0027:** native `required pattern=".*\S.*"` on the finder inputs, in BOTH homepage files (`/` serves `inkcartridges/index.html`; `html/index.html` is its twin) and on `/shop`.
+- **0025:** order detail awaits `Auth.readyPromise` before `GET /api/orders/:id`.
+
+**Verified locally (Playwright, live API through :3000).**
+- `/shop?q=%20%20` shows the browse h1 with no "Search:" crumb.
+- `/account/orders?x=1` → `redirect=%2Faccount%2Forders%3Fx%3D1`, and order detail keeps `?id=`, with no order request while signed out.
+- verify-email: no page error.
+- `/products/x/NOPE` gets the not-found title, noindex and 0 canonicals; control: a real product keeps `index, follow`.
+- Escape closes the menu at 390×844.
+- A spaces-only finder submit stays on the page with the field focused; control: `tn258` and `MFC-J5930DW` still submit.
+
+**Not rebuilt:** 0011, 0013, 0016, 0023, 0024, 0026, 0029 (named only), plus the §5a checks. Asked for in `outbox/fe-reply-2026-11-29.md`.
+
+**Tests updated** because they pinned the old behaviour: footer columns (+ Cookie settings), loyalty retro (`Auth.loginUrl`), track-order, backend-audit §3 (the bounce carries the own query), the main.js line ceiling (+Escape, now 890), FAQ South Island (now the visible question).
+
+---
+## ERR-407 — A Decline on the cookie bar did not stop the ad tags; ads were granted by omission (patch 0030, owner-approved) — **FIXED (frontend)** (2026-11-30)
+
+**Context.** The backend's live check (29 Nov): after Decline, or with no choice, UET still sent to `bat.bing.com` and Google pings carried `gcs=G1-0` (ad storage never declared, so treated as granted). `_gcl_au`, `_uetsid` and `_uetvid` were set. The bar was headed "Analytics cookies". The owner approved 0030 on 28 Nov, and on 29 Nov answered its four questions (bump version: yes; gate gclid: no; withdrawal link: yes; policy date: yes). **This reverses the ERR-227 posture** (ads ungated for revenue). The owner chose it knowing the cost, and an undecided visitor is now treated like a Decline.
+
+**Fix.**
+- `gtag.js`: ONE reader, `consentAccepted()`, which checks `cookie_consent === 'accepted'` AND `cookie_consent_v === CONSENT_VERSION` (2). Before, gtag ignored the version, so a stale accept granted on load. The default declares all four types from it, with `ads_data_redaction` while ads are denied.
+- `UetTag.init()` returns `{loaded:false, reason:'no-consent'}`, and a `consent:change` listener loads UET on Accept.
+- `consent-banner.js`: version 2, new heading and copy, all four types updated, `ConsentBanner.open()` plus delegated `[data-cookie-settings]`. Decline deletes the `_gcl_*`/`_gac_*`/`_uetsid`/`_uetvid` cookies (host-only + registrable domain) and UET's localStorage twins. Decline after an Accept reloads the page.
+- `footer.js`: Cookie settings link, and the review survey asks `consentAccepted()`.
+- `/privacy` §6: Accept, Decline and click-id paragraphs, plus the link. legal-config Advertising row = "Optional (off until you accept)". Policy date `2026-11-30` / `2026.11.2`, plus the 5 static fallbacks.
+
+**Measured (local, live Google/Microsoft endpoints, fresh profiles).**
+
+| Case | gcs | bat.js | ad cookies |
+|---|---|---|---|
+| no choice | G100 | 0 | none |
+| Accept | G111 | 1 | `_gcl_au`, `_uetsid`, `_uetvid` |
+| Cookie settings → Decline | — | — | reloaded; none left |
+| fresh Decline | G100 | 0 | — |
+| v1 `accepted` stored | — | 0 | bar shown again |
+
+**Probes.**
+- `probe:uet-tag` now FAILS when the deployed gtag.js lacks the gate, or when bat.js loads before a choice or after Decline.
+- `probe:consent-banner` §5 reads the `gcs` values, the version, Cookie settings, the reload, the cookie wipe and the v1 re-ask.
+- Both target production, so they go green only after the deploy.
+
+**Tests.** consent-mode §2/§3/§4/§6 inverted, new §7 (version twin, cookie wipe with negative control, reopen, reload, first Decline doesn't reload); uet-tag §4 inverted, §5c added; fe-checklist §35, backend-handoff-2nov 50, conversion-fixes §10.
+
+**Tell the backend the go-live day** (their bot `/privacy` takes the paragraphs word for word): `outbox/fe-reply-2026-11-29.md` §2.
+
+---
+## ERR-406 — The admin products list's direct select was refused (403) on every load; "the ribbons list gets a 403" was that select — **FIXED (frontend)** (2026-11-30)
+
+**Context.** Backend note 29 Nov §3: migrations 226/228 (28 Nov) revoked `reviewed_by_email`, `internal_notes`, `supplier` and `supplier_sku` from `authenticated`. 230/231 (29 Nov) revoked direct writes on `products`/`coupons`. They named `RIBBON_PRODUCT_COLS` (`getRibbonProducts`/`getRibbonProduct`), but **those have no callers**.
+
+**Measured (29 Nov, signed in as the owner, GETs only).**
+- `pages/products.js` `selectCols` → 403 / 42501 on the whole statement.
+- One by one, the refused columns are `cost_price` (since ERR-170/220), `reviewed_by_email`, `internal_notes`, `supplier`, `supplier_sku`.
+- `rpc/count_missing_compatibility` → 404 PGRST202 (it never existed).
+- `/api/admin/products` rows carry supplier, supplier_sku, pack_type, cost_price and reviewed_by_email. The diagnostics endpoint has no missing-compat count.
+
+So the page had taken its ERR-220 fallback on every load since September, and logged the 403 the backend saw.
+
+**Fix.**
+- **Deleted the direct-Supabase list leg**, plus `supabaseFailureCause`, the fell-back toast state, `enrichSourcingFields` (its read is refused since 228) and the unused `pgrstLike` import. Dropping the refused columns would NOT have saved it: without `cost_price` the margin and profit cells would render blank, which is absence shown as nothing (ERR-063 class). The backend already expresses every filter the leg existed for (ERR-286).
+- `RIBBON_PRODUCT_COLS` loses the four columns.
+- `deleteRibbonProduct` is deleted: its last step is refused AFTER ten related deletes.
+- `setRelatedProductSkus` writes `[]`, never `null`.
+- `count_missing_compatibility` call and its "N/A" tile are removed (the backend is asked for a real count).
+- `loadCompatCounts`: skipped when the column is hidden, one request at a time, 404 = "⚠ None", the first `RATE_LIMITED` stops the loop and marks the rest. Gap 2.5 s, because the search route is `ratelimit-policy: 30;w=60` (measured), and at 250 ms it hit 429 after ~13 rows.
+
+**Verified (signed in, localhost:3000, read-only, no saves).** 100 rows, All Ribbons 100 rows, supplier cells filled, no fell-back toast, the drawer shows notes, 5 diagnostics tiles, **0 responses ≥400**, compat calls paced (4 in 12 s, all 200).
+
+**Tests.** New `tests/admin-revoked-columns-nov2026.test.js` (10): no direct admin read names a revoked column (with a negative control), and vm-executed compat loop (hidden / 404 / 429-stops / sequential). Inverted the tests that pinned the deleted leg: pack-filter, ribbon-type-filter, sourcing-columns, fallback-filters, margin-sort-basis, cost-exposure (ALLOWED is now empty), only-test-product, related-products-picker, security-hardening. `probe-admin-products-filters` §1 says retired.
+
+---
 ## ERR-403 — 26 printer pages linked a brand crumb to a brand with no page (empty listing now, a 404 under FE-2b); `#shop-schema` had two writers and the surviving one dropped `dateModified` — **FIXED (frontend, main)**; FE-2b built on `seo-phase2-preview`, not shipped (2026-11-28)
 
 **Source:** backend update 2026-11-27 (`backend-docs/inbox/backend-update-2026-11-27.md`): "nothing for you to ship now" + guidance for FE-2b.

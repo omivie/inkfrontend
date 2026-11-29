@@ -1777,7 +1777,8 @@ const API = {
         const code = typeof rawCode === 'string' ? rawCode.toUpperCase() : rawCode;
         const isGenuineMissing = primary.kind === 'http-error' && (primary.status === 404 || code === 'NOT_FOUND');
         if (isGenuineMissing) {
-            return primary.body || { ok: false, error: 'Product not found' };
+            // `not_found` marks the answer as a removal, not a hiccup (PDP noindex, ERR-408).
+            return Object.assign({ ok: false, error: 'Product not found' }, primary.body || {}, { not_found: true });
         }
 
         // Anything else (5xx, network, JSON parse failure, malformed envelope):

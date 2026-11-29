@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const API = process.env.API_BASE || 'https://api.inkcartridges.co.nz';
-const RENDER = process.env.RENDER_BASE || 'https://ink-backend-sg.onrender.com';
+const RENDER = process.env.RENDER_BASE || 'https://api.inkcartridges.co.nz';
 const SUPABASE = 'https://lmdlgldjgcanknsjrcxh.supabase.co';
 const PACE = Number(process.env.PROBE_PACE_MS || 400);
 

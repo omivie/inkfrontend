@@ -202,6 +202,7 @@
             }
 
             if (!sku) {
+                this.markNotFound();
                 this.showError('No product specified');
                 return;
             }
@@ -244,6 +245,7 @@
                     // API.extractErrorMessage so the renderer never paints
                     // "[object Object]" — see errors.md "[object Object] on
                     // product 404" for the regression this guards against.
+                    if (response && response.not_found === true) this.markNotFound();
                     this.showError(API.extractErrorMessage(response, 'Product not found'));
                     return;
                 }
@@ -328,6 +330,7 @@
                 // visible to everyone. Admin-only is now sufficient on its own.
                 if (this._isTestProduct(this.product)
                     && !(typeof AdminPreview !== 'undefined' && AdminPreview.isGranted())) {
+                    this.markNotFound();
                     this.showError('Product not found');
                     return;
                 }
@@ -3805,6 +3808,27 @@
             return sku.startsWith('TEST-') || product.admin_only === true;
         },
 
+
+        /**
+         * Patch 0019 (ERR-408): a product the API answers 404 for must not keep
+         * the shell's "Product" title, `index, follow` and an empty canonical
+         * (`/products/x/NOPE` did). Bots get a real 404 + noindex from
+         * middleware; this is the same answer for a crawler that runs JS.
+         * NOT called for a 5xx/network failure — a hiccup is not a removal.
+         */
+        markNotFound() {
+            try {
+                document.title = 'Product not found | InkCartridges.co.nz';
+                let robots = document.querySelector('meta[name="robots"]');
+                if (!robots) {
+                    robots = document.createElement('meta');
+                    robots.setAttribute('name', 'robots');
+                    document.head.appendChild(robots);
+                }
+                robots.setAttribute('content', 'noindex, follow');
+                document.querySelectorAll('link[rel="canonical"], link[rel="alternate"][hreflang]').forEach((el) => el.remove());
+            } catch (_) { /* head tags never block the error state */ }
+        },
 
         showError(message) {
             // bfcache-restore-may2026.md: skip DOM mutation while the

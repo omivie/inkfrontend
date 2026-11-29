@@ -241,12 +241,16 @@ test('§3 an unknown or hostile value is ignored, never reflected', () => {
     }
 });
 
-test('§3 the login bounce carries ONLY the allowlisted outcome', () => {
+// Changed by patches 0017 + 0028 (backend note 29 Nov 2026, ERR-408): the
+// bounce now carries the page's OWN query whole — order detail lost its ?id=
+// and /account/orders?x=1 lost its query. That is the URL the visitor already
+// loaded, same origin, re-checked by Security.safeRedirect on the login page;
+// what ERR-300 guarded — a hostile ?subscription= reaching a toast — is still
+// guarded where it is shown (handleSubscriptionParam only toasts allowlisted
+// outcomes; see the test above).
+test('§3 the login bounce carries the page\'s own query (so ?subscription= survives too)', () => {
     const init = extractMethod(ACCOUNT, 'async init() {');
-    assert.match(init, /const outcome = this\.subscriptionOutcome\(\);/);
-    assert.match(init, /\?subscription=\$\{outcome\}/);
-    assert.match(init, /encodeURIComponent\(back\)/);
-    assert.ok(!/window\.location\.search\)?\s*\+?\s*\)?\s*\+\s*tab/.test(init), 'the raw query must not be forwarded');
+    assert.match(init, /window\.location\.href = Auth\.loginUrl\(null, tab\);/);
     assert.match(init, /this\.handleSubscriptionParam\(\)/, 'signed-in path must handle the param');
 });
 

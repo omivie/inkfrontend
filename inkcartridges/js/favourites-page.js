@@ -12,7 +12,7 @@
 
         // Redirect to login if not authenticated
         if (typeof Auth === 'undefined' || !Auth.isAuthenticated()) {
-            window.location.href = '/account/login?redirect=' + encodeURIComponent(window.location.pathname);
+            window.location.href = typeof Auth !== 'undefined' ? Auth.loginUrl() : '/account/login';   // keeps the query (ERR-408)
             return;
         }
 

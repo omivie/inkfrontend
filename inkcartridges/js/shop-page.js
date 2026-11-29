@@ -1223,7 +1223,10 @@
             this.state.printer = params.get('printer_slug') || params.get('printer');
             this.state.printerModel = params.get('printer_model');
             this.state.printerBrand = params.get('printer_brand'); // Brand of printer (for display, not filtering)
-            this.state.search = params.get('search') || params.get('q'); // Support both 'search' and 'q' params
+            // Support both 'search' and 'q'. Trimmed: a spaces-only query is NO
+            // query — /shop?q=%20%20 showed a "Search:" crumb instead of the
+            // browse page (patch 0012, ERR-408).
+            this.state.search = (params.get('search') || params.get('q') || '').trim() || null;
             this.state.type = this._sourceFilterFrom(params);
             // Filter & Sort refinements (mobile-ux-audit-jul2026 §2b).
             const _rawSort = params.get('sort');

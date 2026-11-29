@@ -109,6 +109,12 @@ try {
         const q = (r.has || []).filter((h) => h.type === 'query').map((h) => `${h.key}=canon-pixma-mg3660`).join('&');
         return r.destination.replace(/:sku|:path/g, (k) => SAMPLE[k]) + (q ? `?${q}` : '');
     });
+    if (!dests.length) {
+        // ERR-409 (29 Nov 2026): every rewrite names https://api.inkcartridges.co.nz
+        // now — the Render origin refuses direct callers. Nothing Render-bound is
+        // left for §H to compare; say so instead of passing on an empty list.
+        console.log('  retired: no rewrite names a Render host any more (ERR-409) — §H has nothing to measure');
+    }
     let oldAlive = false;
     try { oldAlive = (await get(`${OLD}/health`, { json: false })).status === 200; } catch (e) { if (e instanceof CouldNotLook) throw e; }
     for (const d of dests) {

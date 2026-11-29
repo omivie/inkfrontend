@@ -378,7 +378,8 @@ test('/account honours ?intent=signup by opening the REGISTER tab', () => {
     assert.match(src, /URLSearchParams\(window\.location\.search\)\.get\('intent'\)/);
     assert.match(src, /intent === 'signup'\s*\?\s*'&tab=register'\s*:\s*''/,
         'strict equality — the value must never be reflected into the URL');
-    assert.match(src, /'\/account\/login\?redirect='[\s\S]{0,120}\+ tab/);
+    // Since ERR-408 the bounce is built by Auth.loginUrl (keeps the page's query).
+    assert.match(src, /Auth\.loginUrl\(null, tab\)/);
 });
 
 test('login-page.js still honours ?tab=register (the other half of the contract)', () => {

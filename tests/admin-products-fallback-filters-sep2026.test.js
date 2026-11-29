@@ -374,14 +374,16 @@ test('"sourcing data arrived" is decided by the supplier fields, not by pack_typ
   assert.ok(!/\('supplier' in r \|\| 'pack_type' in r\)/.test(PRODUCTS),
     'pack_type is back in the presence test — it is not evidence that supplier arrived');
   const guards = (PRODUCTS.match(/'supplier' in r \|\| 'supplier_sku' in r/g) || []).length;
-  assert.equal(guards, 2,
-    'warnIfSourcingFieldsMissing and enrichSourcingFields must both ask about the supplier fields');
+  assert.equal(guards, 1,
+    'warnIfSourcingFieldsMissing must ask about the supplier fields (enrichSourcingFields was deleted, ERR-406)');
 });
 
-test('the fallback leg enriches sourcing and reports it when it cannot', () => {
-  const fallback = PRODUCTS.slice(PRODUCTS.indexOf('// Fallback: use backend API'));
-  assert.match(fallback, /enrichSourcingFields\(/,
-    'the fallback must try to fill supplier/supplier_sku — that read needs no privileged column');
-  assert.match(fallback, /warnIfSourcingFieldsMissing\(rows\)/,
+test('the list reports missing sourcing fields; the refused back-fill read is gone (ERR-406)', () => {
+  // enrichSourcingFields read supplier / supplier_sku straight from PostgREST.
+  // Migration 228 (28 Nov) revoked both from `authenticated`, so it could only
+  // ever 403; the backend list carries them on every row since ERR-286.
+  assert.doesNotMatch(PRODUCTS, /enrichSourcingFields/);
+  const load = PRODUCTS.match(/async function loadProducts\(\)[\s\S]+?\n\}/)[0];
+  assert.match(load, /warnIfSourcingFieldsMissing\(rows\)/,
     'and must say so when the dashes mean "not loaded" rather than "none"');
 });

@@ -149,25 +149,14 @@
                             errorMessage = 'Please verify your email address before signing in. Check your inbox for the verification link.';
                             showResend = true;
                         } else if (error.message?.includes('Invalid login credentials')) {
-                            // Supabase returns this for BOTH wrong password AND unverified email.
-                            // Try a signUp to detect unverified: Supabase returns a fake user
-                            // with empty identities if the email is already registered.
-                            try {
-                                const { data: signUpData } = await Auth.supabase.auth.signUp({
-                                    email,
-                                    password,
-                                    options: { emailRedirectTo: `${window.location.origin}/account/verify-email` }
-                                });
-                                if (signUpData?.user && signUpData.user.identities?.length === 0) {
-                                    // Email exists — could be unverified (Supabase masks the real reason)
-                                    errorMessage = 'Invalid email or password. If you recently created an account, check your inbox for a verification email.';
-                                    showResend = true;
-                                }
-                            } catch (_) { /* ignore probe error */ }
-
-                            if (!showResend) {
-                                errorMessage = 'Invalid email or password. Please check your credentials and try again.';
-                            }
+                            // Patch 0014 (backend note 29 Nov §5, high, ERR-408): this
+                            // branch used to call auth.signUp() with the typed email and
+                            // password "to detect an unverified account". For an email
+                            // with no account that CREATED one and sent it a verification
+                            // email — a failed log-in signed strangers up. Supabase says
+                            // "Email not confirmed" (above) when the password is right and
+                            // the address unverified; this branch never needs to guess.
+                            errorMessage = 'Invalid email or password. Please check your details and try again. If you have just created an account, verify your email first — the link is in your inbox.';
                         }
 
                         // Show error inline instead of alert

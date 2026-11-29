@@ -47,16 +47,10 @@ test('the gross-sort note and its toast are gone', () => {
   assert.match(TABLE, /col\.title \? ` title="\$\{esc\(col\.title\)\}"`/, 'table.js still renders col.title for other headers');
 });
 
-test('client-side comparator reads keys computeProfitability actually returns', async () => {
-  const { computeProfitability } = await import(path.join(ROOT, 'inkcartridges/js/admin/utils/profitability.js'));
-  const m = SRC.match(/const key = _sort === 'profit_ex_gst' \? '(\w+)' : '(\w+)';/);
-  assert.ok(m, 'comparator key line must exist');
-  const p = computeProfitability({ retail_price: 4.5, cost_price: 3.4 });
-  for (const k of [m[1], m[2]]) {
-    assert.equal(typeof p[k], 'number', `computeProfitability() has no "${k}" — the sort would compare -Infinity`);
-  }
-  // Behavioural: the comparator orders by margin.
-  const rows = [{ retail_price: 203.79, cost_price: 154.09 }, { retail_price: 10, cost_price: 8.5 }];
-  const sorted = [...rows].sort((a, b) => computeProfitability(a)[m[2]] - computeProfitability(b)[m[2]]);
-  assert.equal(sorted[0].retail_price, 10);
+test('no client-side margin comparator is left — the server sorts by the net key (ERR-406)', () => {
+  // The comparator lived in the direct-Supabase leg (grouped type + margin
+  // sort). That leg was refused on every load and is deleted; the backend
+  // sorts every view, so there is no second sort to drift from the cells.
+  assert.doesNotMatch(SRC, /const key = _sort === 'profit_ex_gst'/);
+  assert.doesNotMatch(SRC, /isMarginSort/);
 });

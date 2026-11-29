@@ -129,8 +129,10 @@ test('AdminAPI.setRelatedProductSkus writes products.related_product_skus direct
   assert.match(API, /async setRelatedProductSkus\(productId, skus\) \{/);
   const start = API.indexOf('async setRelatedProductSkus');
   const body = API.slice(start, start + 900);
-  assert.match(body, /\.from\('products'\)\s*\n?\s*\.update\(\{ related_product_skus: clean\.length \? clean : null \}\)/,
-    'must update the column directly (empty → null) — the backend PUT does not round-trip it');
+  assert.match(body, /\.from\('products'\)\s*\n?\s*\.update\(\{ related_product_skus: clean \}\)/,
+    'must update the column directly — the backend PUT does not round-trip it');
+  assert.doesNotMatch(body, /clean\.length \? clean : null/,
+    'an empty list is written as [] — null turned an unchanged {} into null (backend note 29 Nov §3, ERR-406)');
   assert.match(body, /\.eq\('id', productId\)/);
   assert.match(body, /new Set\(\)|seen\.add/, 'SKUs are de-duped before writing');
 });

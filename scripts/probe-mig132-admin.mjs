@@ -12,7 +12,7 @@
  *
  * So one dead name took ~30 live columns down with it, three times over:
  *
- *   js/admin/pages/products.js  selectCols            → the Products list fell
+ *   js/admin/pages/products.js  selectCols (DELETED, ERR-406) → the Products list fell
  *       through to the ERR-220 fallback, which drops filters SILENTLY and
  *       fabricates `total: rows.length` ("1–100 of 100" of 3,398).
  *   js/admin/api.js             RIBBON_PRODUCT_COLS   → the ribbon admin read

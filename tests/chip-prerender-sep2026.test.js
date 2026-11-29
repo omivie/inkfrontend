@@ -114,7 +114,7 @@ async function prerenderFetchFor(url, opts) {
     return fetched;
 }
 
-const BACKEND = 'https://ink-backend-sg.onrender.com';
+const BACKEND = 'https://api.inkcartridges.co.nz';
 const SITE = 'https://www.inkcartridges.co.nz';
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -11,6 +11,18 @@
                 return;
             }
 
+            // Patch 0025 (ERR-408): wait for the session before asking for the
+            // order — the first GET could leave without a token and 401. A
+            // signed-out visitor goes to sign-in and comes back to THIS order
+            // (0028: Auth.loginUrl keeps ?id=).
+            if (typeof Auth !== 'undefined') {
+                if (Auth.readyPromise) { try { await Auth.readyPromise; } catch (_) { /* fall through to the check */ } }
+                if (!Auth.isAuthenticated()) {
+                    window.location.href = Auth.loginUrl();
+                    return;
+                }
+            }
+
             await this.loadOrder(orderNumber);
         },
 

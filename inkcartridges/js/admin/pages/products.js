@@ -30,7 +30,6 @@ import {
   STOCK_KNOWN, STOCK_UNKNOWN,
 } from '../utils/stock-adjust.js';
 import { attachProductAutocomplete } from '../components/product-search.js';
-import { pgrstLike } from '../utils/pgrst.js';
 // For Use In is READ-ONLY since ERR-244 — the column moved to its own table
 // (backend mig 132) and no admin write route replaced it. One owner for the
 // markup, the copy, the read and the three states.
@@ -89,13 +88,6 @@ function extractBrandName(p) {
 
 let _container = null;
 let _table = null;
-// Set when the direct-Supabase search leg fails and we silently reach for the
-// backend instead. Read (and cleared) at the fallback, which says so out loud.
-let _supabaseFellBack = false;
-/** A short, operator-readable reason for that fall-back (see supabaseFailureCause). */
-let _supabaseFellBackReason = '';
-/** One "we fell back" toast per page visit — it now happens on every load. */
-let _warnedFellBack = false;
 let _compatController = null;
 let _page = 1;
 let _search = '';
@@ -539,34 +531,51 @@ async function loadCompatCounts() {
   _compatController = new AbortController();
   const signal = _compatController.signal;
 
-  const cells = document.querySelectorAll('[data-compat-sku]');
+  // One public search call per row: on a full page the old 5-at-a-time loop hit
+  // the search rate limit (429), and packs / admin-only rows answer 404
+  // (backend note 29 Nov §3, ERR-406). Now: nothing when the column is hidden,
+  // ONE request at a time with a gap, 404 = "no printers listed", and the first
+  // 429 stops the loop and says so in the cells it did not reach. The drawer
+  // fetches the full list when a row is opened (openProductDrawer).
+  // ponytail: per-row fetch; delete it when /api/admin/products rows carry
+  // compatible_printer_count (asked in the 29 Nov reply).
+  if (_hiddenColumns.has('compat')) return;
+  const cells = Array.from(document.querySelectorAll('[data-compat-sku]'));
   if (!cells.length) return;
-  const batch = 5;
-  const arr = Array.from(cells);
-  for (let i = 0; i < arr.length; i += batch) {
+  const badge = (count) => (count > 0
+    ? `<span class="admin-badge admin-badge--delivered" style="font-size:0.72rem;">${count} printer${count !== 1 ? 's' : ''}</span>`
+    : `<span class="admin-badge admin-badge--pending" style="font-size:0.72rem;">⚠ None</span>`);
+  for (let i = 0; i < cells.length; i++) {
     if (signal.aborted) return;
-    const slice = arr.slice(i, i + batch);
-    await Promise.all(slice.map(async (cell) => {
+    const cell = cells[i];
+    const sku = cell.dataset.compatSku;
+    if (!sku) continue;
+    try {
+      const res = await window.API.getCompatiblePrinters(sku);
       if (signal.aborted) return;
-      const sku = cell.dataset.compatSku;
-      if (!sku) return;
-      try {
-        const res = await window.API.getCompatiblePrinters(sku);
-        if (signal.aborted) return;
-        const printers = res?.data?.compatible_printers || res?.data?.printers || [];
-        const count = Array.isArray(printers) ? printers.length : 0;
-        if (count > 0) {
-          cell.outerHTML = `<span class="admin-badge admin-badge--delivered" style="font-size:0.72rem;">${count} printer${count !== 1 ? 's' : ''}</span>`;
-        } else {
-          cell.outerHTML = `<span class="admin-badge admin-badge--pending" style="font-size:0.72rem;">⚠ None</span>`;
+      if (res && res.ok === false && res.code !== 'NOT_FOUND') throw Object.assign(new Error(res.error || 'failed'), { code: res.code });
+      const printers = res?.data?.compatible_printers || res?.data?.printers || [];
+      cell.outerHTML = badge(Array.isArray(printers) ? printers.length : 0);
+    } catch (e) {
+      if (signal.aborted) return;
+      if (e && e.code === 'RATE_LIMITED') {
+        for (const rest of cells.slice(i)) {
+          if (rest.isConnected) rest.outerHTML = `<span class="admin-text-muted" style="font-size:0.72rem;" title="Search rate limit reached — open the product to see its printers">—</span>`;
         }
-      } catch {
-        if (!signal.aborted) cell.outerHTML = `<span class="admin-text-muted" style="font-size:0.72rem;">—</span>`;
+        return;
       }
-    }));
-    if (i + batch < arr.length && !signal.aborted) await new Promise(r => setTimeout(r, 300));
+      cell.outerHTML = `<span class="admin-text-muted" style="font-size:0.72rem;" title="Could not load — open the product to see its printers">—</span>`;
+    }
+    if (i + 1 < cells.length) await new Promise(r => setTimeout(r, COMPAT_GAP_MS));
   }
 }
+
+/** Gap between per-row compatible-printer calls (one at a time, ERR-406).
+ *  Measured 29 Nov: the search route answers `ratelimit-policy: 30;w=60` per
+ *  IP — shared with the owner's own storefront searches. At 250 ms the list
+ *  hit 429 after ~13 rows; 2.5 s = 24/min leaves headroom. A 100-row page
+ *  fills in ~4 minutes; the drawer shows any one product's printers at once. */
+const COMPAT_GAP_MS = 2500;
 
 /**
  * Back-fill the "For Use In" column. One batched Supabase read of the
@@ -644,7 +653,7 @@ function warnIfSourcingFieldsMissing(rows) {
   // EITHER supplier OR pack_type was present — and the backend list returns
   // pack_type on every row and supplier on none (100/100 vs 0/100, measured),
   // so the warning was permanently switched off on exactly the view that needs
-  // it, and enrichSourcingFields declined to run for the same reason (ERR-220).
+  // it (ERR-220). The direct read that used to back-fill them is gone (ERR-406).
   if (rows.some((r) => r && ('supplier' in r || 'supplier_sku' in r))) return;
   _warnedSourcingUnavailable = true;
   Toast.warning('Supplier / Origin aren’t available on this filtered view — the dashes mean "not loaded", not "none".');
@@ -759,26 +768,6 @@ function setupRowImageDrop(tableContainer) {
 }
 
 /**
- * A short, plain reason the fast (direct-Supabase) leg refused, for the toast.
- *
- * Measured 2026-09-06 (`npm run probe:admin-products`): as the signed-in admin,
- * the shipped select returns **403 / 42501 permission denied for table
- * products**, and bisecting the column list names `cost_price` — the ERR-170
- * revoke has reached the `authenticated` role. So this is not a rare hiccup:
- * the page takes the fallback on every single load, and every filter the
- * fallback drops is dropped permanently. The backend ask is BF-044.
- */
-function supabaseFailureCause(e) {
-  const code = e && e.code ? String(e.code) : '';
-  const msg = e && e.message ? String(e.message) : '';
-  if (code === '42501' || /permission denied/i.test(msg)) return 'the fast query was refused — permission denied';
-  if (code === '42703' || /does not exist/i.test(msg)) return 'the fast query asked for a column that is gone';
-  if (code === 'PGRST100' || /parse/i.test(msg)) return 'the fast query could not be parsed';
-  if (!msg) return '';
-  return msg.length > 60 ? `${msg.slice(0, 57)}\u2026` : msg;
-}
-
-/**
  * Every filter `/api/admin/products` can express, built in ONE place.
  *
  * There are two backend legs — the planned one (margin sort / image / stock) and
@@ -883,199 +872,25 @@ async function loadProducts() {
   _table.setLoading(true);
   const LIMIT = 100;
 
-  // Backend route: server handles margin/markup/profit sort and image/stock filters
-  // (those need joins or computed columns we don't have in the simple Supabase path).
-  // Source and product_type are plain columns, so we handle them in Supabase to ensure
-  // they combine correctly with the brand filter (the backend ignores brand when
-  // source is set).
+  // ONE route: GET /api/admin/products (ERR-406, backend note 29 Nov §3).
   //
-  // Special case: a GROUPED type ("All Ribbons") MUST use the Supabase path, because
-  // the backend's product_type filter takes a single value — only `.in(…)` can span
-  // the three ribbon types at once. We compensate by applying the image/stock filters
-  // and the margin sort on the Supabase result below.
-  //
-  // Pack, Supplier and the grouped type used to force this Supabase path because
-  // /api/admin/products had no params for them. Since 2026-09-21 it has all three
-  // (ERR-286), so they no longer steer the route — both legs can answer them.
-  const isMarginSort = _sort === 'margin_pct' || _sort === 'profit_ex_gst';
-  const typeGroup = typeFilterGroup(_typeFilter);
-  const supabaseOnlyFilter = !!_packFilter || !!_supplierFilter;
-  const needsBackend = isMarginSort || !!_imageFilter || !!_stockFilter;
-  if (needsBackend) {
-    warnLostToBackend();
-    const data = await AdminAPI.getProducts(backendProductFilters(), _page, LIMIT);
-    if (!_table) return;
-    if (!data) { _table.setData([], null); return; }
-    const rows = await enrichSourcingFields(Array.isArray(data) ? data : (data.products || data.data || []));
-    if (!_table) return;
-    warnIfSourcingFieldsMissing(rows);
-    _table.setData(rows, paginationFrom(data, rows, LIMIT));
-    loadRowExtras();
-    return;
-  }
-
-  // Try direct Supabase query first (faster — skips Render backend hop)
-  const sb = (typeof Auth !== 'undefined' && Auth.supabase) ? Auth.supabase : null;
-  if (sb) {
-    try {
-      // supplier / supplier_sku / pack_type feed the Supplier + Origin columns.
-      // pack_type and supplier_sku are BOTH required: origin is derived from the
-      // pair (a pack with no supplier code is one we assemble) — see utils/sourcing.js.
-      // `compatible_devices_html` was removed from this list in ERR-244.
-      // Backend migration 132 dropped the column on 2026-09-10 and PostgREST
-      // refuses the ENTIRE statement for one unknown name (42703 / 400) — so
-      // this select died on every load, and ERR-220's fallback took over
-      // silently: filters dropped, `total` fabricated from `rows.length`
-      // ("1–100 of 100" of 3,398). A column list is only as live as its
-      // deadest member. `npm run probe:mig132-admin` now checks each name.
-      const selectCols = 'id, sku, name, retail_price, cost_price, is_active, import_locked, is_reviewed, reviewed_at, reviewed_by_email, image_url, color, source, supplier, supplier_sku, pack_type, weight_kg, page_yield, category, product_type, brand_id, description, description_html, compare_price, meta_title, meta_description, tags, internal_notes, brands(name, slug), product_images(path, is_primary, sort_order)';
-      let query = sb.from('products').select(selectCols, { count: 'exact' });
-
-      // Brand filter
-      if (_brandFilter) query = query.eq('brand_id', _brandFilter);
-
-      // Search filter — the value is QUOTED, not interpolated raw (ERR-202).
-      // `.or()` is comma/paren-delimited, so an operator searching "Smith, Ltd"
-      // used to send a 400 and "Acme (NZ)" silently matched nothing. Our own
-      // titles carry the same characters — "(2,500 pages)". See utils/pgrst.js.
-      if (_search) query = query.or(`name.ilike.${pgrstLike(_search)},sku.ilike.${pgrstLike(_search)}`);
-
-      // Active filter
-      if (_activeFilter !== '') query = query.eq('is_active', _activeFilter === 'true');
-
-      // Source filter (genuine / compatible / remanufactured).
-      if (_sourceFilter) query = query.eq('source', _sourceFilter);
-
-      // Supplier filter — a plain `supplier` column holding a slug. Every row has
-      // one; products with no known supplier hold the literal 'unknown', which the
-      // "No supplier recorded" option selects (it is a real stored value, so it is
-      // an .eq like any other, not an .is null).
-      if (_supplierFilter) query = query.eq('supplier', _supplierFilter);
-
-      // Product type filter — one type, or a whole group ("All Ribbons").
-      if (typeGroup) query = query.in('product_type', typeGroup);
-      else if (_typeFilter) query = query.eq('product_type', _typeFilter);
-
-      // Pack filter — keyed on the `pack_type` COLUMN, the same rule the
-      // backend's `pack_type=packs|single` applies (ERR-286), so the two legs
-      // cannot disagree about one row. The old rule keyed on colour NAMES
-      // (CMY/KCMY/Value Pack…) and missed 32 live packs whose colour is a
-      // plain hue — `G45BK-2PK` is colour "Black", pack_type "multipack".
-      if (_packFilter === 'packs') query = query.neq('pack_type', 'single');
-      else if (_packFilter === 'singles') query = query.eq('pack_type', 'single');
-
-      // Image filter — only applied when a grouped type or the pack filter
-      // forced us through Supabase. Join-aware: images live in BOTH legacy
-      // products.image_url AND the product_images table (356 products have
-      // rows there with image_url NULL — the old image_url-only approximation
-      // leaked them into "No Images", ERR-091). The embed-null filters only
-      // work because selectCols above embeds product_images(…); removing that
-      // embed makes these throw 42703 (caught → backend fallback, which warns).
-      if ((typeGroup || supabaseOnlyFilter) && _imageFilter === 'has-images') {
-        query = query.or('image_url.not.is.null,product_images.not.is.null');
-      } else if ((typeGroup || supabaseOnlyFilter) && _imageFilter === 'no-images') {
-        query = query.is('image_url', null).is('product_images', null);
-      }
-
-      // Stock filter — products.stock_status is a direct column.
-      if ((typeGroup || supabaseOnlyFilter) && _stockFilter) query = query.eq('stock_status', _stockFilter);
-
-      // Sorting — map column keys to DB columns. Margin/markup/profit normally
-      // route to backend; for the grouped-type path we sort client-side after
-      // the fetch (see below).
-      const sortMap = { brand: 'brand_id' };
-      const sortCol = sortMap[_sort] || _sort || 'name';
-      const dbSort = ((typeGroup || supabaseOnlyFilter) && isMarginSort) ? 'name' : sortCol;
-      query = query.order(dbSort, { ascending: _sortDir !== 'desc' });
-
-      // Pagination
-      const offset = (_page - 1) * LIMIT;
-      query = query.range(offset, offset + LIMIT - 1);
-
-      const { data: rows, count, error } = await query;
-      if (!_table) return;
-      if (error) throw error;
-
-      // Client-side margin/markup/profit sort for the grouped-type path
-      // (we couldn't push it to Supabase because it's a computed value).
-      let sortedRows = rows || [];
-      if ((typeGroup || supabaseOnlyFilter) && isMarginSort) {
-        const dir = _sortDir === 'desc' ? -1 : 1;
-        sortedRows = [...sortedRows].sort((a, b) => {
-          const ap = computeProfitability(a);
-          const bp = computeProfitability(b);
-          // computeProfitability returns camelCase — the old snake_case keys
-          // were always undefined, so every row compared as -Infinity and
-          // this sort did nothing (ERR-311).
-          const key = _sort === 'profit_ex_gst' ? 'profitDollars' : 'marginPct';
-          const av = ap?.[key] ?? -Infinity;
-          const bv = bp?.[key] ?? -Infinity;
-          return (av - bv) * dir;
-        });
-      }
-
-      // Map brand names and resolve image URLs from joined brands table
-      const mapped = sortedRows.map(p => {
-        // Pick a thumbnail: prefer the legacy products.image_url, otherwise the
-        // primary entry from product_images, otherwise the lowest sort_order.
-        let thumbPath = p.image_url || null;
-        const pImages = Array.isArray(p.product_images) ? p.product_images : [];
-        if (!thumbPath && pImages.length) {
-          const primary = pImages.find(i => i && i.is_primary);
-          const sorted = [...pImages].sort((a, b) => (a?.sort_order ?? 0) - (b?.sort_order ?? 0));
-          thumbPath = (primary && primary.path) || (sorted[0] && sorted[0].path) || null;
-        }
-        return {
-          ...p,
-          brand_name: p.brands?.name || '',
-          image_url: thumbPath ? storageUrl(thumbPath) : null,
-          images: pImages.map(i => ({ image_url: storageUrl(i.path), path: i.path, is_primary: i.is_primary })),
-        };
-      });
-      const pagination = { total: count || mapped.length, page: _page, limit: LIMIT };
-      _table.setData(mapped, pagination);
-      loadRowExtras();
-      return;
-    } catch (e) {
-      // Fall through to backend API — but SAY SO. The two legs are different
-      // engines with different matching, so an operator who is not told the
-      // result set changed hands cannot explain why the rows moved (ERR-202).
-      // DebugLog is a no-op off localhost (ERR-193), so the operator would see
-      // "fell back" and never the reason. Carry a short cause to the toast.
-      window.DebugLog?.warn?.('[Products] Supabase search failed, using backend', e?.message || e);
-      _supabaseFellBack = true;
-      _supabaseFellBackReason = supabaseFailureCause(e);
-    }
-  }
-
-  // Fallback: use backend API.
-  //
-  // Everything the backend CAN express goes with us (backendProductFilters);
-  // everything it cannot is named out loud. The two halves of that sentence used
-  // to be one line apart and only the second one was written.
-  if (_supabaseFellBack) {
-    const cause = _supabaseFellBackReason;
-    _supabaseFellBack = false;
-    _supabaseFellBackReason = '';
-    // Once per page visit. Since the ERR-220 measurement this fires on EVERY
-    // load (the fast leg is refused outright), and a toast on every keystroke
-    // is a toast nobody reads.
-    if (!_warnedFellBack) {
-      _warnedFellBack = true;
-      Toast.warning(`Product search fell back to the backend${cause ? ` (${cause})` : ''} — matching and ordering are the backend's, not ours.`);
-    }
-  }
+  // There used to be a "fast" direct-Supabase leg first, with this route as its
+  // fallback. Its select named cost_price (refused to `authenticated` since the
+  // ERR-170 revoke, measured ERR-220), and since migrations 226/228 (28 Nov) also
+  // reviewed_by_email, internal_notes, supplier and supplier_sku — measured
+  // 29 Nov, signed in: 403 / 42501 on the whole statement, every load. So the
+  // page took the fallback every time and logged a 403 the backend saw as "the
+  // ribbons list gets a 403". Dropping the refused columns would not have
+  // saved it: without cost_price the margin and profit columns would have
+  // rendered blank — absence shown as nothing (ERR-063 class). The backend
+  // expresses every filter the fast leg existed for (grouped type via
+  // product_type_group, pack_type, supplier — ERR-286), and is the only reader
+  // allowed to see cost. Do not add a direct products read here again.
   warnLostToBackend();
   const data = await AdminAPI.getProducts(backendProductFilters(), _page, LIMIT);
   if (!_table) return;
   if (!data) { _table.setData([], null); return; }
-  // The backend list omitted supplier / supplier_sku entirely until 2026-09-21
-  // (0 of 100 rows, measured 09-06). It now sends both on every row (ERR-286),
-  // so enrichSourcingFields returns at its presence check. It stays as the
-  // fill-in for a deploy that stops sending them, and warnIfSourcingFieldsMissing
-  // still says so rather than inferring "Assembled" from a field nobody fetched.
-  const rows = await enrichSourcingFields(Array.isArray(data) ? data : (data.products || data.data || []));
-  if (!_table) return;
+  const rows = Array.isArray(data) ? data : (data.products || data.data || []);
   warnIfSourcingFieldsMissing(rows);
   _table.setData(rows, paginationFrom(data, rows, LIMIT));
   loadRowExtras();
@@ -4280,7 +4095,6 @@ function renderDiagnostics(container) {
       ${diagKpi('Missing Images',        d?.missing_images ?? MISSING)}
       ${diagKpi('Missing Prices',        d?.missing_prices ?? MISSING)}
       ${diagKpi('Missing Weight',        d?.missing_weight ?? MISSING)}
-      ${diagKpi('Missing Compatibility', d?.missing_compatibility ?? (d ? 'N/A' : MISSING))}
     </div>
   `;
 }
@@ -4358,45 +4172,6 @@ async function exportProductsCSV(format = 'csv') {
   Toast.success(`Exported ${all.length} product${all.length === 1 ? '' : 's'}.`);
 }
 
-/**
- * Back-fill `supplier` / `supplier_sku` / `pack_type` onto rows that came from
- * /api/admin/products (which doesn't return them) using one batched Supabase read
- * per 500 SKUs. Rows that already carry the fields are returned untouched.
- *
- * Best-effort by design: any failure returns the rows exactly as they came in, so
- * the caller's "no supplier field" guard fires and the columns are dropped with a
- * warning. Never invents a value.
- */
-async function enrichSourcingFields(rows) {
-  if (!Array.isArray(rows) || !rows.length) return rows;
-  // Same correction as warnIfSourcingFieldsMissing: `pack_type` arriving is not
-  // evidence that `supplier` did. Ask about the fields we are here to fill.
-  if (rows.some(r => r && ('supplier' in r || 'supplier_sku' in r))) return rows;
-  const sb = (typeof Auth !== 'undefined' && Auth.supabase) ? Auth.supabase : null;
-  if (!sb) return rows;
-
-  try {
-    const skus = [...new Set(rows.map(r => r && r.sku).filter(Boolean))];
-    const bySku = new Map();
-    const CHUNK = 500;
-    for (let i = 0; i < skus.length; i += CHUNK) {
-      const { data, error } = await sb.from('products')
-        .select('sku, supplier, supplier_sku, pack_type')
-        .in('sku', skus.slice(i, i + CHUNK));
-      if (error) throw error;
-      for (const row of (data || [])) bySku.set(row.sku, row);
-    }
-    if (!bySku.size) return rows;
-    return rows.map((r) => {
-      const extra = r && bySku.get(r.sku);
-      return extra
-        ? { ...r, supplier: extra.supplier, supplier_sku: extra.supplier_sku, pack_type: extra.pack_type }
-        : r;
-    });
-  } catch {
-    return rows;
-  }
-}
 
 /**
  * Every row the list's CURRENT filters select, across all pages — the ONE fetch
@@ -4447,9 +4222,8 @@ async function fetchFilteredProductsForExport() {
   // follow were written for a backend that ignored them, and the pack one keyed
   // on colour names: re-applied to server-filtered rows it would have DROPPED
   // the 32 packs whose colour is a plain hue (`G45BK-2PK`).
-  //
-  // The sourcing fill-in stays: it is a no-op when rows carry supplier.
-  all = await enrichSourcingFields(all);
+  // Supplier / supplier_sku come with every row (ERR-286); the old direct
+  // read that back-filled them is refused since migration 228 (ERR-406).
 
   return all;
 }
@@ -5859,13 +5633,16 @@ async function renderProductsContent(contentEl) {
         // Run full diagnostics queries
         (async () => {
           try {
-            const [totalR, activeR, noPriceR, noWeightR, noImageR, noCompatR] = await Promise.all([
+            // No "Missing Compatibility" count: the RPC it called,
+            // count_missing_compatibility, never existed (PGRST202, measured
+            // 29 Nov), so the tile read N/A forever. Asked the backend for the
+            // count on /api/admin/products/diagnostics (ERR-406).
+            const [totalR, activeR, noPriceR, noWeightR, noImageR] = await Promise.all([
               sb.from('products').select('id', { count: 'exact', head: true }),
               sb.from('products').select('id', { count: 'exact', head: true }).eq('is_active', true),
               sb.from('products').select('id', { count: 'exact', head: true }).is('retail_price', null),
               sb.from('products').select('id', { count: 'exact', head: true }).is('weight_kg', null),
               sb.from('products').select('id', { count: 'exact', head: true }).is('image_url', null),
-              (async () => { try { return await sb.rpc('count_missing_compatibility'); } catch { return null; } })(),
             ]);
             const fresh = {
               total: totalR.count,
@@ -5873,7 +5650,6 @@ async function renderProductsContent(contentEl) {
               missing_images: noImageR.count,
               missing_prices: noPriceR.count,
               missing_weight: noWeightR.count,
-              missing_compatibility: noCompatR?.data ?? null,
             };
             _diagnostics = fresh;
             localStorage.setItem(DIAG_CACHE_KEY, JSON.stringify({ data: fresh, ts: Date.now() }));
@@ -5940,9 +5716,6 @@ export default {
     _packFilter = '';
     _supplierFilter = '';
     _warnedSourcingUnavailable = false;
-    _warnedFellBack = false;
-    _supabaseFellBack = false;
-    _supabaseFellBackReason = '';
     _brands = [];
     _diagnostics = null;
     _activeProductTab = 'products';

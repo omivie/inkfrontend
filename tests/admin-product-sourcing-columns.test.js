@@ -203,13 +203,16 @@ test('rendered values are HTML-escaped', () => {
 // 4. Products page wiring
 // ─────────────────────────────────────────────────────────────────────────────
 
-test('the products query selects the columns the cells need', () => {
-  const m = PRODUCTS.match(/const selectCols = '([^']+)'/);
-  assert.ok(m, 'selectCols must exist');
-  for (const col of ['supplier', 'supplier_sku', 'pack_type']) {
-    assert.ok(new RegExp(`(^|[ ,])${col}([ ,]|$)`).test(m[1]),
-      `selectCols must fetch ${col} — the Origin cell is derived from pack_type + supplier_sku`);
-  }
+// ERR-406: the list's own Supabase select is gone (refused 403 on every load —
+// supplier / supplier_sku are not readable by `authenticated` since migration
+// 228). The cells' columns come from GET /api/admin/products, which sends
+// supplier, supplier_sku and pack_type on every row (measured 29 Nov), and
+// warnIfSourcingFieldsMissing still speaks if a deploy stops sending them.
+test('the products list reads the columns the cells need from the backend', () => {
+  assert.doesNotMatch(PRODUCTS, /const selectCols = /);
+  assert.match(PRODUCTS, /function warnIfSourcingFieldsMissing/);
+  const load = PRODUCTS.match(/async function loadProducts\(\)[\s\S]+?\n\}/)[0];
+  assert.match(load, /warnIfSourcingFieldsMissing\(rows\)/);
 });
 
 test('both columns are registered with the Columns picker and ship visible', () => {
@@ -322,9 +325,7 @@ test('every filter value is a real products.supplier value', () => {
 // Inverted 2026-09-25 (ERR-286): /api/admin/products gained `supplier`
 // (BF-044a), so the filter now reaches BOTH legs rather than forcing Supabase
 // and warning on the fallback. What must still hold: it is never dropped.
-test('the supplier filter reaches both legs, never silently dropped', () => {
-  assert.match(PRODUCTS, /query\.eq\('supplier', _supplierFilter\)/,
-    'the filter must reach the Supabase query');
+test('the supplier filter reaches the list, never silently dropped', () => {
   const builder = PRODUCTS.match(/function backendProductFilters\(\)[\s\S]+?\n\}/);
   assert.match(builder[0], /if \(_supplierFilter\) filters\.supplier = _supplierFilter;/,
     'and the backend leg — the one that actually runs every load (ERR-220)');

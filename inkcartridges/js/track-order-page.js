@@ -96,7 +96,7 @@
             // The account-embedded page is gated like its sibling account pages.
             // The public page is open to anyone holding an order number.
             if (isAccountMount && !authed) {
-                window.location.href = '/account/login?redirect=' + encodeURIComponent(window.location.pathname);
+                window.location.href = typeof Auth !== 'undefined' ? Auth.loginUrl() : '/account/login';   // keeps the query (ERR-408)
                 return;
             }
 

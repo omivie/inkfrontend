@@ -18,20 +18,23 @@
  * and nothing anywhere said so. A consent gate with no way to consent is not a
  * privacy feature, it is an off switch that looks like one.
  *
- * WHY THIS ONLY TOUCHES analytics_storage
- * ---------------------------------------
- * Read the default call again: it declares ONE consent type. Under Google Consent
- * Mode, a type you never mention is granted — so `ad_storage` is granted today and
- * Google Ads conversion tracking works. Adding `ad_storage: 'denied'` here, which
- * is the reflexive "complete" thing to do, would silently switch off the exact ad
- * measurement the mobile-checkout work (ERR-224) exists to rescue: mobile is ~64%
- * of paid-search traffic and is being bid on with numbers we already know are
- * short. So this banner controls analytics storage and says exactly that in its
- * copy. It does not over-claim, and it does not quietly widen its own remit.
- *
- * If ad consent is ever wanted, it is a deliberate decision with a revenue
- * consequence attached, taken with the Ads account open — not a line added here
- * because the list looked incomplete.
+ * ANALYTICS AND ADVERTISING, SINCE PATCH 0030 (owner 28 + 29 Nov 2026, ERR-407)
+ * ------------------------------------------------------------------------------
+ * Until 0030 this bar controlled analytics_storage only, and ads ran for everyone
+ * (a revenue decision, ERR-227). The owner reversed it, knowing the cost:
+ *   - Accept grants analytics_storage, ad_storage, ad_user_data and
+ *     ad_personalization, and loads Microsoft UET (gtag.js listens for
+ *     `consent:change`).
+ *   - Decline, or no choice yet, keeps all four denied and UET unloaded.
+ *   - CONSENT.version 2 asks again everyone who accepted the old
+ *     analytics-only bar: that consent did not cover ads.
+ *   - "Cookie settings" (footer, /privacy §6) reopens the bar. A Decline
+ *     deletes the first-party _gcl_*, _gac_*, _uetsid and _uetvid cookies,
+ *     and after an earlier Accept reloads the page — UET cannot be unloaded
+ *     in place.
+ * The gclid capture in main.js is NOT consent-gated (owner: no) — /privacy §6
+ * says so. gtag.js's consentAccepted() is the one reader; CONSENT_VERSION
+ * there is the pinned twin of CONSENT.version here.
  *
  * DO NOT ROUTE THIS THROUGH setStorage() FROM utils.js
  * ---------------------------------------------------
@@ -68,22 +71,22 @@
        through DOM code. Bump `version` to re-ask everyone after a policy change:
        a stored decision from an older version is treated as unanswered. */
     var CONSENT = {
-        version: 1,
+        version: 2,                     // 0030: re-asks the analytics-only accepts (ERR-407)
         storageKey: 'cookie_consent',   // fixed by gtag.js:9 — not ours to rename
         versionKey: 'cookie_consent_v',
         accepted: 'accepted',
         declined: 'declined',
         skipPathPrefixes: ['/admin'],   // staff tooling, not a public visitor
-        heading: 'Analytics cookies',
-        /* Item 35 (2026-10-22): the old second sentence, "No advertising profile is
-           built from it.", sat beside a Google Ads tag that builds visitor audiences
-           (privacy §6). A cookie bar must not deny what the privacy page discloses. */
-        body: 'We use Google Analytics to understand which pages help people find the right cartridge.',
+        heading: 'Analytics and advertising cookies',
+        /* 0030 (ERR-407): the bar now governs ads too, so it says so. A cookie
+           bar must not deny — or omit — what the privacy page discloses
+           (item 35). /privacy §6 carries the long form, word for word. */
+        body: 'Accept to let Google Analytics, Google Ads and Microsoft Advertising set cookies that show us which pages and ads lead to an order. Decline keeps them off.',
         /* The ≤768px wording. The long body + heading made the bar 148px on a
            390x664 phone — 22% of the screen, over the Add button (conversion
            handoff 2026-09-23 D-P0-2). One line beside inline buttons targets
            56–64px. Same meaning, same link, same two choices. */
-        bodyShort: 'We use analytics cookies.',
+        bodyShort: 'We use analytics and ad cookies.',
         acceptText: 'Accept',
         declineText: 'Decline',
         privacyText: 'Privacy policy',
@@ -131,9 +134,14 @@
            a click handler whose real job is dismissing the bar. */
         try {
             if (typeof gtag === 'function') {
+                var g = value === CONSENT.accepted ? 'granted' : 'denied';
                 gtag('consent', 'update', {
-                    analytics_storage: value === CONSENT.accepted ? 'granted' : 'denied'
+                    analytics_storage: g,
+                    ad_storage: g,
+                    ad_user_data: g,
+                    ad_personalization: g
                 });
+                gtag('set', 'ads_data_redaction', g !== 'granted');
             }
         } catch (_) { /* analytics never gates UX */ }
     }
@@ -279,14 +287,58 @@
         } catch (_) { /* consent never gates UX */ }
     }
 
+    /* The first-party ad cookies a withdrawal must remove (owner, 29 Nov).
+       Google's conversion linker sets _gcl_au / _gcl_aw / _gcl_gb… and _gac_*;
+       UET sets _uetsid / _uetvid (and mirrors them in localStorage with _exp
+       twins, removed too). A cookie is deleted only with the domain it was set
+       on, so each name is expired host-only AND on the registrable domain. */
+    var AD_COOKIE_PREFIXES = ['_gcl_', '_gac_'];
+    var AD_COOKIE_NAMES = ['_uetsid', '_uetvid'];
+
+    function isAdCookie(name) {
+        if (AD_COOKIE_NAMES.indexOf(name) !== -1) return true;
+        for (var i = 0; i < AD_COOKIE_PREFIXES.length; i++) {
+            if (name.indexOf(AD_COOKIE_PREFIXES[i]) === 0) return true;
+        }
+        return false;
+    }
+
+    function deleteAdCookies() {
+        var removed = [];
+        try {
+            var host = String(location.hostname || '');
+            var domains = ['', host, '.' + host.replace(/^www\./, '')];
+            var names = String(document.cookie || '').split(';')
+                .map(function (c) { return c.split('=')[0].trim(); })
+                .filter(isAdCookie);
+            names.forEach(function (n) {
+                domains.forEach(function (d) {
+                    document.cookie = n + '=; Max-Age=0; path=/' + (d ? '; domain=' + d : '');
+                });
+                removed.push(n);
+            });
+            AD_COOKIE_NAMES.forEach(function (n) {
+                try { localStorage.removeItem(n); localStorage.removeItem(n + '_exp'); } catch (_) { /* storage blocked */ }
+            });
+        } catch (_) { /* consent never gates UX */ }
+        return removed;
+    }
+
     function decide(value) {
+        var wasAccepted = readDecision() === CONSENT.accepted;
         writeDecision(value);
         applyConsent(value);
+        if (value === CONSENT.declined) deleteAdCookies();
         announce(value);
         if (unwatchSize) { unwatchSize(); unwatchSize = null; }
         var el = document.getElementById(EL_ID);
         if (el && el.parentNode) el.parentNode.removeChild(el);
         releaseSpace();
+        /* Withdrawal after an Accept on this policy version: UET is loaded and
+           cannot be unloaded in place, so start a clean page. */
+        if (wasAccepted && value === CONSENT.declined) {
+            try { location.reload(); } catch (_) { /* nothing else to do */ }
+        }
     }
 
     function skipped() {
@@ -297,9 +349,11 @@
         return false;
     }
 
-    function show() {
+    /* `force` = the visitor asked for it ("Cookie settings"): shown even after
+       a decision, so the choice can be changed or withdrawn. */
+    function show(force) {
         if (skipped()) return;
-        if (readDecision() !== null) return;
+        if (force !== true && readDecision() !== null) return;
         if (document.getElementById(EL_ID)) return;
 
         var el = build();
@@ -312,8 +366,22 @@
         el.classList.add('is-open');
     }
 
+    function open() { show(true); }
+
+    /* "Cookie settings" links (footer.js, /privacy §6): any element carrying
+       data-cookie-settings reopens the bar. Delegated, so a footer rendered
+       later by footer.js needs no wiring of its own. */
+    if (document.addEventListener) {
+        document.addEventListener('click', function (e) {
+            var t = e && e.target && e.target.closest ? e.target.closest('[data-cookie-settings]') : null;
+            if (!t) return;
+            if (e.preventDefault) e.preventDefault();
+            open();
+        });
+    }
+
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', show);
+        document.addEventListener('DOMContentLoaded', function () { show(); });
     } else {
         show();
     }
@@ -324,6 +392,7 @@
     window.ConsentBanner = {
         read: readDecision,
         decide: decide,
+        open: open,
         CONSENT: CONSENT
     };
 })();

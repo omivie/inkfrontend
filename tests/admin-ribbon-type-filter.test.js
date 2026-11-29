@@ -99,11 +99,14 @@ test('the dead "drum" and "paper" values are gone, and the real columns are offe
 // 3. A grouped type queries with .in(), a single type with .eq()
 // ─────────────────────────────────────────────────────────────────────────────
 
-test('Supabase path applies a grouped type via .in("product_type", …)', () => {
-  assert.match(PRODUCTS, /if\s*\(typeGroup\)\s*query\s*=\s*query\.in\(\s*'product_type'\s*,\s*typeGroup\s*\)/,
-    'a grouped type must be applied as .in("product_type", typeGroup)');
-  assert.match(PRODUCTS, /else if\s*\(_typeFilter\)\s*query\s*=\s*query\.eq\(\s*'product_type'\s*,\s*_typeFilter\s*\)/,
-    'a single type must still be applied as .eq("product_type", _typeFilter)');
+// ERR-406 (29 Nov 2026): the direct-Supabase leg that applied a group with
+// .in('product_type', …) is DELETED — its select was refused (403) on every
+// load. The group now reaches the list only as product_type_group (below).
+test('the list has no direct products read left to apply a group in', () => {
+  assert.doesNotMatch(PRODUCTS, /query\.in\(\s*'product_type'/);
+  const load = PRODUCTS.match(/async function loadProducts\(\)[\s\S]+?\n\}/);
+  assert.ok(load, 'loadProducts() must exist');
+  assert.doesNotMatch(load[0], /from\('products'\)/, 'one route: /api/admin/products');
 });
 
 // Inverted 2026-09-25 (ERR-286): /api/admin/products gained
@@ -120,22 +123,13 @@ test('a grouped type crosses to the backend as product_type_group, not one arm',
 });
 
 test('image, stock and margin-sort still work under a grouped type', () => {
-  // Jul 2026: the pack filter — and later the supplier filter — share the
-  // forced-Supabase path, so the gates read `(typeGroup || supabaseOnlyFilter)`
-  // where supabaseOnlyFilter = pack || supplier. The grouped-type guarantee is
-  // unchanged, and every forced-Supabase filter gets the same compensation.
-  // ERR-091: both image branches must be JOIN-AWARE (image_url + product_images);
-  // the old image_url-only approximation leaked 356 imaged products into "No Images".
-  assert.match(PRODUCTS, /\(typeGroup \|\| supabaseOnlyFilter\)\s*&&\s*_imageFilter\s*===\s*'has-images'[\s\S]{0,160}?\.or\(\s*'image_url\.not\.is\.null,product_images\.not\.is\.null'\s*\)/,
-    'grouped type + has-images must OR image_url with the product_images embed');
-  assert.match(PRODUCTS, /\(typeGroup \|\| supabaseOnlyFilter\)\s*&&\s*_imageFilter\s*===\s*'no-images'[\s\S]{0,160}?\.is\(\s*'image_url'\s*,\s*null\s*\)\.is\(\s*'product_images'\s*,\s*null\s*\)/,
-    'grouped type + no-images must require BOTH image_url AND product_images to be null');
-  assert.match(PRODUCTS, /\(typeGroup \|\| supabaseOnlyFilter\)\s*&&\s*_stockFilter[\s\S]{0,120}?\.eq\(\s*'stock_status'\s*,\s*_stockFilter\s*\)/,
-    'grouped type + stock filter must use .eq("stock_status", _stockFilter)');
-  assert.match(PRODUCTS, /\(typeGroup \|\| supabaseOnlyFilter\)\s*&&\s*isMarginSort/,
-    'grouped type must detect a margin sort and handle it client-side');
-  assert.match(PRODUCTS, /computeProfitability\s*\(\s*[ab]\s*\)/,
-    'the client-side sort must call computeProfitability(row)');
+  // One builder carries them all beside product_type_group; the server applies
+  // image (join-aware, ERR-091 lives there now), stock and the net margin sort.
+  const builder = PRODUCTS.match(/function backendProductFilters\(\)[\s\S]+?\n\}/)[0];
+  assert.match(builder, /_imageFilter === 'has-images'\) filters\.has_images = 'true'/);
+  assert.match(builder, /_imageFilter === 'no-images'\) filters\.has_images = 'false'/);
+  assert.match(builder, /if \(_stockFilter\) filters\.stock_status = _stockFilter;/);
+  assert.match(builder, /sort: NET_SORT_KEY\[_sort\] \|\| _sort/);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -168,9 +162,9 @@ test('no .eq("source", "ribbon") anywhere — that was the original bug', () => 
     'source="ribbon" only ever matched the 34 legacy rows');
 });
 
-test('real source values still filter with .eq("source", _sourceFilter)', () => {
-  assert.match(PRODUCTS, /if\s*\(_sourceFilter\)\s*query\s*=\s*query\.eq\(\s*'source'\s*,\s*_sourceFilter\s*\)/,
-    'genuine/compatible/remanufactured must still use .eq("source", …)');
+test('real source values still filter — as the backend source param (ERR-406)', () => {
+  assert.match(PRODUCTS, /if \(_sourceFilter\) filters\.source = _sourceFilter;/,
+    'genuine/compatible/remanufactured must still reach the server');
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

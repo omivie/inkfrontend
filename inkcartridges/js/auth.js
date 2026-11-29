@@ -876,13 +876,27 @@ const Auth = {
      */
     requireAuth(redirectUrl = null) {
         if (!this.isAuthenticated()) {
-            const returnUrl = redirectUrl || window.location.pathname;
-            // Ensure returnUrl is a relative path (safeRedirect rejects absolute URLs)
-            const safePath = returnUrl.startsWith('/') ? returnUrl : new URL(returnUrl, window.location.origin).pathname;
-            window.location.href = `/account/login?redirect=${encodeURIComponent(safePath)}`;
+            window.location.href = this.loginUrl(redirectUrl);
             return false;
         }
         return true;
+    },
+
+    /**
+     * The sign-in URL that brings the shopper back to `back` — by default the
+     * page they are on, WITH its query (patches 0017 + 0028, ERR-408):
+     * `/account/orders?x=1` and `/account/order-detail?id=…` used to come back
+     * without the query, so order detail lost which order it was showing.
+     * Same-origin only: an absolute URL keeps just its path + query, and the
+     * login page runs the result through Security.safeRedirect again.
+     * ONE builder for every "you must sign in to see this page" redirect.
+     */
+    loginUrl(back = null, extra = '') {
+        let path = back || (window.location.pathname + (window.location.search || ''));
+        if (!String(path).startsWith('/') || String(path).startsWith('//')) {
+            try { const u = new URL(path, window.location.origin); path = u.pathname + u.search; } catch (_) { path = '/account'; }
+        }
+        return `/account/login?redirect=${encodeURIComponent(path)}${extra}`;
     },
 
     /**

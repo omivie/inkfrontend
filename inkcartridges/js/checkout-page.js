@@ -2425,6 +2425,55 @@
             refreshFromCart();
         },
 
+        /**
+         * Take the applied coupon off the cart and repaint the summary from the
+         * server cart. ONE owner, two callers: the pill's Remove link and the
+         * Remove coupon button PaymentPage shows when POST /api/orders refuses
+         * the coupon (backend note 29 Nov §1, ERR-410) — a refusal leaves the
+         * coupon on the cart, so every new attempt is refused the same way
+         * until it is removed. Throws when the server did not remove it.
+         */
+        async removeAppliedCoupon() {
+            const res = await API.removeCoupon();
+            // 404 = no coupon on the cart any more: the state we wanted.
+            if (res && res.ok === false && res.code !== 'NOT_FOUND') throw new Error(API.extractErrorMessage(res, 'Could not remove coupon'));
+            this.appliedCoupon = null;
+            this.totals.discount = 0;
+            if (typeof Cart !== 'undefined') {
+                Cart.appliedCoupon = null;
+                Cart.discountAmount = 0;
+            }
+            document.querySelector('.checkout-summary__coupon .coupon-applied')?.remove();
+            const formEl = document.querySelector('.coupon-form');
+            if (formEl) {
+                formEl.style.display = '';
+                const input = formEl.querySelector('.coupon-form__input');
+                const applyBtn = formEl.querySelector('.coupon-form__btn');
+                if (input) { input.value = ''; input.placeholder = 'Enter code'; }
+                if (applyBtn) { applyBtn.textContent = 'Apply'; applyBtn.disabled = false; applyBtn.style.background = ''; }
+            }
+
+            // Resync totals from server
+            try {
+                const fresh = await API.getCart();
+                const s = fresh?.data?.summary;
+                if (s) {
+                    if (s.subtotal != null) this.totals.subtotal = s.subtotal;
+                    this._adoptCartShipping(s);
+                }
+            } catch (e) { /* ignore */ }
+
+            const discountRow = document.getElementById('checkout-discount-row');
+            const discountEl = document.getElementById('checkout-discount');
+            if (discountRow && discountEl) {
+                discountRow.hidden = true;
+                discountEl.textContent = '-$0.00';
+            }
+            const subtotalEl = document.getElementById('checkout-subtotal');
+            if (subtotalEl) subtotalEl.textContent = formatPrice(this.totals.subtotal);
+            this._repaintShippingAndTotal();
+        },
+
         // Re-sync the coupon UI and totals from the authoritative server cart.
         // If a coupon is applied, show a pill with a Remove button instead of the input.
         async refreshAppliedCouponUI() {
@@ -2478,37 +2527,7 @@
                     btn.disabled = true;
                     btn.textContent = 'Removing...';
                     try {
-                        await API.removeCoupon();
-                        this.appliedCoupon = null;
-                        this.totals.discount = 0;
-                        if (typeof Cart !== 'undefined') {
-                            Cart.appliedCoupon = null;
-                            Cart.discountAmount = 0;
-                        }
-                        pill.remove();
-                        formEl.style.display = '';
-                        const input = formEl.querySelector('.coupon-form__input');
-                        const applyBtn = formEl.querySelector('.coupon-form__btn');
-                        if (input) { input.value = ''; input.placeholder = 'Enter code'; }
-                        if (applyBtn) { applyBtn.textContent = 'Apply'; applyBtn.disabled = false; applyBtn.style.background = ''; }
-
-                        // Resync totals from server
-                        try {
-                            const fresh = await API.getCart();
-                            const s = fresh?.data?.summary;
-                            if (s) {
-                                if (s.subtotal != null) this.totals.subtotal = s.subtotal;
-                                this._adoptCartShipping(s);
-                            }
-                        } catch (e) { /* ignore */ }
-
-                        if (discountRow && discountEl) {
-                            discountRow.hidden = true;
-                            discountEl.textContent = '-$0.00';
-                        }
-                        const subtotalEl = document.getElementById('checkout-subtotal');
-                        if (subtotalEl) subtotalEl.textContent = formatPrice(this.totals.subtotal);
-                        this._repaintShippingAndTotal();
+                        await this.removeAppliedCoupon();
                     } catch (err) {
                         DebugLog.error('Remove coupon failed:', err);
                         btn.disabled = false;
@@ -2821,6 +2840,7 @@
             PaymentPage.requote = () => this.updateShippingCost();
             PaymentPage.shownTotal = () => (Number.isFinite(this.totals.total) ? this.totals.total : null);
             PaymentPage.showServerTotal = (order) => this.showOrderTotal(order);
+            PaymentPage.removeCoupon = () => this.removeAppliedCoupon();
             Promise.resolve(PaymentPage.attach(null)).then(() => this._resumePayPalRedirect());
         },
 

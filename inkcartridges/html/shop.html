@@ -31,8 +31,8 @@
 
     <script src="/js/first-paint.js?v=040c7015"></script>
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-YJXTSGLM28"></script>
-    <script src="/js/gtag.js?v=e974b7a3" defer></script>
-    <script defer src="/js/consent-banner.js?v=dbc6e734"></script>
+    <script src="/js/gtag.js?v=f832adab" defer></script>
+    <script defer src="/js/consent-banner.js?v=1d0504d3"></script>
 
     <link rel="preconnect" href="https://api.inkcartridges.co.nz">
     <link rel="preconnect" href="https://www.ds.co.nz">
@@ -258,7 +258,9 @@
                         <div class="landing-printer-search__row">
                             <input class="landing-printer-search__input" id="landing-printer-search-input" name="q" type="search"
                                    placeholder="e.g. Brother MFC-J5930DW" autocomplete="off" enterkeyhint="search"
-                                   aria-controls="landing-printer-search-results" aria-autocomplete="list">
+                                   aria-controls="landing-printer-search-results" aria-autocomplete="list"
+                                   required pattern=".*\S.*" title="Enter your printer model">
+                            <!-- Patch 0027 (ERR-408): empty / spaces-only Find stays put and focuses the field (native). -->
                             <input type="hidden" name="from" value="finder">
                             <button class="btn btn--primary landing-printer-search__btn" type="submit">Find</button>
                         </div>
@@ -537,17 +539,17 @@
         </div>
     </main>
 
-    <script defer src="/js/shop-page.js?v=e698c4ba"></script>
+    <script defer src="/js/shop-page.js?v=c1c2c467"></script>
 
     <footer class="site-footer"><noscript><p>InkCartridges.co.nz is operated by Office Consumables Ltd (NZBN 9429033934204, GST 94-509-459). Phone <a href="tel:0274740115">027 474 0115</a> &mdash; Email <a href="mailto:support@inkcartridges.co.nz">support@inkcartridges.co.nz</a> &mdash; 37A Archibald Road, Kelston, Auckland 0602, New Zealand.</p></noscript></footer>
 
-    <script defer src="/js/config.js?v=32c37d87"></script>
+    <script defer src="/js/config.js?v=a6f21280"></script>
     <script defer src="/js/security.js?v=258e462a"></script>
-    <script defer src="/js/api.js?v=7e71cda7"></script>
+    <script defer src="/js/api.js?v=91122338"></script>
     <script defer src="/js/seo-meta.js?v=a3856e52"></script>
     <script defer src="/js/schema.js?v=dd78df4e"></script>
     <script defer src="/js/utils.js?v=f0d29e78"></script>
-    <script defer src="/js/auth.js?v=6dd8f705"></script>
+    <script defer src="/js/auth.js?v=53e5098e"></script>
     <script defer src="/js/business.js?v=cb786305"></script>
     <script defer src="/js/printer-context.js?v=ee09e81f"></script>
     <script defer src="/js/cart.js?v=c0324f8a"></script>
@@ -562,12 +564,12 @@
          results grid lives here and nowhere else. Never add it to a page that
          renders the typeahead dropdown's cards as its main grid. -->
     <script defer src="/js/search-click-beacon.js?v=5016c5df"></script>
-    <script defer src="/js/main.js?v=f19d9306"></script>
-    <script defer src="/js/legal-config.js?v=51bcb348"></script>
-    <script defer src="/js/footer.js?v=0d5c3db4"></script>
+    <script defer src="/js/main.js?v=2e9aad4d"></script>
+    <script defer src="/js/legal-config.js?v=49c6df5d"></script>
+    <script defer src="/js/footer.js?v=0b2ff9b5"></script>
     <script defer src="/js/mega-nav.js?v=41f146a4"></script>
     <script defer src="/js/modern-effects.js?v=2a4368fc"></script>
     <script defer src="/js/analytics.js?v=8c9ee196"></script>
-    <script defer src="/js/site-guard.js?v=fcfda757"></script>
+    <script defer src="/js/site-guard.js?v=1dc5a39a"></script>
 </body>
 </html>

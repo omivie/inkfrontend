@@ -136,9 +136,9 @@
             { category: 'Functional',            examples: 'Saved address, login persistence (Supabase — “Remember me”)', optional: false },
             { category: 'Analytics',             examples: 'Google Analytics 4 (anonymised IP)',              optional: true  },
             { category: 'Advertising / reviews', examples: 'Google Customer Reviews opt-in survey',           optional: true  },
-            // Not behind the consent bar (gtag.js declares only analytics_storage),
-            // so it must NOT read "Optional" — `status` overrides the derived label.
-            { category: 'Advertising',           examples: 'Google Ads tag, Microsoft Advertising (UET) tag',  optional: false, status: 'On (opt out in Google / Microsoft ad settings)' },
+            // Behind the consent bar since patch 0030 (ERR-407): Google ad
+            // consent is denied and UET does not load until Accept.
+            { category: 'Advertising',           examples: 'Google Ads tag, Microsoft Advertising (UET) tag',  optional: true, status: 'Optional (off until you accept)' },
         ],
 
         // ─── Shipping ─────────────────────────────────────────────────────
@@ -211,8 +211,10 @@
         // Effective / last-updated date for all policy pages. Bumped on
         // any substantive policy change. Read by legal-page.js to render
         // the "Last updated" stamp.
-        policyEffectiveDate:    '2026-11-07',
-        policyVersion:          '2026.11',
+        // 2026-11-30: patch 0030 — §6 cookie bar now governs advertising
+        // (owner: bump to the day it goes live; ERR-407).
+        policyEffectiveDate:    '2026-11-30',
+        policyVersion:          '2026.11.2',
 
         // ─── Helpers ──────────────────────────────────────────────────────
         formatAddressOneLine: function () {

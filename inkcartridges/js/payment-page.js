@@ -949,9 +949,10 @@
                 } catch (err) {
                     DebugLog.error('Express Checkout payment error:', err);
                     event.paymentFailed({ reason: 'fail', message: err.message });
-                    this.showError(err.message || 'Payment failed. Please try again.');
+                    this.showError(err.message || 'Payment failed. Please try again.', err.actions, 'wallet');
                     this.isSubmitting = false;
-                    if (payBtn) payBtn.disabled = false;
+                    if (err.cooldown) this.payCooldown(err.cooldown);
+                    else if (payBtn) payBtn.disabled = false;
                 }
             });
 
@@ -1184,11 +1185,12 @@
 
             } catch (error) {
                 DebugLog.error('Payment error:', error);
-                this.showError(error.message || 'Payment failed. Please try again.');
+                this.showError(error.message || 'Payment failed. Please try again.', error.actions, 'card');
 
                 btnText.textContent = originalText;
-                payBtn.disabled = false;
                 this.isSubmitting = false;
+                if (error.cooldown) this.payCooldown(error.cooldown);
+                else payBtn.disabled = false;
             }
         },
 
@@ -1498,8 +1500,6 @@
                 } else if (errorCode === 'EMAIL_NOT_VERIFIED') {
                     this.showEmailVerificationRequired();
                     return { status: 'handled' };
-                } else if (errorCode === 'PROMO_COUPON_LIMIT_REACHED') {
-                    throw new Error('This coupon has reached its usage limit. Please remove it and try again.');
                 } else if (errorCode === 'ORDER_TOTAL_TOO_LOW') {
                     throw new Error('Your order total is below the minimum. Please add more items.');
                 } else if (errorCode === 'ACCOUNT_FLAGGED') {
@@ -1519,9 +1519,14 @@
                 } else if (errorCode === 'TURNSTILE_FAILED') {
                     throw new Error('Security verification failed. Please complete the check and try again.');
                 }
+                // Coupon refusals, DUPLICATE_REQUEST after the pending check,
+                // PENDING_PAYMENT_IN_PROGRESS (ERR-410).
+                const refusal = this.orderRefusal(errorCode, orderResponse);
+                if (refusal) throw refusal;
                 throw new Error(errorMsg);
             }
 
+            this.resetRefusalCounts();
             const { client_secret, order_number } = orderResponse.data;
             return { status: 'confirm', client_secret, order_number, order: orderResponse.data };
         },
@@ -1578,6 +1583,10 @@
             const code = (res && (res.server_code || res.code)) || '';
             const details = (res && (res.details || (res.data && res.data.error && res.data.error.details))) || null;
             const known = this.POINTS_ORDER_ERRORS[code];
+            if (!known && /^PROMO_COUPON_/.test(code)) {
+                const refusal = this.orderRefusal(code, res);
+                if (refusal) return { status: 'refused', code, text: refusal.message, actions: refusal.actions, details };
+            }
             let text = known ? known.text : ((res && res.error) || 'We couldn’t place your order. Please try again.');
             if (code === 'PENDING_PAYMENT_IN_PROGRESS' && details && details.order_number) {
                 text += ` (Order ${details.order_number}.)`;
@@ -1601,7 +1610,7 @@
             if (out.status === 'navigated') return;
             this.isSubmitting = false;
             if (out.code === 'POINTS_TOTAL_NOT_ZERO') this.pointsRefused = true;
-            this.showError(out.text);
+            this.showError(out.text, out.actions, 'points');
             if (out.retry === 'card' && typeof CheckoutPage !== 'undefined' && typeof CheckoutPage.refreshLoyalty === 'function') {
                 // Re-read the server cart: _syncPointsOrder leaves points mode
                 // when the total is no longer $0, and the card form comes back.
@@ -1762,17 +1771,123 @@
 
         /**
          * Show error message and scroll it into view.
+         *
+         * `actions` (ERR-410) = buttons beside the message, from orderRefusal():
+         *   'remove' → Remove coupon   'retry' → Try again (card only: a
+         *   wallet sheet or the PayPal popup cannot be reopened from a click
+         *   here, so those flows say "press it again" in the text instead)
+         *   'orders' → link to /account/orders
          */
-        showError(message) {
+        showError(message, actions, flow) {
             const errorEl = document.getElementById('card-errors');
             if (errorEl) {
                 delete errorEl.dataset.error;
+                const list = (Array.isArray(actions) ? actions : [])
+                    .filter((a) => this.REFUSAL_ACTIONS[a] && (a !== 'retry' || flow === 'card'));
+                const buttons = list.map((a) => a === 'orders'
+                    ? `<a href="/account/orders" class="card-errors__action" data-refusal-action="orders">${esc(this.REFUSAL_ACTIONS[a])}</a>`
+                    : `<button type="button" class="card-errors__action" data-refusal-action="${a}">${esc(this.REFUSAL_ACTIONS[a])}</button>`).join('');
                 // esc() provided by utils.js
                 errorEl.innerHTML = `
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                    ${esc(message)}
+                    ${list.length ? `<span>${esc(message)}</span>${buttons}` : esc(message)}
                 `;
+                if (list.length) errorEl.dataset.error = 'refusal';
+                const removeBtn = errorEl.querySelector && errorEl.querySelector('[data-refusal-action="remove"]');
+                if (removeBtn) removeBtn.addEventListener('click', () => this.removeCouponAfterRefusal(removeBtn));
+                const retryBtn = errorEl.querySelector && errorEl.querySelector('[data-refusal-action="retry"]');
+                if (retryBtn) retryBtn.addEventListener('click', () => { this.clearError(); this.handlePayment(); });
                 errorEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+        },
+
+        clearError() {
+            const errorEl = document.getElementById('card-errors');
+            if (errorEl) { errorEl.innerHTML = ''; delete errorEl.dataset.error; }
+        },
+
+        /* ── POST /api/orders refusals with a way forward (backend note 29 Nov §1, ERR-410) ──
+         * A refused coupon STAYS on the cart: every new attempt is refused the
+         * same way until the shopper removes it. So the message carries the
+         * button that fixes it, and nothing here ever retries by itself.
+         * Switch on error.code, never on the message. The backend's
+         * error.message is shown word for word when it sent one. */
+        REFUSAL_ACTIONS: { remove: 'Remove coupon', retry: 'Try again', orders: 'Check your orders' },
+        DUPLICATE_COOLDOWN_MS: 5000,
+        _coupon503s: 0,
+        _duplicateRequests: 0,
+
+        resetRefusalCounts() {
+            this._coupon503s = 0;
+            this._duplicateRequests = 0;
+        },
+
+        /** An Error carrying `code` + `actions` (+ `cooldown` ms), or null when the code is not one of these. */
+        orderRefusal(code, res) {
+            const said = (res && typeof res.error === 'string' && res.error.trim()) || '';
+            const details = (res && (res.details || (res.data && res.data.error && res.data.error.details))) || null;
+            const make = (message, actions, cooldown) => {
+                const err = new Error(message);
+                err.code = code;
+                err.actions = actions;
+                if (cooldown) err.cooldown = cooldown;
+                return err;
+            };
+            if (code === 'PROMO_COUPON_ALREADY_USED' || code === 'PROMO_COUPON_LIMIT_REACHED') {
+                this._coupon503s = 0;
+                return make(said || 'This coupon can no longer be used. Remove it to pay without it.', ['remove']);
+            }
+            if (code === 'PROMO_COUPON_UNAVAILABLE') {
+                // A retry of the same cart is safe (the order was already
+                // cancelled). After a second 503, also offer to drop the coupon.
+                this._coupon503s += 1;
+                return make(said || 'We could not apply your coupon. Please try again.',
+                    this._coupon503s >= 2 ? ['retry', 'remove'] : ['retry']);
+            }
+            if (code === 'DUPLICATE_REQUEST') {
+                this._duplicateRequests += 1;
+                const base = said || 'Order already being processed. Please wait.';
+                if (this._duplicateRequests >= 2) {
+                    return make(`${base} If this keeps happening, wait a few minutes or check your orders before paying again.`, ['orders']);
+                }
+                return make(base, [], this.DUPLICATE_COOLDOWN_MS);
+            }
+            if (code === 'PENDING_PAYMENT_IN_PROGRESS') {
+                const num = details && details.order_number ? ` (order ${details.order_number})` : '';
+                return make(`An earlier payment for this cart is still being processed${num}. Wait a minute, then check your orders before trying again.`, ['orders']);
+            }
+            return null;
+        },
+
+        /** Keep Pay disabled for `ms`, then let the shopper try once more. */
+        payCooldown(ms) {
+            const payBtn = document.getElementById('pay-now-btn');
+            if (payBtn) payBtn.disabled = true;
+            setTimeout(() => {
+                if (this.isSubmitting) return;
+                if (typeof this.updatePayButton === 'function') this.updatePayButton();
+                else if (payBtn) payBtn.disabled = false;
+            }, ms);
+        },
+
+        /** The Remove coupon button: take it off the cart, repaint totals, let them pay without it. */
+        async removeCouponAfterRefusal(btn) {
+            if (btn) { btn.disabled = true; btn.textContent = 'Removing...'; }
+            try {
+                if (typeof this.removeCoupon === 'function') {
+                    await this.removeCoupon();          // checkout-page: pill + summary + totals
+                } else {
+                    const res = await API.removeCoupon();
+                    if (res && res.ok === false && res.code !== 'NOT_FOUND') throw new Error(API.extractErrorMessage(res, 'remove failed'));
+                    await this.calculateTotals();
+                }
+                this.resetRefusalCounts();
+                this.clearError();
+                if (typeof showToast === 'function') showToast('Coupon removed. Your total has been updated.', 'success');
+                if (!this.isSubmitting && typeof this.updatePayButton === 'function') this.updatePayButton();
+            } catch (err) {
+                DebugLog.warn('Remove coupon after refusal failed:', err && err.message);
+                this.showError('We couldn’t remove the coupon. Please try again.', ['remove']);
             }
         },
 
@@ -2077,6 +2192,14 @@
                         } else if (errorCode === 'EMAIL_NOT_VERIFIED') {
                             self.showEmailVerificationRequired();
                             throw new Error('EMAIL_NOT_VERIFIED');
+                        }
+                        // ERR-410: the same refusals as the card path. Shown
+                        // here, with their buttons, because PayPal's onError
+                        // only gets a bare Error.
+                        const refusal = self.orderRefusal(errorCode, response);
+                        if (refusal) {
+                            self.showError(refusal.message, refusal.actions, 'paypal');
+                            throw refusal;
                         }
                         throw new Error(API.extractErrorMessage(response, 'Failed to create PayPal order'));
                     }

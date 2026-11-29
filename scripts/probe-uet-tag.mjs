@@ -173,11 +173,15 @@ try {
             bad(`deployed gtag.js does not contain tag id ${TAG_ID} — repo/production drift, ` +
                 'or the id was emptied. An empty id ships a tag that silently does nothing.');
         } else ok(`deployed gtag.js carries tag id ${TAG_ID}`);
+        // Patch 0030 (owner 28 Nov 2026, ERR-407): UET loads only after Accept.
+        // The gate is UetTag.init()'s consentAccepted() check; §4 measures it.
+        if (!/reason:\s*'no-consent'/.test(src)) {
+            bad('deployed gtag.js has no consent gate in UetTag.init() — patch 0030 is not live: ' +
+                'UET loads for visitors who declined or have not chosen');
+        } else ok('deployed gtag.js gates UET on consent (0030)');
         if (/uetq\.push\(\s*'consent'/.test(src)) {
-            bad('a UET consent default is declared on production (ERR-227 shape) — ' +
-                'ad_storage is granted by deliberate omission for Google; diverging for ' +
-                'Microsoft alone restricts it for 100% of visitors with no symptom');
-        } else ok('no UET consent default is declared (deliberate — see gtag.js)');
+            note('a UET consent-mode call is present — not needed: a tag that never loads sets nothing');
+        }
     }
 } catch (err) {
     skip(`could not read the deployed gtag.js: ${err.message}`);
@@ -225,6 +229,20 @@ if (process.env.UET_SKIP_BROWSER) {
             await page.goto(SITE, { waitUntil: 'networkidle', timeout: 45000 });
             await page.waitForTimeout(3000);
 
+            // 0030 NEGATIVE CONTROL: before any choice, UET must not load.
+            const early = hits.filter((h) => /bat\.js/.test(h.url));
+            if (early.length) bad('bat.js loaded BEFORE any consent choice — the 0030 gate is missing');
+            else ok('no bat.js before a consent choice (0030 gate holds)');
+
+            // Then Accept, the way a visitor does, and measure the tag it loads.
+            const acceptBtn = page.locator('#consent-banner .consent-banner__btn--accept');
+            if (await acceptBtn.count()) {
+                await acceptBtn.click();
+                await page.waitForTimeout(4000);
+            } else {
+                bad('the consent bar was not shown to a fresh visitor — cannot Accept');
+            }
+
             const loaded = await page.evaluate(() =>
                 typeof window.uetq !== 'undefined' && !Array.isArray(window.uetq));
 
@@ -267,6 +285,23 @@ if (process.env.UET_SKIP_BROWSER) {
                     note('img-src https: lets pixels through. §1 is what distinguishes them.');
                 }
             }
+
+            // 0030: a Decline must keep UET unloaded — fresh profile, own context.
+            const dctx = await browser.newContext();
+            const dpage = await dctx.newPage();
+            const dhits = [];
+            dpage.on('request', (req) => { if (/bat\.bing\.com/.test(req.url())) dhits.push(req.url()); });
+            await dpage.goto(SITE, { waitUntil: 'networkidle', timeout: 45000 });
+            const declineBtn = dpage.locator('#consent-banner .consent-banner__btn--decline');
+            if (await declineBtn.count()) {
+                await declineBtn.click();
+                await dpage.waitForTimeout(4000);
+                if (dhits.length) bad(`after Decline, ${dhits.length} request(s) still went to bat.bing.com`);
+                else ok('after Decline, nothing went to bat.bing.com');
+            } else {
+                bad('the consent bar was not shown to a fresh visitor — cannot Decline');
+            }
+            await dctx.close();
         } catch (err) {
             skip(`browser run could not complete: ${err.message}`);
         } finally {

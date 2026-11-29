@@ -27,7 +27,7 @@ const INK = path.join(ROOT, 'inkcartridges');
 const read = (rel) => fs.readFileSync(path.join(INK, rel), 'utf8');
 // SEO_NOV26_MIDDLEWARE lets the red-proof run this file against an older copy.
 const SRC = fs.readFileSync(process.env.SEO_NOV26_MIDDLEWARE || path.join(INK, 'middleware.js'), 'utf8');
-const BACKEND = 'https://ink-backend-sg.onrender.com';
+const BACKEND = 'https://api.inkcartridges.co.nz';
 const GOOGLEBOT = 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)';
 const HUMAN = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15';
 const SECRET = 'a'.repeat(64);

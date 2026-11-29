@@ -5,9 +5,44 @@
  */
 window.dataLayer = window.dataLayer || [];
 function gtag(){dataLayer.push(arguments);}
-gtag('consent', 'default', {
-    analytics_storage: localStorage.getItem('cookie_consent') === 'accepted' ? 'granted' : 'denied'
-});
+
+/* CONSENT — ONE READER (patch 0030, owner-approved 28 Nov 2026, ERR-407).
+ *
+ * Accept grants analytics AND advertising; Decline, or no choice yet, denies
+ * both. The three Google ad types (ad_storage, ad_user_data,
+ * ad_personalization) are DECLARED denied — an undeclared type counts as
+ * granted, which is how a Decline used to leave Google Ads at gcs=G1-0 (the A2
+ * problem in the backend's 29 Nov live check). ads_data_redaction strips ad
+ * click ids from the cookieless pings while ads are denied.
+ *
+ * The stored decision only counts under the CURRENT policy version: the old
+ * `accepted` was given to a banner that spoke of analytics only, so it must
+ * not grant ads (owner: ask those visitors again). CONSENT_VERSION is the
+ * pinned twin of CONSENT.version in consent-banner.js —
+ * tests/consent-0030-nov2026.test.js fails if they differ.
+ *
+ * Every other reader (UetTag below, footer.js's review survey) calls
+ * consentAccepted(); none re-reads the key its own way. Raw localStorage on
+ * purpose — never setStorage(), which JSON-quotes (ERR-227). */
+var CONSENT_VERSION = 2;
+function consentAccepted() {
+    try {
+        return localStorage.getItem('cookie_consent') === 'accepted'
+            && localStorage.getItem('cookie_consent_v') === String(CONSENT_VERSION);
+    } catch (_) {
+        return false;   // private mode / storage disabled: not consent
+    }
+}
+(function () {
+    var granted = consentAccepted() ? 'granted' : 'denied';
+    gtag('consent', 'default', {
+        analytics_storage: granted,
+        ad_storage: granted,
+        ad_user_data: granted,
+        ad_personalization: granted
+    });
+    gtag('set', 'ads_data_redaction', granted !== 'granted');
+})();
 gtag('js', new Date());
 // cookie_flags ensures first-party GA/Ads cookies (_ga, _gcl_au) carry the
 // Secure attribute — the site is HTTPS-only (HSTS in vercel.json), so Secure
@@ -477,19 +512,18 @@ if (typeof window !== 'undefined') {
  * `img-src https:`. Do not "tidy" either entry away, and do not believe a
  * green LOCAL run: serve.json sets no headers, so localhost has NO CSP at all.
  *
- * CONSENT: DELIBERATELY NOT DECLARED — READ BEFORE "COMPLETING THE LIST"
+ * CONSENT: UET LOADS ONLY AFTER ACCEPT (patch 0030, owner 28 Nov, ERR-407)
  * ---------------------------------------------------------------------
- * UET has its own consent API (`uetq.push('consent','default',{ad_storage})`).
- * We do not call it, on purpose. The consent default at the top of this file
- * declares ONLY `analytics_storage`; under Consent Mode an undeclared type is
- * GRANTED, which is why Google Ads conversion tracking runs ungated today, and
- * that is written up as a revenue decision rather than an oversight (ERR-227).
- * Declaring ad_storage:'denied' to UET would restrict Microsoft for 100% of
- * visitors, and — this is the part that bites — if the wiring were ever wrong
- * it would stay denied FOREVER WITH NO SYMPTOM, which is precisely how
- * `cookie_consent` came to have one reader and zero writers. So UET matches the
- * posture we already chose for Ads. If this is ever revisited, the hook exists:
- * consent-banner.js dispatches a `consent:change` CustomEvent.
+ * Until 0030 UET loaded for everyone, matching the ungated Google Ads posture
+ * ERR-227 chose for revenue. The owner reversed that: after Decline — or
+ * before any choice — bat.js is never requested. init() asks consentAccepted()
+ * (top of this file), and the call site at the bottom loads the tag the moment
+ * consent-banner.js announces an Accept (`consent:change`). No UET consent
+ * mode call is needed: a tag that never loads sets nothing. A withdrawal after
+ * Accept reloads the page (consent-banner.js), because UET cannot be unloaded
+ * in place. The failure that bit before — a gate wired wrong stays shut with
+ * no symptom — is why scripts/probe-uet-tag.mjs checks BOTH halves in a
+ * browser: no bat.js before Accept, bat.js after.
  *
  * NO AUTO SPA TRACKING. `enableAutoSpaTracking` fires a pageview on history
  * changes. This site is 34 real HTML pages with per-page controllers, so it
@@ -552,6 +586,7 @@ const UetTag = {
             // denominator (paid-traffic handoff follow-up, 2026-10-02).
             if (location.pathname.startsWith('/admin')) return { loaded: false, reason: 'admin' };
             if (!UET_TAG_ID) return { loaded: false, reason: 'no-tag-id' };
+            if (!consentAccepted()) return { loaded: false, reason: 'no-consent' };
             if (window.uetq && !Array.isArray(window.uetq)) {
                 return { loaded: false, reason: 'already-loaded' };
             }
@@ -860,7 +895,13 @@ const UetTag = {
     },
 };
 
-UetTag.init();
+/* No consent yet ⇒ wait for an Accept on THIS page (the bar is on screen
+ * with the page); a Decline never loads it. */
+if (UetTag.init().reason === 'no-consent' && typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('consent:change', function (e) {
+        if (e && e.detail && e.detail.accepted) UetTag.init();
+    });
+}
 
 /* ============================================================================
  * GA4 BROWSER ECOMMERCE - the funnel above the purchase

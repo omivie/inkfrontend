@@ -152,7 +152,7 @@ test('§1 the UET host was ADDED, not swapped in for something else', () => {
             'https://*.paypalobjects.com', 'https://apis.google.com', 'https://*.js.stripe.com',
             "'sha256-n8SeBQJ44hfg74TlDOKj4U2ORkgMfIj5ms8CC25yEBk='"],
         'connect-src': ["'self'", 'https://*.google.co.nz', 'https://api.inkcartridges.co.nz',
-            'https://ink-backend-sg.onrender.com', 'https://*.supabase.co', 'https://*.stripe.com',
+            'https://*.supabase.co', 'https://*.stripe.com',
             'https://*.google-analytics.com', 'https://www.googletagmanager.com',
             'https://*.google.com', 'https://*.doubleclick.net', 'https://www.googleadservices.com',
             'https://cdn.jsdelivr.net', 'https://challenges.cloudflare.com',
@@ -238,12 +238,15 @@ test('§4 no UET consent default is declared', () => {
         'Microsoft alone would diverge from the Ads posture with nothing reconciling them.');
 });
 
-test('§4 the gtag consent default still declares ONLY analytics_storage', () => {
+test('§4 the gtag consent default declares the ad types too (patch 0030, ERR-407)', () => {
+    // Inverted by 0030 (owner 28 Nov): an undeclared ad type counts as granted,
+    // so a Decline never stopped Google Ads. All four come from the one reader.
     const block = GTAG.match(/gtag\('consent',\s*'default',\s*\{([\s\S]*?)\}\)/);
     assert.ok(block, 'the consent default block is gone');
-    assert.ok(/analytics_storage/.test(block[1]));
-    assert.ok(!/ad_storage|ad_user_data|ad_personalization/.test(block[1]),
-        'adding an ad_* type here silently switches off ad measurement (ERR-227)');
+    for (const k of ['analytics_storage', 'ad_storage', 'ad_user_data', 'ad_personalization']) {
+        assert.ok(new RegExp(`${k}:\\s*granted`).test(block[1]), k);
+    }
+    assert.match(GTAG, /gtag\('set', 'ads_data_redaction', granted !== 'granted'\)/);
 });
 
 test('§4 no auto SPA tracking — it would duplicate pageviews, not add them', () => {
@@ -255,9 +258,12 @@ test('§4 no auto SPA tracking — it would duplicate pageviews, not add them', 
 /* ── §5 BEHAVIOUR, EXECUTED — the value is the bug ───────────────────────── */
 
 /** Runs gtag.js against a fake DOM and returns what it did. */
-function runGtag(pathname = '/products/x/SKU1') {
+function runGtag(pathname = '/products/x/SKU1', consent = 'accepted') {
     const scripts = [];
     const store = new Map();
+    // 0030: UET loads only with consent under the CURRENT version (ERR-407).
+    if (consent) { store.set('cookie_consent', consent); store.set('cookie_consent_v', '2'); }
+    const listeners = [];
     const ctx = {
         console,
         location: { pathname },
@@ -269,8 +275,11 @@ function runGtag(pathname = '/products/x/SKU1') {
             createElement: () => ({ set src(v) { this._src = v; }, get src() { return this._src; } }),
             head: { appendChild: (el) => scripts.push(el) },
             documentElement: { appendChild: (el) => scripts.push(el) },
+            addEventListener: (ev, fn) => listeners.push({ ev, fn }),
         },
     };
+    ctx.fire = (ev, detail) => listeners.filter((l) => l.ev === ev).forEach((l) => l.fn({ detail }));
+    ctx.store = store;
     // window IS the global here, so `window.x = y` creates a global exactly as
     // it does in a browser — which is how gtag.js's own `window.dataLayer` and
     // `window.uetq` assignments are meant to behave.
@@ -308,12 +317,40 @@ test('§5b an /admin page never requests bat.js, and says why', () => {
     }
 });
 
-test('§5b POSITIVE CONTROL — a storefront page does request bat.js', () => {
+test('§5b POSITIVE CONTROL — a storefront page does request bat.js (after Accept)', () => {
     for (const p of ['/', '/products/x/SKU1', '/order-confirmation']) {
         const { scripts } = runGtag(p);
         assert.equal(scripts.filter((s) => /bat\.bing\.com/.test(s.src || '')).length, 1,
             `${p}: the storefront lost its UET tag`);
     }
+});
+
+/* §5c PATCH 0030 (owner 28 Nov 2026, ERR-407): no Accept, no UET. */
+test('§5c no choice yet, Decline, or an accept from the old v1 bar ⇒ no bat.js, reason no-consent', () => {
+    const bat = (scripts) => scripts.filter((s) => /bat\.bing\.com/.test(s.src || '')).length;
+    for (const consent of [null, 'declined']) {
+        const { ctx, scripts } = runGtag('/', consent);
+        assert.equal(bat(scripts), 0, `consent=${consent}`);
+        assert.deepEqual({ ...ctx.UetTag.init() }, { loaded: false, reason: 'no-consent' });
+    }
+    const old = runGtag('/', null);
+    old.ctx.store.set('cookie_consent', 'accepted');      // v1: no version key
+    assert.equal(old.ctx.UetTag.init().reason, 'no-consent', 'an analytics-only accept does not load ads');
+});
+
+test('§5c an Accept on THIS page loads UET at once; a Decline never does', () => {
+    const bat = (scripts) => scripts.filter((s) => /bat\.bing\.com/.test(s.src || '')).length;
+    const a = runGtag('/', null);
+    a.ctx.store.set('cookie_consent', 'accepted');
+    a.ctx.store.set('cookie_consent_v', '2');
+    a.ctx.fire('consent:change', { value: 'accepted', accepted: true });
+    assert.equal(bat(a.scripts), 1, 'Accept must load the tag without a reload');
+
+    const d = runGtag('/', null);
+    d.ctx.store.set('cookie_consent', 'declined');
+    d.ctx.store.set('cookie_consent_v', '2');
+    d.ctx.fire('consent:change', { value: 'declined', accepted: false });
+    assert.equal(bat(d.scripts), 0);
 });
 
 test('§5 an empty tag id is reported, never swallowed', () => {

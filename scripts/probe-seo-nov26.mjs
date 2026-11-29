@@ -23,7 +23,7 @@ const flag = (name) => args.includes(name);
 const opt = (name, dflt) => { const i = args.indexOf(name); return i >= 0 && args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : dflt; };
 const WWW = (opt('--base', process.env.WWW_BASE || 'https://www.inkcartridges.co.nz')).replace(/\/$/, '');
 const APEX = 'https://inkcartridges.co.nz';
-const BACKEND = 'https://ink-backend-sg.onrender.com';
+const BACKEND = 'https://api.inkcartridges.co.nz';
 const UA_G = 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)';
 const UA_C = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 const UA_M = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';

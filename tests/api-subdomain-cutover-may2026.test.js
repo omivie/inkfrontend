@@ -50,25 +50,13 @@ const RENDER_ORIGIN = 'https://ink-backend-sg.onrender.com';
 // §1  Config.API_URL
 // ───────────────────────────────────────────────────────────────────────────
 
-test('§1 production (www + apex) resolves API_URL to the api subdomain', () => {
+// ERR-409 (backend note 29 Nov 2026 §5 item 7): ONE host on every origin. The
+// Render origin logs — and will refuse — callers that skip Cloudflare, and the
+// API's CORS list accepts localhost and our preview origins at api.
+test('§1 API_URL is the api subdomain on every host', () => {
   const c = read('js/config.js');
-  assert.ok(
-    c.includes(`? '${API_SUBDOMAIN}'`),
-    'the production branch of API_URL must resolve to the api subdomain'
-  );
-  assert.ok(
-    c.includes("location.hostname === 'www.inkcartridges.co.nz'") &&
-      c.includes("location.hostname === 'inkcartridges.co.nz'"),
-    'the prod-host gate must match BOTH www and apex (the two CORS-allowed origins)'
-  );
-});
-
-test('§1 non-prod hosts (localhost / previews) fall back to Render direct', () => {
-  const c = read('js/config.js');
-  assert.ok(
-    c.includes(`: '${RENDER_ORIGIN}'`),
-    'the fallback branch of API_URL must be the Render origin'
-  );
+  assert.ok(c.includes(`API_URL: '${API_SUBDOMAIN}',`), 'one constant, no host branch');
+  assert.ok(!c.includes(RENDER_ORIGIN), 'no Render-direct branch left');
 });
 
 test('§1 API_URL is never the empty string (relative-proxy mode is gone)', () => {
@@ -131,12 +119,12 @@ test('§3 CSP connect-src allows the api subdomain', () => {
   );
 });
 
-test('§3 CSP connect-src still allows Render (dev/preview direct + rollback)', () => {
+test('§3 CSP connect-src no longer allows the Render origin (ERR-409)', () => {
   const csp = getHeaderCSP();
   const connect = (csp.match(/connect-src([^;]*)/) || [, ''])[1];
   assert.ok(
-    connect.includes(RENDER_ORIGIN),
-    'connect-src must keep the Render origin for non-prod hosts and rollback safety'
+    !connect.includes(RENDER_ORIGIN),
+    'every call goes through the api subdomain; a direct Render origin in the CSP invites one back'
   );
 });
 
