@@ -12,10 +12,12 @@
             if (!resendBtn || !resendStatus) return;
             if (typeof Auth !== 'undefined') {
                 // Auth.initialized is a boolean; readyPromise is what settles.
-                if (Auth.readyPromise) await Auth.readyPromise;
-                if (Auth.isAuthenticated()) {
-                    resendBtn.style.display = '';
-                }
+                // NOT awaited: the hash-callback listener below must attach now —
+                // auth.js emits SIGNED_IN during init, before readyPromise
+                // resolves, and a listener attached after it never hears it.
+                Promise.resolve(Auth.readyPromise).then(() => {
+                    if (Auth.isAuthenticated()) resendBtn.style.display = '';
+                });
             }
 
             // Resend verification email handler

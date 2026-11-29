@@ -106,7 +106,13 @@ test('0018: verify-email no longer throws on a missing #current-year, and waits 
     const src = strip(read('js/verify-email-page.js'));
     assert.doesNotMatch(src, /current-year/);
     assert.doesNotMatch(src, /await Auth\.initialized/, 'Auth.initialized is a boolean');
-    assert.match(src, /await Auth\.readyPromise/);
+    assert.match(src, /Promise\.resolve\(Auth\.readyPromise\)\.then\(/);
+    // NOT awaited before the hash-callback listener: auth.js emits SIGNED_IN
+    // during init, before readyPromise resolves (review finding, 30 Nov).
+    const handler = src.slice(src.indexOf("addEventListener('DOMContentLoaded'"));
+    const listen = handler.indexOf('onAuthStateChange(');
+    assert.ok(listen > 0, 'listener present');
+    assert.doesNotMatch(handler.slice(0, listen), /await Auth\.readyPromise/);
     const html = read('html/account/verify-email.html');
     assert.match(html, /id="resend-btn"/);
 });

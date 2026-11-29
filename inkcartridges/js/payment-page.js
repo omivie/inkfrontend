@@ -994,7 +994,8 @@
             if (this.isSubmitting) return;
             // A backend-refused email (CheckoutPage._showEmailError) also holds it.
             // A points-paid order needs no card (ERR-362).
-            payBtn.disabled = !(this.pointsMode || this.paymentElementReady) || !!(payBtn.dataset && payBtn.dataset.emailBlocked === 'true');
+            payBtn.disabled = !(this.pointsMode || this.paymentElementReady) || !!(payBtn.dataset && payBtn.dataset.emailBlocked === 'true')
+                || (this._cooldownUntil || 0) > Date.now();   // DUPLICATE_REQUEST hold (ERR-410)
         },
 
         /** The Pay button's words: Shopify's "Pay now", or the points order's own. */
@@ -1862,8 +1863,13 @@
         /** Keep Pay disabled for `ms`, then let the shopper try once more. */
         payCooldown(ms) {
             const payBtn = document.getElementById('pay-now-btn');
+            // A deadline, not just disabled=true: updatePayButton() runs from
+            // Turnstile callbacks and total repaints during the hold, and must
+            // not re-enable Pay early.
+            this._cooldownUntil = Date.now() + ms;
             if (payBtn) payBtn.disabled = true;
             setTimeout(() => {
+                this._cooldownUntil = 0;
                 if (this.isSubmitting) return;
                 if (typeof this.updatePayButton === 'function') this.updatePayButton();
                 else if (payBtn) payBtn.disabled = false;
@@ -2199,6 +2205,9 @@
                         const refusal = self.orderRefusal(errorCode, response);
                         if (refusal) {
                             self.showError(refusal.message, refusal.actions, 'paypal');
+                            // The SDK hands onError its own Error (custom props do not
+                            // survive), so flag it here: onError must not paint over this.
+                            self._refusalShown = true;
                             throw refusal;
                         }
                         throw new Error(API.extractErrorMessage(response, 'Failed to create PayPal order'));
@@ -2284,6 +2293,8 @@
                     DebugLog.error('[PayPal] Error message:', err?.message || String(err));
                     // Skip generic error if we already showed a specific UI (e.g. email verification)
                     if (err?.message === 'EMAIL_NOT_VERIFIED') return;
+                    // An order refusal (ERR-410) already shows its message + Remove coupon.
+                    if (self._refusalShown) { self._refusalShown = false; return; }
                     self.showError('Something went wrong with PayPal. Please try again or use a different payment method.');
                 }
             }).render('#paypal-button-container').then(() => {

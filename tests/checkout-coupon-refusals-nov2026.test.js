@@ -228,3 +228,25 @@ test('checkout-page: ONE remove owner shared by the pill and PaymentPage', () =>
     assert.match(CHECKOUT_SRC, /await this\.removeAppliedCoupon\(\);\s*\} catch \(err\) \{/);
     assert.equal((CHECKOUT_SRC.match(/API\.removeCoupon\(/g) || []).length, 1, 'one DELETE call site');
 });
+
+test('a refusal shown by PayPal createOrder is not painted over by the SDK\'s onError', () => {
+    assert.match(PAY_SRC, /self\.showError\(refusal\.message, refusal\.actions, 'paypal'\);\s*\/\/[^\n]*\n[^\n]*\n\s*self\._refusalShown = true;/);
+    const onError = PAY_SRC.slice(PAY_SRC.indexOf('onError: (err) => {'), PAY_SRC.indexOf('onError: (err) => {') + 700);
+    const skip = onError.indexOf('if (self._refusalShown) { self._refusalShown = false; return; }');
+    assert.ok(skip > 0 && skip < onError.indexOf('Something went wrong with PayPal'), 'skip runs before the generic message');
+});
+
+test('the DUPLICATE_REQUEST hold survives updatePayButton() calls during the cooldown', () => {
+    const { P, nodes } = loadPay();
+    P.paymentElementReady = true;
+    nodes['pay-now-btn'] = { disabled: false, dataset: {} };
+    P._cooldownUntil = Date.now() + 5000;   // what payCooldown sets
+    P.updatePayButton();                     // e.g. a Turnstile callback mid-hold
+    assert.equal(nodes['pay-now-btn'].disabled, true, 'a repaint must not re-enable Pay during the hold');
+    P._cooldownUntil = 0;                    // what the timer does
+    P.updatePayButton();
+    assert.equal(nodes['pay-now-btn'].disabled, false, 'after the hold Pay comes back');
+    const fn = PAY_SRC.slice(PAY_SRC.indexOf('        payCooldown(ms) {'), PAY_SRC.indexOf('        payCooldown(ms) {') + 900);
+    assert.ok(fn.indexOf('this._cooldownUntil = Date.now() + ms;') < fn.indexOf('setTimeout('), 'deadline set before the timer');
+    assert.match(fn, /setTimeout\(\(\) => \{\s*this\._cooldownUntil = 0;/);
+});

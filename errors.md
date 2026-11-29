@@ -54,7 +54,9 @@ describing the same incident.
 
 The backend's `error.message` is shown word for word. Try again appears only on the card flow, because a wallet sheet or the PayPal popup can't be reopened from a click. Remove goes through ONE owner, `CheckoutPage.removeAppliedCoupon()`, which the summary pill also uses now (exposed as `PaymentPage.removeCoupon`). A 404 from the DELETE counts as removed. Nothing retries by itself.
 
-**Verified.** `tests/checkout-coupon-refusals-nov2026.test.js` (13, vm-executed). Not exercised live: no orders and no coupons were used.
+**Review pass (same day) found and fixed two holes.** (1) PayPal's SDK `onError` painted its generic "Something went wrong with PayPal" over the refusal and its Remove button. A `_refusalShown` flag now skips that once, because the SDK hands `onError` its own Error, so custom props on ours are lost. (2) The 5 s hold was advisory: `updatePayButton()` runs from Turnstile callbacks and total repaints, and re-enabled Pay mid-hold. It now honours a `_cooldownUntil` deadline.
+
+**Verified.** `tests/checkout-coupon-refusals-nov2026.test.js` (15, vm-executed). Not exercised live: no orders and no coupons were used.
 
 **Files.** `js/payment-page.js`, `js/checkout-page.js`, `css/cart-checkout.css` (`.card-errors__action`), test.
 
@@ -86,7 +88,7 @@ The backend's `error.message` is shown word for word. Try again appears only on 
 - **0014 (high):** the failed-log-in branch called `auth.signUp()` "to detect an unverified account", which created an account for an unknown email. Removed. Supabase's "Email not confirmed" already covers the real case.
 - **0015 (high):** `method="post"` on every form holding a password: log-in, register, reset-password and the order-confirmation account form. A pre-JS submit was a GET with the password in the URL.
 - **0017 / 0028:** ONE builder, `Auth.loginUrl(back, extra)`, keeps the page's own query. It's used by `requireAuth`, account.js (the ERR-300 allowlist is replaced, and the toast is still allowlisted), reviews, favourites, track-order, loyalty and order detail.
-- **0018:** removed the null `#current-year` write that threw before the Resend handler bound; it now awaits `Auth.readyPromise`, not the boolean `Auth.initialized`.
+- **0018:** removed the null `#current-year` write that threw before the Resend handler bound. The resend check now runs on `Auth.readyPromise` (not the boolean `Auth.initialized`), but is NOT awaited. The review pass caught that awaiting it would attach the hash-callback `onAuthStateChange` after auth.js had already emitted SIGNED_IN, leaving the page on "Verifying…".
 - **0019:** `API.getProduct` flags `not_found: true` on a genuine 404. The PDP's `markNotFound()` then sets the title "Product not found", `noindex, follow`, and removes the canonical + hreflang. A 5xx is not a removal.
 - **0020:** the FAQPage JSON-LD is regenerated from the 20 visible Q&As, word for word (it had 6, some reworded). The test compares the two.
 - **0021:** Escape closes the mobile menu and returns focus to the toggle.
