@@ -2879,9 +2879,13 @@ const API = {
     /**
      * Validate an email address before signup (blocks disposable emails)
      * @param {string} email - Email to validate
+     * @param {string|null} [turnstileToken] - the route sits behind Turnstile;
+     *   without a token it 400s in production and the check was skipped.
      */
-    async validateEmail(email) {
-        return this.post('/api/account/validate-email', { email });
+    async validateEmail(email, turnstileToken) {
+        const body = { email };
+        if (turnstileToken) body.turnstile_token = turnstileToken;
+        return this.post('/api/account/validate-email', body);
     },
 
     /**
@@ -3149,16 +3153,16 @@ const API = {
      *
      * @param {string} orderNumber
      * @param {{reason: string, issue_type?: string, printer_model?: string,
-     *          items?: Array, comment?: string}} body
+     *          item_skus?: string[], notes?: string}} body
      */
     async createReturnRequest(orderNumber, body) {
         const payload = { reason: (body && body.reason) || '' };
-        const optional = ['issue_type', 'printer_model', 'comment'];
+        const optional = ['issue_type', 'printer_model', 'notes'];
         optional.forEach((key) => {
             const v = body && body[key];
             if (typeof v === 'string' && v.trim()) payload[key] = v.trim();
         });
-        if (body && Array.isArray(body.items) && body.items.length) payload.items = body.items;
+        if (body && Array.isArray(body.item_skus) && body.item_skus.length) payload.item_skus = body.item_skus;
         return this.post(`/api/orders/${encodeURIComponent(orderNumber)}/return-request`, payload);
     },
 
@@ -4005,11 +4009,6 @@ const API = {
         // Canonical + anonymous (ERR-124) — same filter vocabulary as
         // /api/products, so it must serialize identically or it forks the key.
         return this.getPublic(this.catalogEndpoint('/api/products/counts', filters));
-    },
-
-    /** Other colors / variants sharing a series code. */
-    async getProductSeries(code) {
-        return this.getPublic(`/api/products/series/${encodeURIComponent(code)}`);
     }
 };
 

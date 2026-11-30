@@ -1439,11 +1439,7 @@ function openCreateProductModal(context = null) {
 
     if (isOwner) data.cost_price = parseFloat(val('edit-cost-price')) || null;
     // admin_only (ERR-234) — sent ONLY when the owner actually ticked it, never
-    // as a default `false`. The column does not exist yet on the backend, so an
-    // unconditional field would put a brand-new key on every product create the
-    // day this ships. Ticking the box is a deliberate act; failing on it is
-    // therefore a visible failure of that act, not a silent break of everyone
-    // else's workflow.
+    // as a default `false`.
     if (isOwner && chk('edit-admin-only')) data.admin_only = true;
 
     const saveBtn = modal.querySelector('[data-action="create"]');
@@ -3935,9 +3931,7 @@ function bindProductModalActions(modal, product) {
     };
 
     // admin_only (ERR-234). On EDIT the field must be able to go both ways —
-    // an owner has to be able to turn it off again — but only once the record
-    // being edited actually carries the key, so an ordinary product save stays
-    // byte-identical until the backend column exists.
+    // an owner has to be able to turn it off again — when the record carries it.
     if (AdminAuth.isOwner() && Object.prototype.hasOwnProperty.call(product || {}, 'admin_only')) {
       data.admin_only = chk('edit-admin-only');
     } else if (AdminAuth.isOwner() && chk('edit-admin-only')) {

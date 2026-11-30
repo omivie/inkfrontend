@@ -123,18 +123,12 @@ test('§1 there is no rpc( call whose first argument starts with analytics_', ()
 
 // ── §2 the transport itself survives ───────────────────────────────────────
 
-test('§2 rpc() is NOT deleted — it still has a legitimate non-analytics caller', () => {
-  // Removing the helper along with its analytics callers would be the
-  // present→absent mistake ERR-158 warns about, in the other direction: it is
-  // still the transport for admin_force_order_status, and for PostgREST writes
-  // that have no REST route. Only the ANALYTICS callers were retired.
-  assert.match(CODE, /async function rpc\(/, 'the rpc() helper must still exist');
-  const calls = [...CODE.matchAll(/\brpc\(\s*['"]([a-z0-9_]+)['"]/g)].map((m) => m[1]);
-  assert.ok(calls.length > 0, 'rpc() must still be called by something, or it is dead code');
-  assert.ok(
-    calls.includes('admin_force_order_status'),
-    `expected admin_force_order_status to still use rpc(); found: ${calls.join(', ') || '(none)'}`
-  );
+test('§2 rpc() is gone — the browser calls no SECURITY DEFINER function', () => {
+  // Its last caller was the admin_force_order_status fallback in
+  // updateOrderStatus. That function grants EXECUTE to postgres + service_role
+  // only, so the call always failed; it was removed (cross-repo audit, Nov 2026).
+  assert.doesNotMatch(CODE, /async function rpc\(/, 'a helper with no caller is dead code');
+  assert.doesNotMatch(CODE, /admin_force_order_status/);
 });
 
 // ── §3 the seven routes, each named once ───────────────────────────────────

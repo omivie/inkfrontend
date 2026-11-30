@@ -155,8 +155,11 @@ function openCampaign() {
     if (!subject || !body) { Toast.warning('Subject and body required'); return; }
     if (!confirm(`Send "${subject}" to ${segment_id ? 'this segment' : 'ALL subscribers'}?`)) return;
     try {
-      await AdminAPI.sendAnnouncement({ segment_id, subject, preheader: preheader || null, body });
-      Toast.success('Campaign queued');
+      // The backend sends only its fixed announcement, ignores segment/subject/
+      // body, and without dry_run:false only counts recipients. Show its own
+      // message rather than claim a send that did not happen.
+      const result = await AdminAPI.sendAnnouncement({ segment_id, subject, preheader: preheader || null, body });
+      Toast.info(result?.message || 'Nothing was sent');
       Modal.close();
     } catch (e) { Toast.error(`Send failed: ${e.message}`); }
   });

@@ -61,7 +61,8 @@ function el(extra = {}) {
 function makeForm(values = {}) {
     const fields = {};
     for (const n of ['company_name', 'contact_name', 'contact_email', 'nzbn', 'contact_phone',
-        'estimated_monthly_spend', 'industry', 'business_type', 'ap_email', 'billing_address', 'shipping_address']) {
+        'estimated_monthly_spend', 'industry', 'business_type', 'ap_email',
+        ...['billing', 'shipping'].flatMap((k) => ['address1', 'address2', 'city', 'region', 'postcode'].map((f) => `${k}_${f}`))]) {
         fields[n] = el({ value: values[n] || '' });
     }
     const form = el({ hidden: true, elements: { namedItem: (n) => fields[n] || null } });
@@ -254,9 +255,35 @@ test('§3 required fields are required; blank optionals are LEFT OUT; nzbn is 13
     assert.deepEqual([...names], ['ap_email', 'company_name', 'estimated_monthly_spend', 'nzbn']);
 });
 
+function selectValues(name) {
+    const start = PAGE.indexOf(`<select name="${name}"`);
+    assert.ok(start > 0, `no <select name="${name}">`);
+    const sel = PAGE.slice(start, PAGE.indexOf('</select>', start));
+    return [...sel.matchAll(/<option value="([^"]*)"/g)].map((m) => m[1]).filter(Boolean);
+}
+
+test('§3 industry and business type offer exactly the backend enums (free text 400\'d)', () => {
+    assert.deepEqual(selectValues('industry'), ['education', 'healthcare', 'government', 'retail', 'technology', 'manufacturing', 'professional_services', 'hospitality', 'office_supplies', 'other']);
+    assert.deepEqual(selectValues('business_type'), ['sole_trader', 'partnership', 'llc', 'trust', 'government', 'nonprofit']);
+});
+
+test('§3 addresses are sent as objects; blank is left out, half-filled is an error', () => {
+    const t = load({ user: USER });
+    fillValid(t);
+    Object.assign(t.fields.billing_address1, { value: '1 Queen St' });
+    Object.assign(t.fields.billing_city, { value: 'Auckland' });
+    Object.assign(t.fields.billing_postcode, { value: '1010' });
+    let r = t.Page.readApplyForm(t.form);
+    assert.equal(r.errors.length, 0, JSON.stringify(r.errors));
+    assert.deepEqual({ ...r.body.billing_address }, { address1: '1 Queen St', city: 'Auckland', postcode: '1010' });
+    assert.equal(r.body.shipping_address, undefined);
+    t.fields.shipping_city.value = 'Hamilton';
+    r = t.Page.readApplyForm(t.form);
+    assert.deepEqual([...r.errors.map((e) => e.name)], ['shipping_address1']);
+});
+
 test('§3 business.html offers exactly the five spend values the backend accepts', () => {
-    const form = PAGE.slice(PAGE.indexOf('id="business-apply-form"'), PAGE.indexOf('</form>', PAGE.indexOf('id="business-apply-form"')));
-    const vals = [...form.matchAll(/<option value="([^"]*)"/g)].map((m) => m[1]).filter(Boolean);
+    const vals = selectValues('estimated_monthly_spend');
     assert.deepEqual(vals, ['under_500', '500_1000', '1000_2500', '2500_5000', 'over_5000']);
 });
 

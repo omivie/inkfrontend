@@ -1,6 +1,6 @@
 /**
  * Recovery / Data-Integrity Page
- * Backend: /api/admin/recovery/health-check (GET), /api/admin/recovery/data-integrity-audit (POST)
+ * Backend: /api/admin/recovery/health-check (GET), /api/admin/recovery/data-integrity-audit (GET)
  */
 import { AdminAPI, icon, esc } from '../app.js';
 import { Toast } from '../components/toast.js';

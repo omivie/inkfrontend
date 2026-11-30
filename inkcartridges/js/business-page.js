@@ -420,8 +420,11 @@
          */
         readApplyForm(form) {
             const REQUIRED = { company_name: 'Enter your company name.', contact_name: 'Enter your name.', contact_email: 'Enter your email address.' };
-            const OPTIONAL = ['nzbn', 'contact_phone', 'estimated_monthly_spend', 'industry', 'business_type', 'ap_email', 'billing_address', 'shipping_address'];
+            const OPTIONAL = ['nzbn', 'contact_phone', 'estimated_monthly_spend', 'industry', 'business_type', 'ap_email'];
             const SPEND = ['under_500', '500_1000', '1000_2500', '2500_5000', 'over_5000'];
+            // The backend's enums (businessApplicationSchema); anything else 400s.
+            const INDUSTRY = ['education', 'healthcare', 'government', 'retail', 'technology', 'manufacturing', 'professional_services', 'hospitality', 'office_supplies', 'other'];
+            const BUSINESS_TYPE = ['sole_trader', 'partnership', 'llc', 'trust', 'government', 'nonprofit'];
             const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
             const val = (n) => { const el = form.elements.namedItem(n); return el ? String(el.value || '').trim() : ''; };
             const body = {};
@@ -441,6 +444,17 @@
             if (body.ap_email && !EMAIL.test(body.ap_email)) errors.push({ name: 'ap_email', text: 'Enter a valid accounts payable email, or leave it blank.' });
             if (body.nzbn && !/^\d{13}$/.test(body.nzbn)) errors.push({ name: 'nzbn', text: 'An NZBN is 13 digits. Leave it blank if you don\'t have it to hand.' });
             if (body.estimated_monthly_spend && !SPEND.includes(body.estimated_monthly_spend)) errors.push({ name: 'estimated_monthly_spend', text: 'Choose a monthly spend from the list.' });
+            if (body.industry && !INDUSTRY.includes(body.industry)) errors.push({ name: 'industry', text: 'Choose an industry from the list.' });
+            if (body.business_type && !BUSINESS_TYPE.includes(body.business_type)) errors.push({ name: 'business_type', text: 'Choose a business type from the list.' });
+            // Addresses go as objects (invoices print address1/city/postcode); a
+            // blank one is left out, a half-filled one is an error.
+            for (const [kind, label] of [['billing', 'billing'], ['shipping', 'delivery']]) {
+                const a = {};
+                for (const k of ['address1', 'address2', 'city', 'region', 'postcode']) { const v = val(`${kind}_${k}`); if (v) a[k] = v; }
+                if (Object.keys(a).length === 0) continue;
+                if (!a.address1 || !a.city || !a.postcode) errors.push({ name: `${kind}_address1`, text: `Enter the ${label} street address, city and postcode, or leave it all blank.` });
+                else body[`${kind}_address`] = a;
+            }
             return { body, errors };
         },
 

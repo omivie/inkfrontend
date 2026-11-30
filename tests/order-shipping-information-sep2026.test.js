@@ -959,10 +959,8 @@ test('§7 the page is registry-driven', async (t) => {
   await t.test('the bridge only ever moves paid -> processing', () => {
     const start = ordersSrc.indexOf('async function bridgeToShippable(');
     const body = ordersSrc.slice(start, ordersSrc.indexOf('\n}', start));
-    // Widening this reaches AdminAPI.updateOrderStatus's catch, which FORCES a
-    // refused transition through admin_force_order_status on a message match.
-    // A bridge from a status the backend would refuse turns that escape hatch
-    // into the normal path.
+    // Widening this sends a PUT the backend refuses; the refusal reaches the
+    // operator as an error (AdminAPI.updateOrderStatus no longer forces it).
     assert.match(ordersSrc, /const BRIDGEABLE_FROM = 'paid';/);
     assert.match(ordersSrc, /const SHIPPABLE_FROM = 'processing';/);
     assert.match(body, /!== BRIDGEABLE_FROM\) return false/,
@@ -993,11 +991,14 @@ test('§7 the page is registry-driven', async (t) => {
       'the PUT echo carries the real status; prefer it to anything we inferred');
   });
 
-  await t.test('forcing a refused transition is no longer silent', () => {
-    const force = apiSrc.slice(apiSrc.indexOf('async updateOrderStatus('), apiSrc.indexOf('admin_force_order_status') + 400);
-    assert.match(force, /Toast\.warning/,
-      'DebugLog is a no-op off localhost, so overriding the state machine happened invisibly in production');
-    assert.match(force, /admin_force_order_status/, 'the force itself is unchanged — only its audibility');
+  await t.test('a refused transition is rethrown, never forced from the browser', () => {
+    const start = apiSrc.indexOf('async updateOrderStatus(');
+    const body = apiSrc.slice(start, apiSrc.indexOf('\n  },', start));
+    // admin_force_order_status grants EXECUTE to postgres + service_role only,
+    // so the browser force always failed, after a toast saying it had worked.
+    assert.equal(/rpc\(\s*'admin_force_order_status'/.test(body), false);
+    assert.equal(/Toast\.warning/.test(body), false, 'no "forced through" toast for a change that did not happen');
+    assert.match(body, /throw e;/, 'the refusal must reach the caller');
   });
 
   await t.test('a 409 keeps the operator\'s typing', () => {

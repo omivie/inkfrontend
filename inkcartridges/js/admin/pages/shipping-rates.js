@@ -125,7 +125,9 @@ function collect(body) {
   if (isNaN(fee) || fee < 0) { Toast.warning('Valid fee required'); return null; }
   if (max_weight_kg != null && max_weight_kg <= min_weight_kg) { Toast.warning('Max weight must exceed min'); return null; }
 
-  return { tier_name, zone, delivery_type, min_weight_kg, max_weight_kg, fee, eta_min_days, eta_max_days, is_active };
+  // zone_label is required on create; without it every new rate 400'd.
+  const zone_label = (ZONES.find(z => z.value === zone) || {}).label || zone;
+  return { tier_name, zone, zone_label, delivery_type, min_weight_kg, max_weight_kg, fee, eta_min_days, eta_max_days, is_active };
 }
 
 function openForm(existing = null) {

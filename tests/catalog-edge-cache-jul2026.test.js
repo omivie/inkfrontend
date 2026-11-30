@@ -374,7 +374,6 @@ test('§5 each edge-cached helper is an anonymous read', () => {
         ['async getBoughtTogether', /getPublic\(/],
         ['async getProductJsonLd', /getPublic\(/],
         ['async getProductCounts', /getPublic\(/],
-        ['async getProductSeries', /getPublic\(/],
         ['async getProductReviews', /getPublic\(/],
         ['async getReviewSummary', /getPublic\(/],
         ['async getBrands', /anonymous: true/],

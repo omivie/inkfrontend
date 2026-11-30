@@ -355,7 +355,8 @@
 
                     // Validate email before sending confirmation (blocks disposable addresses)
                     try {
-                        const emailCheck = await API.validateEmail(email);
+                        const turnstileToken = typeof Auth !== 'undefined' ? await Auth.getTurnstileToken() : null;
+                        const emailCheck = await API.validateEmail(email, turnstileToken);
                         if (!emailCheck.ok) {
                             const msg = emailCheck.error?.message || emailCheck.error || 'This email address is not allowed.';
                             if (emailError) {

@@ -26,40 +26,6 @@ import { MAX_IDS_PER_CALL as SUPPLIER_BULK_MAX } from './utils/supplier-bulk.js'
 let _carrierRegistry = null;
 let _carrierRegistryPromise = null;
 
-// Direct RPC via Supabase REST — avoids creating a second GoTrueClient
-async function rpc(fnName, params = {}, signal = null) {
-  try {
-    if (signal?.aborted) return null;
-    const token = window.Auth?.session?.access_token;
-    if (!token) throw new Error('Unauthorized');
-    const url = `${Config.SUPABASE_URL}/rest/v1/rpc/${fnName}`;
-    const resp = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'apikey': Config.SUPABASE_ANON_KEY,
-        'Authorization': `Bearer ${token}`,
-      },
-      body: JSON.stringify(params),
-      signal,
-    });
-    if (!resp.ok) {
-      const err = await resp.json().catch(() => ({ message: resp.statusText }));
-      throw new Error(err.message || `RPC ${fnName}: ${resp.status}`);
-    }
-    const text = await resp.text();
-    const result = text ? JSON.parse(text) : true;
-    // Supabase RPCs that RETURN TABLE return arrays even for single-row results.
-    // Unwrap single-element arrays so callers can access fields directly.
-    if (Array.isArray(result) && result.length === 1) return result[0];
-    return result;
-  } catch (e) {
-    if (e.name === 'AbortError') return null;
-    DebugLog.warn(`[AdminAPI] RPC ${fnName} failed:`, e.message);
-    return null;
-  }
-}
-
 // Warn in console and show a user-visible toast for silent read failures.
 // Toast may not exist in all contexts (e.g. tests) so we guard with typeof.
 function adminApiWarn(label, e) {
@@ -998,27 +964,10 @@ const AdminAPI = {
       }
       return resp?.data ?? null;
     } catch (e) {
-      // If backend rejects the transition, force it via direct Supabase RPC.
-      //
-      // THIS OVERRIDES THE ORDER STATE MACHINE, and it used to do so in silence:
-      // DebugLog is a no-op off localhost, so in production nothing said that the
-      // server had refused this change and we pushed it through anyway. The force
-      // itself is unchanged — only its audibility (ERR-207).
-      if (e.message && /terminal.state|cannot transition|invalid.*transition/i.test(e.message)) {
-        DebugLog.warn('[AdminAPI] Backend blocked transition, using admin force RPC');
-        if (typeof Toast !== 'undefined') {
-          Toast.warning(`The server refused the change to "${status}" and it was forced through anyway. `
-            + 'If that was not intended, check the order before doing anything else.');
-        }
-        const result = await rpc('admin_force_order_status', {
-          p_order_id: orderId,
-          p_status: status,
-          p_carrier: body.carrier || null,
-          p_tracking_number: body.tracking_number || null,
-        });
-        if (!result) throw new Error('Force status update failed');
-        return result;
-      }
+      // A refused transition is the order state machine saying no. It used to be
+      // forced through admin_force_order_status from the browser, but that
+      // SECURITY DEFINER function grants EXECUTE to postgres + service_role only,
+      // so the force always failed — after a toast saying it had succeeded.
       DebugLog.warn('[AdminAPI] updateOrderStatus failed:', e.message);
       throw e;
     }
@@ -5184,7 +5133,7 @@ const AdminAPI = {
     return resp?.data ?? null;
   },
   async runDataIntegrityAudit() {
-    const resp = await window.API.post('/api/admin/recovery/data-integrity-audit', {});
+    const resp = await window.API.get('/api/admin/recovery/data-integrity-audit');
     if (resp && resp.ok === false) throw errorFromEnvelope(resp, 'Audit failed');
     return resp?.data ?? null;
   },

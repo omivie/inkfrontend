@@ -302,22 +302,18 @@
         /**
          * The commercial reasons.
          *
-         * ⚠️ Only `faulty` is confirmed against the live contract (it is the
-         * value the backend's own handoff shows). The endpoint could not be
-         * probed for the rest: POST /return-request is aggressively rate-limited
-         * — it answers `429 RATE_LIMITED "Too many return requests. Please
-         * contact support directly."` after very few attempts, deliberately, and
-         * burning that limiter to enumerate an enum would have been a poor
-         * trade. So a rejected value is not swallowed: submit() renders the
-         * server's own `details` verbatim, which names the offending field, and
-         * BF-055 asks the backend to confirm the list.
+         * Exactly the backend's enum (returnRequestSchema) and the DB CHECK
+         * `return_requests_reason_check`: faulty | damaged | incorrect |
+         * change_of_mind. `wrong_item` and `other` were 400s (cross-repo audit,
+         * Nov 2026); a technical "something else" lives in ISSUE_TYPES. A
+         * rejected value is still not swallowed: submit() renders the server's
+         * own `details` verbatim.
          */
         RETURN_REASONS: [
             ['faulty',          'It’s faulty or not working'],
             ['damaged',         'It arrived damaged'],
-            ['wrong_item',      'I was sent the wrong item'],
+            ['incorrect',       'I was sent the wrong item'],
             ['change_of_mind',  'I changed my mind (unopened)'],
-            ['other',           'Another reason'],
         ],
 
         renderReturnRequest(order) {

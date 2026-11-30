@@ -249,24 +249,52 @@
                             </label>
                             <label class="contact-form__field">
                                 <span class="contact-form__label">Industry</span>
-                                <input type="text" name="industry" maxlength="120" class="form-input">
+                                <select name="industry" class="form-input">
+                                    <option value="">Choose one (optional)</option>
+                                    <option value="education">Education</option>
+                                    <option value="healthcare">Healthcare</option>
+                                    <option value="government">Government</option>
+                                    <option value="retail">Retail</option>
+                                    <option value="technology">Technology</option>
+                                    <option value="manufacturing">Manufacturing</option>
+                                    <option value="professional_services">Professional services</option>
+                                    <option value="hospitality">Hospitality</option>
+                                    <option value="office_supplies">Office supplies</option>
+                                    <option value="other">Other</option>
+                                </select>
                             </label>
                         </div>
                         <div class="contact-form__row">
                             <label class="contact-form__field">
                                 <span class="contact-form__label">Business type</span>
-                                <input type="text" name="business_type" maxlength="120" placeholder="e.g. company, sole trader, school" class="form-input">
+                                <select name="business_type" class="form-input">
+                                    <option value="">Choose one (optional)</option>
+                                    <option value="sole_trader">Sole trader</option>
+                                    <option value="partnership">Partnership</option>
+                                    <option value="llc">Limited company</option>
+                                    <option value="trust">Trust</option>
+                                    <option value="government">Government or school</option>
+                                    <option value="nonprofit">Not-for-profit</option>
+                                </select>
                             </label>
                         </div>
                         <div class="contact-form__row">
-                            <label class="contact-form__field">
+                            <div class="contact-form__field" role="group" aria-label="Billing address">
                                 <span class="contact-form__label">Billing address</span>
-                                <textarea name="billing_address" rows="3" maxlength="500" autocomplete="street-address" class="form-input"></textarea>
-                            </label>
-                            <label class="contact-form__field">
+                                <input type="text" name="billing_address1" maxlength="255" placeholder="Street address" aria-label="Billing address: Street address" autocomplete="address-line1" class="form-input">
+                                <input type="text" name="billing_address2" maxlength="255" placeholder="Suburb or unit (optional)" aria-label="Billing address: Suburb or unit (optional)" class="form-input">
+                                <input type="text" name="billing_city" maxlength="100" placeholder="City" aria-label="Billing address: City" class="form-input">
+                                <input type="text" name="billing_region" maxlength="100" placeholder="Region (optional)" aria-label="Billing address: Region (optional)" class="form-input">
+                                <input type="text" name="billing_postcode" maxlength="10" placeholder="Postcode" aria-label="Billing address: Postcode" class="form-input">
+                            </div>
+                            <div class="contact-form__field" role="group" aria-label="Delivery address (if different)">
                                 <span class="contact-form__label">Delivery address (if different)</span>
-                                <textarea name="shipping_address" rows="3" maxlength="500" class="form-input"></textarea>
-                            </label>
+                                <input type="text" name="shipping_address1" maxlength="255" placeholder="Street address" aria-label="Delivery address (if different): Street address" class="form-input">
+                                <input type="text" name="shipping_address2" maxlength="255" placeholder="Suburb or unit (optional)" aria-label="Delivery address (if different): Suburb or unit (optional)" class="form-input">
+                                <input type="text" name="shipping_city" maxlength="100" placeholder="City" aria-label="Delivery address (if different): City" class="form-input">
+                                <input type="text" name="shipping_region" maxlength="100" placeholder="Region (optional)" aria-label="Delivery address (if different): Region (optional)" class="form-input">
+                                <input type="text" name="shipping_postcode" maxlength="10" placeholder="Postcode" aria-label="Delivery address (if different): Postcode" class="form-input">
+                            </div>
                         </div>
                         <p class="business-gate__msg business-apply__fine">Fields marked * are required.</p>
                         <p><button type="submit" class="btn btn--primary" id="business-apply-submit">Send application</button></p>

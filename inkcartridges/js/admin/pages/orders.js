@@ -2313,11 +2313,9 @@ const BRIDGEABLE_FROM = 'paid';
  * 129 of 160 live orders and had never once succeeded from `paid` (ERR-207). One
  * function now, so a fourth sender cannot be written without it.
  *
- * ONLY `paid`, and ONLY to `processing` — both halves observed legal. This guard
- * is load-bearing beyond tidiness: `AdminAPI.updateOrderStatus`'s catch FORCES a
- * refused transition through the `admin_force_order_status` RPC on a message
- * match, so bridging from a status the backend would refuse would quietly make
- * that escape hatch the normal path.
+ * ONLY `paid`, and ONLY to `processing` — both halves observed legal. A bridge
+ * from any other status is a PUT the backend refuses, and a refusal is surfaced
+ * to the operator, never forced.
  *
  * @returns {boolean} true if the order was actually moved — the caller owes the
  *   operator a sentence about it if what follows then fails.
