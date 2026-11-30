@@ -38,7 +38,7 @@ const SLUG_HOP_TIMEOUT_MS = 2500;
 // backend changes are cosmetic. CCBot + Bytespider are deliberately NOT
 // listed: the backend robots.txt blocks them (low-value scrapers); FE
 // matches by simply not routing them to the prerender either.
-const BOT_PATTERN = /googlebot|adsbot-google|storebot-google|google-inspectiontool|bingbot|slurp|duckduckbot|baiduspider|yandexbot|facebookexternalhit|facebot|twitterbot|linkedinbot|whatsapp|telegrambot|applebot|pinterest|semrushbot|ahrefsbot|mj12bot|dotbot|rogerbot|embedly|quora link preview|showyoubot|outbrain|chrome-lighthouse|google-structured-data-testing-tool|gptbot|chatgpt-user|oai-searchbot|perplexitybot|perplexity-user|claudebot|anthropic-ai|claude-web|google-extended|applebot-extended|meta-externalagent|amazonbot/i;
+const BOT_PATTERN = /googlebot|adsbot-google|storebot-google|google-inspectiontool|bingbot|slurp|duckduckbot|baiduspider|yandexbot|facebookexternalhit|facebot|twitterbot|linkedinbot|whatsapp|telegrambot|applebot|pinterest|semrushbot|ahrefsbot|mj12bot|dotbot|rogerbot|embedly|quora link preview|showyoubot|outbrain|chrome-lighthouse|google-structured-data-testing-tool|gptbot|chatgpt-user|oai-searchbot|perplexitybot|perplexity-user|claudebot|claude-searchbot|claude-user|anthropic-ai|claude-web|google-extended|applebot-extended|meta-externalagent|amazonbot/i;
 
 // Canonical category slugs + backend alias map (IA reorg, Jul 2026). Must
 // stay in sync with the backend's CATEGORY_TAXONOMY / redirect rules and with
