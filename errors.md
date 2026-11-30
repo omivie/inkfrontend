@@ -99,7 +99,12 @@ The rest of the gap: bills $1,085.86, the refunded order 2026110601 (−$62.05),
   - `CREDIT_RETURN_UNKNOWN_PRODUCT` / `_LINE_INVALID` / `_SOURCE_LINKED` are translated in `saveErrorMessage`.
   - `return_to_stock` is round-tripped in `buildPayload` and `draftFromInvoice`.
 
-**Not fixed by code (owner data).** INV-3296's credit is a CUSTOM line (no product code), so it cannot be ticked. It needs re-entering as Return lines with the HP 72 product codes. INV-3289 and INV-3276 can be ticked as they are.
+**Data fixed 1 Dec (owner go).** Script `PUT /api/admin/invoices/:id`, body = the stored record with the buildPayload keys. Only the target line moved, and a re-GET drift check came back clean. Backups were kept for rollback.
+- **INV-3296**: the −$958 line got `product_code G72C`, $958 coming back (supplier gave the same credit), `return_to_stock`. The product_ref still prints, so the customer's document is unchanged. Profit −$836.21 ⇒ **+$121.79**.
+- **INV-3289**: the 2 × GDR2225BK line is a return at cost price $150.76 each. Profit −$283.70 ⇒ **+$17.82**.
+- Dashboard measured after the fix: November gross $1,723.86, net **+$146.47** (was −$811.53). October gross $1,714.84, net −$1,138.26 (was −$1,439.78).
+- **INV-3276 NOT changed.** Its G61BK is no longer in the catalogue, so the server can't take it as a return and there's no cost price. A Planner task (due 8 Dec) holds the check. Its 61XLBK sale line also carries a typed cost of $0, so its +$36.09 profit is overstated.
+- Owner accepted the side effect: +1 G72C and +2 GDR2225BK on the website until the next daily supplier import.
 
 **Verified.** `tests/admin-invoice-order-profit-dec2026.test.js` (16; uses the live INV-3296/3289 numbers; 10 failed on the old code). Full suite 7,529 pass, 0 fail, 19 skipped (the same 19 at HEAD). Browser (localhost, live API, writes blocked):
 - Orders shows INV-3296 at −$846.64 (−$836.21 less $10.43 freight).
