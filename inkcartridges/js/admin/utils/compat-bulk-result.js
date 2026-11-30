@@ -8,6 +8,11 @@ export const COMPAT_REFUSAL_LABEL = {
   suppressed: 'on the do-not-link list',
   type: 'wrong printer type for this cartridge',
   cross_brand: 'genuine cartridge on another brand’s printer',
+  unknown_brand: 'new printer whose brand could not be established',
+};
+
+export const COMPAT_FLAG_LABEL = {
+  unverified_type: 'printer type could not be verified',
 };
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
