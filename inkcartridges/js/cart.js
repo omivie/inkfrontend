@@ -4925,6 +4925,7 @@ const Cart = {
         return '<button type="button" class="cart-line-pack" data-pack-sku="'
             + Security.escapeAttr(ps.sku) + '" data-single-key="'
             + Security.escapeAttr(item.key || this.cartItemKey(item))
+            + '" data-suggest-surface="pack_suggestion" data-sku="' + Security.escapeAttr(ps.sku)
             + '" data-track="cta_click" data-track-cta="pack_swap" data-track-location="cart">'
             + '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>'
             + '<span>' + Security.escapeHtml(label) + '</span>'
@@ -5130,7 +5131,7 @@ const Cart = {
             const href = self._suggestedProductHref(p);
             const img = self._suggestedProductImage(p);
             const price = (p.retail_price != null) ? formatPrice(parseFloat(p.retail_price)) : '';
-            return '<a class="cart-addon" href="' + Security.escapeAttr(href) + '" data-track="cta_click" data-track-cta="free_ship_addon" data-track-location="' + Security.escapeAttr(location || 'cart') + '">'
+            return '<a class="cart-addon" href="' + Security.escapeAttr(href) + '" data-suggest-surface="free_shipping_unlock" data-sku="' + Security.escapeAttr(p.sku || '') + '" data-track="cta_click" data-track-cta="free_ship_addon" data-track-location="' + Security.escapeAttr(location || 'cart') + '">'
                 + img
                 + '<span class="cart-addon__name">' + Security.escapeHtml(((typeof ProductName !== 'undefined') ? ProductName.clean(p) : p.name) || p.sku || '') + '</span>'
                 + (price ? '<span class="cart-addon__price">' + Security.escapeHtml(price) + '</span>' : '')

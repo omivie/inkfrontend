@@ -18,6 +18,7 @@ const CartAnalytics = {
         // the `cs_` fallback. Minting eagerly would also write a
         // `cart_session_id` we will normally never send.
         this.setupUnloadTracking();
+        this.setupSuggestionClicks();
         // Cart Analytics initialized
     },
 
@@ -147,7 +148,10 @@ const CartAnalytics = {
     },
 
     // Event types the backend accepts
-    BACKEND_EVENT_TYPES: ['add_to_cart', 'remove_from_cart', 'checkout_started', 'checkout_completed', 'cart_viewed'],
+    BACKEND_EVENT_TYPES: ['add_to_cart', 'remove_from_cart', 'checkout_started', 'checkout_completed', 'cart_viewed', 'suggestion_click'],
+
+    // suggestion_click surfaces the backend validator accepts (handoff 30 Nov 3c).
+    SUGGESTION_SURFACES: ['free_shipping_unlock', 'pack_suggestion', 'oos_alternative'],
 
     /**
      * Build a backend-safe payload (only accepted fields and event types)
@@ -161,6 +165,12 @@ const CartAnalytics = {
         };
         if (event.product_id) payload.product_id = event.product_id;
         if (event.quantity != null) payload.quantity = event.quantity;
+        if (event.event_type === 'suggestion_click') {
+            // metadata.surface is REQUIRED for this type (backend Joi) — no surface, no send.
+            if (!this.SUGGESTION_SURFACES.includes(event.surface)) return null;
+            payload.metadata = { surface: event.surface };
+            if (event.sku) payload.metadata.sku = String(event.sku).slice(0, 64);
+        }
         // visitor_id is ADDITIVE and optional. Measured 2026-09-06: the endpoint
         // accepts it with a 200 rather than rejecting the request, but whether it
         // is PERSISTED could not be verified from outside the database — so it is
@@ -183,18 +193,54 @@ const CartAnalytics = {
         const payload = this.buildBackendPayload(event);
         if (!payload) return; // Event type not accepted by backend — store locally only
 
+        // Signed in ⇒ Bearer, so the backend can mark staff sessions and leave them
+        // out of the cart numbers (handoff 30 Nov 3d). Token read WITHOUT loading
+        // supabase: a browse page with no stored session has none, and stays anonymous.
+        // keepalive: these fire on unload (beforeunload / visibilitychange).
+        const headers = { 'Content-Type': 'application/json' };
+        const token = await this.accessToken();
+        if (token) headers.Authorization = `Bearer ${token}`;
+
         try {
             await fetch(`${apiUrl}/api/analytics/cart-event`, {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
+                headers,
                 body: JSON.stringify(payload),
-                credentials: 'include'
+                credentials: 'include',
+                keepalive: true
             });
         } catch (error) {
             // Silently fail - analytics shouldn't break the site
         }
+    },
+
+    /**
+     * Signed-in access token or null. Waits (capped) for Auth.readyPromise so an
+     * early event (cart_viewed on load) is not sent anonymous for a signed-in
+     * shopper; Auth.init loads supabase only when a session is stored, so an
+     * anonymous visitor resolves fast with null. Twin of traffic-tracker.js
+     * getAccessToken. Never throws.
+     */
+    async accessToken() {
+        try {
+            if (typeof Auth === 'undefined' || !Auth) return null;
+            if (Auth.session && Auth.session.access_token) return Auth.session.access_token;
+            if (Auth.readyPromise && typeof Auth.readyPromise.then === 'function') {
+                let timer;
+                await Promise.race([Auth.readyPromise, new Promise(r => { timer = setTimeout(r, 1200); })]);
+                clearTimeout(timer);
+                return (Auth.session && Auth.session.access_token) || null;
+            }
+        } catch (_) { /* analytics must never break the page */ }
+        return null;
+    },
+
+    /**
+     * Track: shopper clicked a suggested item (handoff 30 Nov 3c).
+     * surface = 'free_shipping_unlock' | 'pack_suggestion' | 'oos_alternative'.
+     */
+    trackSuggestionClick(surface, sku) {
+        this.track('suggestion_click', { surface, sku: sku || undefined });
     },
 
     /**
@@ -335,6 +381,21 @@ const CartAnalytics = {
     /**
      * Setup tracking for page unload (potential abandonment)
      */
+    /**
+     * ONE listener for every suggested-item click (handoff 30 Nov 3c): renderers
+     * mark the clickable element with data-suggest-surface + data-sku
+     * (cart.js freeShipChipsHtml / renderLinePackSuggestion,
+     * product-detail-page.js compatibleAlternativesHtml). Capture phase, so a
+     * handler that stops propagation or navigates still counts the click.
+     */
+    setupSuggestionClicks() {
+        document.addEventListener('click', (e) => {
+            const el = e.target && e.target.closest ? e.target.closest('[data-suggest-surface]') : null;
+            if (!el) return;
+            this.trackSuggestionClick(el.getAttribute('data-suggest-surface'), el.getAttribute('data-sku'));
+        }, true);
+    },
+
     setupUnloadTracking() {
         // Track when user leaves checkout/payment pages
         const isCheckoutPage = window.location.pathname.includes('checkout') ||

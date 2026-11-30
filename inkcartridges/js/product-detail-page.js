@@ -1739,7 +1739,7 @@
                     .map((t) => `<span class="compat-alt__fact">${Security.escapeHtml(t)}</span>`).join('');
                 const action = a.in_stock === false
                     ? `<span class="compat-alt__oos">Out of stock</span>`
-                    : `<button type="button" class="btn btn--secondary compat-alt__add" data-compat-add${typeof a.id === 'string' && a.id ? ` data-id="${Security.escapeAttr(a.id)}"` : ''} data-sku="${Security.escapeAttr(a.sku)}" data-slug="${Security.escapeAttr(a.slug)}" data-name="${Security.escapeAttr(name)}" data-price="${Security.escapeAttr(String(Number(a.retail_price)))}" data-image="${Security.escapeAttr(imgSrc && imgSrc !== '#' ? imgSrc : '')}" aria-label="Add ${Security.escapeAttr(name)} to cart" data-track="cta_click" data-track-cta="compatible_alternative_add" data-track-location="product_page">Add</button>`;
+                    : `<button type="button" class="btn btn--secondary compat-alt__add" data-compat-add${typeof a.id === 'string' && a.id ? ` data-id="${Security.escapeAttr(a.id)}"` : ''} data-sku="${Security.escapeAttr(a.sku)}" data-slug="${Security.escapeAttr(a.slug)}" data-name="${Security.escapeAttr(name)}" data-price="${Security.escapeAttr(String(Number(a.retail_price)))}" data-image="${Security.escapeAttr(imgSrc && imgSrc !== '#' ? imgSrc : '')}" aria-label="Add ${Security.escapeAttr(name)} to cart" data-suggest-surface="oos_alternative" data-track="cta_click" data-track-cta="compatible_alternative_add" data-track-location="product_page">Add</button>`;
                 return `<li class="compat-alt__item" data-sku="${Security.escapeAttr(a.sku)}">`
                     + img
                     + `<span class="compat-alt__copy">`
@@ -1748,7 +1748,7 @@
                     +     (facts ? `<span class="compat-alt__facts">${facts}</span>` : '')
                     + `</span>`
                     + `<span class="compat-alt__actions">`
-                    +     `<a class="compat-alt__view" href="${Security.escapeAttr(href)}" data-track="cta_click" data-track-cta="compatible_alternative_view" data-track-location="product_page">View</a>`
+                    +     `<a class="compat-alt__view" href="${Security.escapeAttr(href)}" data-suggest-surface="oos_alternative" data-sku="${Security.escapeAttr(a.sku)}" data-track="cta_click" data-track-cta="compatible_alternative_view" data-track-location="product_page">View</a>`
                     +     action
                     + `</span>`
                     + `</li>`;

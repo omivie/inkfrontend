@@ -111,10 +111,10 @@ test('59 "Model:" — hidden on a compatible cartridge, kept on a genuine, a rib
 
 // ═══ 38 Done lines ═════════════════════════════════════════════════════════
 
-test('38 the two Done lines say "likely running low", never "before you run out"', () => {
+test('38 the two Done lines state the reminder AND the one follow-up (owner 30 Nov), never "before you run out"', () => {
     const f = method('js/order-confirmation-page.js', 'reminderOutcome');
-    assert.equal(f({ delivery_blocked: null, reminders_resumed: false }, 'x'), "Done — we'll email you when these are likely running low.");
-    assert.equal(f({ delivery_blocked: null, reminders_resumed: true }, 'x'), "Done — reorder reminders are back on. We'll email you when these are likely running low.");
+    assert.equal(f({ delivery_blocked: null, reminders_resumed: false }, 'x'), "Done. We'll email you around when they should run low, and once more a week later if you haven't reordered.");
+    assert.equal(f({ delivery_blocked: null, reminders_resumed: true }, 'x'), "Done. Reorder reminders are back on. We'll email you around when they should run low, and once more a week later if you haven't reordered.");
     assert.doesNotMatch(stripComments(read('js/order-confirmation-page.js')), /We'll email you before you run out/i);
 });
 

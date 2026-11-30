@@ -3020,7 +3020,15 @@ const API = {
      * @param {object} orderData - Order details
      */
     async createOrder(orderData) {
-        return this.post('/api/orders', orderData);
+        // identify: stamps X-Session-Id / X-Visitor-Id (TrafficTracker.identifyHeaders)
+        // so the backend can record the order's first-visit channel (handoff 30 Nov
+        // 3h). Both headers are on the API's CORS allow-list; the JSON POST was
+        // already preflighted, so no extra request. A missing id never fails an order.
+        return this.request('/api/orders', {
+            method: 'POST',
+            body: JSON.stringify(orderData),
+            identify: true,
+        });
     },
 
     /**

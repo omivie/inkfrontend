@@ -86,7 +86,7 @@ function load(ids, opts = {}) {
         DebugLog: { log() {}, warn() {}, error() {}, info() {} },
         Config: { API_URL: 'https://api.example.test' },
         fetch: (url, init) => {
-            sent.push({ url, body: JSON.parse(init.body) });
+            sent.push({ url, body: JSON.parse(init.body), headers: init.headers, keepalive: init.keepalive });
             return Promise.resolve({ ok: true, json: async () => ({ ok: true }) });
         },
     };
@@ -217,10 +217,10 @@ test('§3 and is OMITTED, never null, when it is not', () => {
     assert.ok(!('visitor_id' in p2));
 });
 
-test('§3 the accepted-event whitelist is unchanged', () => {
+test('§3 the accepted-event whitelist (suggestion_click added 30 Nov)', () => {
     const { CA } = load({ session_id: TS });
     assert.deepEqual(JSON.parse(JSON.stringify(CA.BACKEND_EVENT_TYPES)),
-        ['add_to_cart', 'remove_from_cart', 'checkout_started', 'checkout_completed', 'cart_viewed']);
+        ['add_to_cart', 'remove_from_cart', 'checkout_started', 'checkout_completed', 'cart_viewed', 'suggestion_click']);
     assert.equal(CA.buildBackendPayload({ event_type: 'potential_abandonment' }), null,
         'a type the backend does not accept is still stored locally only');
 });
@@ -247,4 +247,45 @@ test('§4 under the shared id a session is the tracker\'s window, not the order'
     const { CA } = load({ session_id: TS, visitor_id: TV });
     CA.trackOrderCompleted({ order_number: 'X1', total: 10, items: [] });
     assert.equal(CA.currentSessionId(), TS);
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Handoff 30 Nov 2026 — 3c suggestion_click, 3d Bearer on signed-in sends
+// ═══════════════════════════════════════════════════════════════════════════
+
+test('3c suggestion_click carries metadata.surface (+ sku ≤ 64); no surface ⇒ not sent', () => {
+    const { CA } = load({ session_id: TS });
+    const p = CA.buildBackendPayload({ event_type: 'suggestion_click', session_id: TS, surface: 'pack_suggestion', sku: 'X'.repeat(80) });
+    assert.equal(p.metadata.surface, 'pack_suggestion');
+    assert.equal(p.metadata.sku.length, 64);
+    assert.equal(CA.buildBackendPayload({ event_type: 'suggestion_click', session_id: TS, surface: 'bogus' }), null,
+        'backend Joi requires a known surface — an invalid one would be a 400');
+    assert.equal(CA.buildBackendPayload({ event_type: 'cart_viewed', session_id: TS, surface: 'pack_suggestion' }).metadata, undefined);
+});
+
+test('3c every renderer marks its clickable element with data-suggest-surface', () => {
+    const cart = read('inkcartridges/js/cart.js');
+    const pdp = read('inkcartridges/js/product-detail-page.js');
+    assert.match(cart, /data-suggest-surface="free_shipping_unlock"/);
+    assert.match(cart, /data-suggest-surface="pack_suggestion"/);
+    assert.equal((pdp.match(/data-suggest-surface="oos_alternative"/g) || []).length, 2, 'View + Add');
+    assert.match(CA_CODE, /closest\('\[data-suggest-surface\]'\)/, 'ONE delegated listener');
+});
+
+test('3d signed in ⇒ Bearer + keepalive; anonymous ⇒ no Authorization', async () => {
+    const signed = load({ session_id: TS }, { extraGlobals: { Auth: { session: { access_token: 'tok123' } } } });
+    await signed.CA.sendToBackend({ event_type: 'cart_viewed', session_id: TS });
+    assert.equal(signed.sent[0].headers.Authorization, 'Bearer tok123');
+    assert.equal(signed.sent[0].keepalive, true);
+    const anon = load({ session_id: TS }, { extraGlobals: { Auth: { session: null, readyPromise: Promise.resolve() } } });
+    await anon.CA.sendToBackend({ event_type: 'cart_viewed', session_id: TS });
+    assert.equal(anon.sent[0].headers.Authorization, undefined);
+});
+
+test('3h POST /api/orders carries X-Session-Id / X-Visitor-Id (identify: true)', () => {
+    const api = codeOnly(read('inkcartridges/js/api.js'));
+    const i = api.indexOf('async createOrder(');
+    const body = api.slice(i, api.indexOf('},', i));
+    assert.match(body, /this\.request\('\/api\/orders'/);
+    assert.match(body, /identify: true/, 'first-visit channel is found through the session id');
 });

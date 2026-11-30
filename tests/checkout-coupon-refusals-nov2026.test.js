@@ -250,3 +250,22 @@ test('the DUPLICATE_REQUEST hold survives updatePayButton() calls during the coo
     assert.ok(fn.indexOf('this._cooldownUntil = Date.now() + ms;') < fn.indexOf('setTimeout('), 'deadline set before the timer');
     assert.match(fn, /setTimeout\(\(\) => \{\s*this\._cooldownUntil = 0;/);
 });
+
+// ═══ Handoff 30 Nov 2026 3g — PayPal capture outcomes, ONE reader ═══════════
+test('3g captureOutcome: revenue status = paid; NOT_OPEN = verbatim + contact; 5xx = orders; never retry', () => {
+    const { P } = loadPay();
+    assert.equal(P.captureOutcome({ ok: true, data: { status: 'paid' } }).paid, true);
+    assert.equal(P.captureOutcome({ ok: true, data: { status: 'processing', message: 'Payment already captured' } }).paid, true,
+        'a retried capture answers 200 with the CURRENT status');
+    const closed = P.captureOutcome({ ok: false, code: 'PAYPAL_CAPTURED_ORDER_NOT_OPEN', error: 'Backend words.' });
+    assert.deepEqual([closed.paid, closed.message, [...closed.actions]], [false, 'Backend words.', ['contact']]);
+    const five = P.captureOutcome({ ok: false, status: 500, code: 'INTERNAL_ERROR', error: 'Payment received but the order status could not be confirmed. Check your orders before trying again.' });
+    assert.deepEqual([...five.actions], ['orders']);
+    for (const o of [closed, five]) assert.ok(!o.actions.includes('retry'));
+});
+
+test('3g both capture paths use captureOutcome; the dead `.error?.message` read is gone', () => {
+    const code = PAY_SRC;
+    assert.equal((code.match(/captureOutcome\(/g) || []).length, 3, 'definition + onApprove + resumePayPalReturn');
+    assert.doesNotMatch(code, /captureResponse\.error\?\.message/);
+});
