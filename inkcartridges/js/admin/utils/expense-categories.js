@@ -66,6 +66,10 @@ export const EXPENSE_CATEGORIES = [
   // ── The one built-in operating category: the unknown-key fallback ──
   { key: 'other',                label: 'Other',                  kind: 'operating', gstDefault: false, deductibleDefault: true },
 
+  // ── Supplier credit (backend 2026-11-30): money BACK from a supplier. Its amount is stored and
+  // returned NEGATIVE (every other category positive), so it reduces operating expenses.
+  { key: 'supplier_credit',      label: 'Supplier credit',        kind: 'operating', gstDefault: true,  deductibleDefault: true,  hint: 'A credit from a supplier. Enter the amount as a negative number.' },
+
   // ── Not an expense (owner 2026-11-25; backend category shipped 2026-11-26) ──
   // Paying IRD the GST we collected is not a cost: revenue and profit are already ex-GST.
   // The backend knows this key (GET /api/admin/expense-categories → kind 'tax_payment',
@@ -296,8 +300,22 @@ export function categoryKind(key) {
 
 /** The owner's categories (as full category objects) + the built-in Other, last. */
 export function operatingCategories() {
-  return _custom.map(customAsCategory).concat([_BY_KEY.other]);
+  return _custom.map(customAsCategory).concat([_BY_KEY.other, _BY_KEY.supplier_credit]);
 }
+
+/** The ONE category whose amount is negative (backend: others positive, non-zero, |x| ≤ 1,000,000). */
+export const SUPPLIER_CREDIT_KEY = 'supplier_credit';
+
+/** Sign + size rule for a form amount. Returns an error string, or null when fine. */
+export function checkExpenseAmount(amount, category) {
+  if (!Number.isFinite(amount) || amount === 0) return 'Amount must not be zero.';
+  if (Math.abs(amount) > 1_000_000) return 'Amount looks too large — please check.';
+  if (category === SUPPLIER_CREDIT_KEY) return amount < 0 ? null : 'A supplier credit is entered as a negative amount, e.g. -50.00.';
+  return amount > 0 ? null : 'Amount must be greater than zero.';
+}
+
+/** A negative amount is a credit, not a cost: "Credit $50.00". `fmt` formats a positive number. */
+export const moneyOrCredit = (amount, fmt) => (Number(amount) < 0 ? `Credit ${fmt(-Number(amount))}` : fmt(amount));
 
 export function orderLinkedCategories() {
   return EXPENSE_CATEGORIES.filter(c => c.kind === 'order_linked');
@@ -408,6 +426,7 @@ try {
       CUSTOM_CATEGORIES_KEY, CATEGORY_OVERRIDES_KEY, MAX_CUSTOM_CATEGORIES, MAX_CATEGORY_LABEL, RESERVED_CATEGORY_KEYS,
       normalizeCategory, categoryByKey, categoryLabel, isOrderLinked, categoryKind,
       operatingCategories, orderLinkedCategories, notExpenseCategories, orderLinkedKeys, gstDefaultFor,
+      SUPPLIER_CREDIT_KEY, checkExpenseAmount, moneyOrCredit,
       slugifyCategoryKey, normalizeCustomCategoryList, setCustomCategories, customCategories,
       addCustomCategory, renameCustomCategory, removeCustomCategory, seedMissingCategories,
       normalizeCategoryOverrides, resolveRowCategory,
