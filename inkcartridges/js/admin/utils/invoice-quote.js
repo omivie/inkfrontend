@@ -277,7 +277,53 @@ export function quoteWarningChips(ql) {
     const shown = (Math.round(m * 10) / 10).toFixed(1);
     chips.push(`<span class="inv-vol inv-vol--warn" data-quote-warn="thin-margin" title="Gross margin on the unit price ex GST, before card fees. Warning level: under ${THIN_MARGIN_PCT}%.">Margin ${shown}%</span>`);
   }
+  // Backend margin floor (handoff 30 Nov §4): the backend decides below_floor —
+  // the FE only shows it. Advisory: no save gate, no price change.
+  const mf = ql.marginFloor;
+  if (mf && mf.belowFloor === true) {
+    const floor = mf.floorUnitExclGst != null ? ` $${mf.floorUnitExclGst.toFixed(2)} ex GST` : '';
+    const pct = mf.marginPct != null ? ` · margin ${(Math.round(mf.marginPct * 10) / 10).toFixed(1)}%` : '';
+    chips.push(`<span class="inv-vol inv-vol--warn" data-quote-warn="below-floor" title="Below the margin floor: our cost × the floor multiplier, plus supplier freight per unit.">Below floor${floor}${pct}</span>`);
+  } else if (mf && mf.reason === 'unknown_cost') {
+    chips.push('<span class="inv-vol inv-vol--muted" data-quote-warn="floor-unknown-cost">Unknown cost — floor not checked</span>');
+  }
   return chips;
+}
+
+/**
+ * Quote-level margin-floor summary, or '' (owner-only; caller gates on
+ * canSeeCost()). Absent envelope = older backend = say nothing, never "0 lines".
+ */
+export function marginFloorNotice(quote) {
+  const mf = quote?.marginFloor;
+  const n = mf?.belowFloorLineCount;
+  if (n == null || !(n > 0)) return '';
+  const mult = mf.multiplier != null ? ` × ${mf.multiplier}` : '';
+  return `${n} line${n === 1 ? '' : 's'} below the margin floor (cost${mult} + supplier freight). Advisory only: you can still save.`;
+}
+
+const finiteOrNull = (v) => (v != null && Number.isFinite(Number(v)) ? Number(v) : null);
+
+function normalizeMarginFloorLine(m) {
+  if (!m || typeof m !== 'object') return null;
+  return {
+    belowFloor: m.below_floor === true ? true : (m.below_floor === false ? false : null),
+    floorUnitExclGst: finiteOrNull(m.floor_unit_excl_gst),
+    freightUnitExclGst: finiteOrNull(m.freight_unit_excl_gst),
+    marginPct: finiteOrNull(m.margin_pct),
+    reason: m.reason ?? null,
+  };
+}
+
+function normalizeMarginFloorEnvelope(m) {
+  if (!m || typeof m !== 'object') return null;
+  return {
+    multiplier: finiteOrNull(m.multiplier),
+    belowFloorLineCount: finiteOrNull(m.below_floor_line_count),
+    supplierFreightExclGst: finiteOrNull(m.supplier_freight_excl_gst),
+    zone: m.zone ?? null,
+    deliveryType: m.delivery_type ?? null,
+  };
 }
 
 /**
@@ -318,6 +364,8 @@ export function normalizeQuote(payload) {
     // a sale (return, credit, unknown code) gets neither.
     grossMarginPct: l?.gross_margin_pct != null && Number.isFinite(Number(l.gross_margin_pct)) ? Number(l.gross_margin_pct) : null,
     belowWebPrice: l?.below_web_price === true ? true : (l?.below_web_price === false ? false : null),
+    // null when not a sale, compatible or unresolved (key absent) — show nothing.
+    marginFloor: normalizeMarginFloorLine(l?.margin_floor),
   }));
 
   const hasOptions = Array.isArray(rawShipping?.options);
@@ -331,7 +379,7 @@ export function normalizeQuote(payload) {
     suggestedKey: rawShipping.suggested_key ?? null,
   } : { hasOptions: false, options: [], weightKg: null, goodsTotalInclGst: null, freeShippingThreshold: null, freeShippingEligible: false, suggestedKey: null };
 
-  return { lines, shipping, account: normalizeQuoteAccount(data) };
+  return { lines, shipping, account: normalizeQuoteAccount(data), marginFloor: normalizeMarginFloorEnvelope(data.margin_floor) };
 }
 
 /**

@@ -755,3 +755,41 @@ test('§10 the editors never do volume MATHS — they read the backend\'s figure
       `${name}: reading the ladder ceiling states a discount the customer did not get`);
   }
 });
+
+// ═══ Backend handoff 30 Nov 2026 §4 — margin_floor (advisory only) ═══════════
+test('margin_floor: below_floor=true ⇒ red chip with floor + margin; unknown_cost ⇒ muted note; absent ⇒ nothing', () => {
+  const { quoteWarningChips: chips, marginFloorNotice } = sandbox;
+  const q = normalizeQuote({ data: {
+    lines: [
+      { position: 0, resolved: true, quantity: 2, margin_floor: { below_floor: true, floor_unit_excl_gst: 12.5, freight_unit_excl_gst: 1, margin_pct: 8.04, reason: null } },
+      { position: 1, resolved: true, quantity: 1, margin_floor: { below_floor: null, floor_unit_excl_gst: null, freight_unit_excl_gst: null, margin_pct: null, reason: 'unknown_cost' } },
+      { position: 2, resolved: true, quantity: 1 },
+    ],
+    margin_floor: { multiplier: 1.2, below_floor_line_count: 1, supplier_freight_excl_gst: 9, zone: 'auckland', delivery_type: 'urban' },
+  } });
+  const below = chips(q.lines[0]).join('');
+  assert.match(below, /data-quote-warn="below-floor"/);
+  assert.match(below, /\$12\.50 ex GST/);
+  assert.match(below, /margin 8\.0%/);
+  assert.match(chips(q.lines[1]).join(''), /floor-unknown-cost/);
+  assert.equal(q.lines[2].marginFloor, null, 'compatible/unresolved lines carry no key');
+  assert.doesNotMatch(chips(q.lines[2]).join(''), /floor/);
+  assert.match(marginFloorNotice(q), /^1 line below the margin floor \(cost × 1\.2/);
+  assert.equal(marginFloorNotice(normalizeQuote({ data: { lines: [] } })), '', 'older backend: say nothing, never "0 lines"');
+});
+
+test('margin_floor summary is owner-only and never gates saving', () => {
+  for (const f of ['invoices.js', 'quick-order.js']) {
+    const src = fs.readFileSync(path.join(ADMIN, 'pages', f), 'utf8');
+    assert.match(src, /const floor = canSeeCost\(\) \? marginFloorNotice\(_quote\) : ''/, f);
+  }
+  const quoteSrc = fs.readFileSync(QUOTE_SRC_PATH, 'utf8');
+  assert.doesNotMatch(quoteSrc, /belowFloor[^\n]*(disabled|throw|return false)/);
+});
+
+test('invoices list: Due column reads backend due_date as sent; null = dash', () => {
+  const src = fs.readFileSync(path.join(ADMIN, 'pages', 'invoices.js'), 'utf8');
+  assert.match(src, /key: 'due_date', label: 'Due'/);
+  assert.match(src, /if \(!due\) return '—';/);
+  assert.match(src, /isOutstanding\(r\) && due < nzToday\(\)/);
+});

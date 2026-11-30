@@ -36,7 +36,7 @@ import {
   quoteRequestBody, normalizeQuote, applyQuoteToLines, clearVolume, lineDocNote,
   hasManualDiscount, clearDiscount,
   volumeBadge, formatVolumePercent, resolveShippingSelection, freeShippingLost,
-  contractBadge, accountNotice, OFFER_CONTRACT, quoteWarningChips,
+  contractBadge, accountNotice, OFFER_CONTRACT, quoteWarningChips, marginFloorNotice,
   freeShippingAvailable, parcelWeightNote, planFreightAutofill, freeShippingGapNote,
   FREIGHT_OWNER_NONE, FREIGHT_OWNER_AUTO, FREIGHT_OWNER_OPERATOR,
   shippingRowState, SHIPPING_ROW_OPTIONS, SHIPPING_ROW_IDLE, SHIPPING_ROW_LOADING,
@@ -50,6 +50,8 @@ import {
 import { GST_INCL, GST_EXCL, GST_NET, gstSub } from '../utils/gst-basis.js';
 // Do they still owe us? Unpaid or draft — never paid, never void.
 const isOutstanding = (inv) => !!inv && inv.status !== 'paid' && inv.status !== 'void';
+/** Today as YYYY-MM-DD in New Zealand (the business's calendar). */
+const nzToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
 
 const GST_RATE = 0.15;
 
@@ -1028,6 +1030,17 @@ const COLUMNS = [
       }
       const pct = n.revenueExGst > 0 ? (n.profit / n.revenueExGst) * 100 : null;
       return `<span class="inv-profit" title="Ex-GST revenue minus ex-GST cost. Bank transfer, so no card fee.">${esc(formatProfitDollars(n.profit))} ${marginBadge(pct)}</span>`;
+    },
+  },
+  {
+    // Backend `due_date` (handoff 30 Nov §4), YYYY-MM-DD or null. Read as sent —
+    // never derived here; null shows a dash. "Overdue" only for an outstanding
+    // invoice whose due date is before today in NZ.
+    key: 'due_date', label: 'Due', render: (r) => {
+      const due = typeof r.due_date === 'string' ? r.due_date.slice(0, 10) : '';
+      if (!due) return '—';
+      const overdue = isOutstanding(r) && due < nzToday();
+      return esc(formatInvoiceDate(due)) + (overdue ? ' <span class="inv-vol inv-vol--warn" data-invoice-overdue>Overdue</span>' : '');
     },
   },
   {
@@ -3587,8 +3600,9 @@ function renderAccountNotice() {
   const host = _editorRefs?.drawer?.body?.querySelector('#inv-account-notice');
   if (!host) return;
   const notice = accountNotice(_quote);
-  if (!notice) { host.innerHTML = ''; return; }
-  host.innerHTML = `<p class="inv-account-notice${notice.warn ? ' inv-account-notice--warn' : ''}">${esc(notice.message)}</p>`;
+  const floor = canSeeCost() ? marginFloorNotice(_quote) : '';
+  host.innerHTML = (notice ? `<p class="inv-account-notice${notice.warn ? ' inv-account-notice--warn' : ''}">${esc(notice.message)}</p>` : '')
+    + (floor ? `<p class="inv-account-notice inv-account-notice--warn" data-quote-warn="floor-summary">${esc(floor)}</p>` : '');
 }
 
 function lineQuoteNote(l, i) {

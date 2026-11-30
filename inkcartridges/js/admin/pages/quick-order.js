@@ -29,7 +29,7 @@ import {
   PRICE_AUTO, PRICE_MANUAL, MAX_QUOTE_LINES,
   quoteRequestBody, normalizeQuote, applyQuoteToLines, clearVolume,
   formatVolumePercent, contractBadge, accountNotice, OFFER_CONTRACT,
-  quoteWarningChips,
+  quoteWarningChips, marginFloorNotice,
 } from '../utils/invoice-quote.js';
 import { costOrNull } from '../utils/invoice-math.js';
 import { GST_INCL, GST_EXCL, gstSub } from '../utils/gst-basis.js';
@@ -613,8 +613,9 @@ function renderAccountNotice() {
   const host = _editorRefs?.drawer.body.querySelector('#qo-account-notice');
   if (!host) return;
   const notice = accountNotice(_quote);
-  if (!notice) { host.innerHTML = ''; return; }
-  host.innerHTML = `<p class="inv-account-notice${notice.warn ? ' inv-account-notice--warn' : ''}">${esc(notice.message)}</p>`;
+  const floor = canSeeCost() ? marginFloorNotice(_quote) : '';
+  host.innerHTML = (notice ? `<p class="inv-account-notice${notice.warn ? ' inv-account-notice--warn' : ''}">${esc(notice.message)}</p>` : '')
+    + (floor ? `<p class="inv-account-notice inv-account-notice--warn" data-quote-warn="floor-summary">${esc(floor)}</p>` : '');
 }
 
 /** The quote's answer for one draft-line index, if we have one. */
