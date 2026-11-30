@@ -13,8 +13,9 @@ import {
   rangeLabel, resolveGranularity, setEffectiveGranularity, bundleToGraphs, normalizeWorstMargin,
   drawSeries, drawRanked, drawShare, drawRevenueProfit, drawForecast,
   chartCard, row, rowN, renderFunnelCard, renderTopProductsCard, wireTopProductsToggle,
-  renderRecentOrdersCard, wireOrderRowClicks, renderFulfillmentCard,
+  renderRecentOrdersCard, wireOrderRowClicks, renderFulfillmentCard, trafficSourceNotes,
 } from '../utils/dash-charts.js';
+import { adsSyncHtml } from '../utils/money-truth.js';
 
 let _container = null;
 let _seq = 0;   // a stale load must never paint over a newer one
@@ -51,6 +52,7 @@ function drawAll(d) {
 function render(d) {
   const label = esc(rangeLabel());
   _container.innerHTML = `
+    ${adsSyncHtml(d.bundleMeta)}
     ${rowN('Products', 'cyan', [
       chartCard('Top SKUs by revenue', 'top 8', 'dash-c-sku-revenue', 4),
       chartCard('Top SKUs by gross profit', 'top 8', 'dash-c-sku-profit', 4),
@@ -83,7 +85,7 @@ function render(d) {
     <section class="admin-dash-row">
       <div class="admin-dash-row__label admin-dash-row__label--success">Marketing <small>${label}</small></div>
       <div class="admin-dash">
-        ${chartCard('Traffic by source', 'sessions · approx', 'dash-c-traffic-source')}
+        ${chartCard('Traffic by source', 'sessions · approx', 'dash-c-traffic-source', 6, trafficSourceNotes(d.trafficSource))}
         ${renderTopProductsCard(d.topProducts)}
         ${renderFunnelCard(d.funnel)}
       </div>
@@ -121,6 +123,7 @@ async function load() {
     Charts.destroyAll();
     render({
       ...bundleToGraphs(bundle),
+      bundleMeta: bundle && bundle._meta ? bundle._meta : null,
       topProducts: val(1), funnel: val(2), recentOrders: val(3),
       worstMarginSkus: normalizeWorstMargin([val(4), val(5)]),
       refunds: val(6), trackingOrders: val(7),

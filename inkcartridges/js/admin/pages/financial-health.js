@@ -3,6 +3,7 @@
  */
 import { AdminAPI, FilterState, esc } from '../app.js';
 import { Charts } from '../components/charts.js';
+import { adsSyncHtml } from '../utils/money-truth.js';
 import {
   normalizeCategory, categoryKind, gstDefaultFor, setCustomCategories,
   CUSTOM_CATEGORIES_KEY, CATEGORY_OVERRIDES_KEY, normalizeCategoryOverrides, resolveRowCategory,
@@ -161,6 +162,7 @@ function render() {
 
   _container.innerHTML = `
     ${runwayAlert}
+    ${adsSyncHtml(_state.pnl, _state.overview, _state.burnRunway)}
 
     <div class="admin-kpi-grid admin-kpi-grid--4 admin-mb-lg">
       <div class="admin-kpi">

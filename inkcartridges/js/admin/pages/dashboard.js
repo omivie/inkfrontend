@@ -22,7 +22,7 @@ import { Drawer } from '../components/drawer.js';
 import {
   formatPrice, MISSING, timeAgo, firstArray, resolveGranularity,
   rangeLabel, rowMarginPct, normalizeWorstMargin, drawPerformanceOverview, buildOverviewBuckets,
-  drawSeries, drawRanked, drawShare, drawRevenueProfit, drawForecast, bundleToGraphs, fillPassThroughProfit, renderFunnelCard,
+  drawSeries, drawRanked, drawShare, drawRevenueProfit, drawForecast, bundleToGraphs, fillPassThroughProfit, renderFunnelCard, trafficSourceNotes,
   chartCard, row, rowN, renderFulfillmentCard, fmtPct, planProfitLine,
   renderRecentOrdersCard, wireOrderRowClicks, renderTopProductsCard, wireTopProductsToggle,
   setEffectiveGranularity,
@@ -32,7 +32,7 @@ import {
   computeTrackingAlert, computeZeroSearchAlert, computeLowMarginAlert, alertCard, wireAlertToggles,
 } from '../utils/dash-alerts.js';
 import {
-  dashboardMoney, unpaidBillsInRange, unpaidBillsLine, moneyTodos, missingCostItems, refundRatePct,
+  adsSyncHtml, dashboardMoney, unpaidBillsInRange, unpaidBillsLine, moneyTodos, missingCostItems, refundRatePct,
 } from '../utils/money-truth.js';
 // Robustly parse the traffic time-series (array | {data|series|points}) into
 // [{ date, sessions, pageviews }] for the Performance overview overlay.
@@ -345,6 +345,7 @@ async function runDashboardLoad(mySeq) {
     _loadedAt: new Date().toISOString(),   // drives the "Updated …" stamp in the header
     range,
     dsum,
+    bundleMeta: bundle && bundle._meta ? bundle._meta : null,   // ads_spend_through / warnings ride here
     // The Performance overview's drift guard compares the net-profit series with the backend's
     // own total; dashboard-summary's `current` is that total (same field names as kpi-summary).
     kpis: dsum ? { current: dsum.current, previous: dsum.previous } : null,
@@ -406,6 +407,7 @@ function render(d) {
       <h1>Dashboard</h1>
       <span class="admin-dash__updated">Updated ${esc(timeAgo(d._loadedAt))}</span>
     </div>
+    ${adsSyncHtml(d.dsum, d.bundleMeta)}
     ${renderKpiStrip(d)}
     ${renderOverviewSection(d)}
     <div id="${ALERTS_MOUNT_ID}">${renderAlertsSection(d)}</div>
@@ -445,7 +447,7 @@ function render(d) {
     <section class="admin-dash-row">
       <div class="admin-dash-row__label admin-dash-row__label--success">Marketing <small>${esc(rangeLabel())}</small></div>
       <div class="admin-dash">
-        ${chartCard('Traffic by source', 'sessions · approx', 'dash-c-traffic-source')}
+        ${chartCard('Traffic by source', 'sessions · approx', 'dash-c-traffic-source', 6, trafficSourceNotes(d.trafficSource))}
         ${renderTopProductsCard(d.topProducts)}
         ${renderFunnelCard(d.funnel)}
       </div>

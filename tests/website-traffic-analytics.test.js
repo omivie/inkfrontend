@@ -578,3 +578,10 @@ test('bucketSeries: output is sorted ascending by key', () => {
   assert.equal(out[0].key, '2026-04');
   assert.equal(out[1].key, '2026-05');
 });
+
+test('offshoreExcludedNote: shown for a number (0 included), silent when the key is missing', () => {
+  assert.equal(sandbox.offshoreExcludedNote({ offshore_bounce_views_excluded: 1234 }), '1,234 offshore bounce views excluded');
+  assert.equal(sandbox.offshoreExcludedNote({ data: [] }, { offshore_bounce_views_excluded: 0 }), '0 offshore bounce views excluded');
+  assert.equal(sandbox.offshoreExcludedNote([], null, {}), '');
+  assert.equal(sandbox.offshoreExcludedNote({ offshore_bounce_views_excluded: '5' }), '');
+});

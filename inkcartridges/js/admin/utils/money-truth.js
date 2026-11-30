@@ -329,3 +329,35 @@ export function refundRatePct(refundSeries, orders) {
   if (rows.some((r) => mtNum(r.refund_count) == null)) return null;
   return (rows.reduce((a, r) => a + Number(r.refund_count), 0) / n) * 100;
 }
+
+
+// ── Google Ads sync state (backend 2026-11-30) ──────────────────────────────────────────
+// Every profit payload (kpi-summary, pnl, overview, burn-runway, dashboard-summary, the bundle's
+// meta) carries top-level `ads_spend_through` (YYYY-MM-DD|null), `ads_spend_stale` (bool|null) and
+// `warnings` ([{code:'ADS_SYNC_STALE', message}]). ONE reader for all of them. A missing key
+// renders NOTHING: no banner, no footnote — never "up to date".
+const adsEsc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/** { banner: string|null, through: string|null } from one or more payloads (first hit wins). */
+export function adsSyncState(...payloads) {
+  let banner = null, through = null;
+  for (const p of payloads) {
+    if (!p || typeof p !== 'object') continue;
+    if (banner == null && Array.isArray(p.warnings)) {
+      const w = p.warnings.find((x) => x && x.code === 'ADS_SYNC_STALE' && typeof x.message === 'string' && x.message);
+      if (w) banner = w.message;
+    }
+    if (through == null && typeof p.ads_spend_through === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.ads_spend_through)) {
+      const [y, m, d] = p.ads_spend_through.split('-').map(Number);
+      through = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-NZ', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+    }
+  }
+  return { banner, through };
+}
+
+/** Banner (backend message, verbatim) + "Ads spend through {date}" footnote; '' when neither is present. */
+export function adsSyncHtml(...payloads) {
+  const { banner, through } = adsSyncState(...payloads);
+  return (banner ? `<p class="fh-pnl-note admin-dash-note--alert" role="alert">${adsEsc(banner)}</p>` : '')
+    + (through ? `<p class="fh-pnl-note ads-sync-note">Ads spend through ${adsEsc(through)}</p>` : '');
+}

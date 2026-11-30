@@ -7,7 +7,7 @@ import { FilterState, esc } from '../app.js';
 import { Charts } from '../components/charts.js';
 import {
     normalizeSeries, seriesTotals, trendDirection,
-    previousRange, computeDeltas, generateInsights, bucketSeries,
+    previousRange, computeDeltas, generateInsights, bucketSeries, offshoreExcludedNote,
 } from '../utils/traffic-analytics.js';
 
 const MISSING = '\u2014';
@@ -480,7 +480,7 @@ async function apiGet(path, signal) {
         });
         if (!resp.ok) return { ok: false, status: resp.status };
         const json = await resp.json();
-        return { ok: true, data: json?.data ?? json ?? null };
+        return { ok: true, data: json?.data ?? json ?? null, meta: json?.meta ?? null };
     } catch (e) {
         if (e.name === 'AbortError') return { ok: false, aborted: true };
         DebugLog.warn('[website-traffic] fetch failed:', e.message);
@@ -695,6 +695,7 @@ async function render() {
         </div>
 
         ${renderTrafficChartCard(series)}
+        ${(() => { const n = offshoreExcludedNote(timeseriesData, timeseries.meta); return n ? `<p class="acq-note">${esc(n)}</p>` : ''; })()}
 
         ${renderInsights(insights)}
 

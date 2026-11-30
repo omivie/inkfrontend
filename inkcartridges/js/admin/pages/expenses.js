@@ -44,6 +44,7 @@ import {
   normalizeCategoryOverrides, resolveRowCategory,
   checkExpenseAmount, moneyOrCredit, SUPPLIER_CREDIT_KEY,
 } from '../utils/expense-categories.js';
+import { adsSyncHtml } from '../utils/money-truth.js';
 import {
   RECURRENCE_TYPES, parseUtcDate, isoFromMs, expandExpenseOccurrences,
   firstOccurrence, nextOccurrence, deriveStatus, describeRecurrence, isRecurring,
@@ -469,7 +470,7 @@ function ensurePnl() {
     const f = new Date(`${to}T00:00:00Z`);
     f.setUTCDate(f.getUTCDate() - days);
     _pnlPromise = AdminAPI.getAdminAnalyticsPnL({ from: f.toISOString().slice(0, 10), to })
-      .then(p => { _pnl = p; return p; })
+      .then(p => { _pnl = p; const h = _container?.querySelector('#exp-ads-note'); if (h) h.innerHTML = adsSyncHtml(p); return p; })
       .catch(e => { warn('ensurePnl', e); return null; });
   }
   return _pnlPromise;
@@ -581,6 +582,7 @@ function renderShell() {
       </div>
       <div id="exp-legacy-note"></div>
       <div id="exp-dup-notice"></div>
+      <div id="exp-ads-note"></div>
       <div class="admin-tabs exp-tabs" id="exp-tabs" role="tablist" aria-label="Expenses sections">
         ${TABS.map(t => `
           <button class="admin-tab${t.id === _activeTab ? ' active' : ''}"

@@ -1110,13 +1110,25 @@ export function renderFunnelCard(data) {
 
 // ---------- layout helpers ----------
 
-export function chartCard(title, sub, canvasId, cell = 6) {
+export function chartCard(title, sub, canvasId, cell = 6, noteHtml = '') {
   return `
     <div class="admin-dash__cell--${cell} admin-card">
       <div class="admin-card__title"><span>${esc(title)}${sub ? ` <small>${esc(sub)}</small>` : ''}</span></div>
-      <div class="admin-chart-box"><canvas id="${canvasId}"></canvas></div>
+      <div class="admin-chart-box"><canvas id="${canvasId}"></canvas></div>${noteHtml}
     </div>
   `;
+}
+
+/**
+ * Footnotes under the Traffic-by-source chart (backend 2026-11-30): the attribution change
+ * (Google Ads visits are Paid now) always, and "N offshore bounce views excluded" ONLY when the
+ * payload carries that number (a missing key says nothing; 0 is a real count and is shown).
+ */
+export function trafficSourceNotes(payload) {
+  const n = payload && payload.offshore_bounce_views_excluded;
+  const off = typeof n === 'number' && Number.isFinite(n)
+    ? `<p class="fh-pnl-note">${esc(n.toLocaleString('en-NZ'))} offshore bounce views excluded</p>` : '';
+  return `<p class="fh-pnl-note">Google Ads visits now count as Paid, not Organic, so Organic is lower than before.</p>${off}`;
 }
 
 export function row(label, accent, leftCard, rightCard) {

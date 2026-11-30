@@ -275,3 +275,14 @@ test('overdue invoices: amount + count from the top-level key; null/absent is a 
   assert.equal(M.dashboardMoney({ ...norm(F.dsum_oct), overdue_unpaid_invoices: null }).figures.overdue.value, null);
   assert.match(DASH, /label: 'Overdue invoices'/);
 });
+
+// Ads-sync banner + footnote (backend 2026-11-30): ONE helper, verbatim message, missing = nothing.
+test('adsSyncHtml: stale warning verbatim + en-NZ "through" date; absent keys render nothing', () => {
+  const msg = 'The Google Ads sync has not run for over 36 hours. <b>x</b>';
+  const html = M.adsSyncHtml({ ads_spend_through: '2026-11-25', ads_spend_stale: true, warnings: [{ code: 'ADS_SYNC_STALE', message: msg }] });
+  assert.match(html, /The Google Ads sync has not run for over 36 hours\. &lt;b&gt;x&lt;\/b&gt;/);
+  assert.match(html, /Ads spend through 25 Nov 2026/);
+  assert.equal(M.adsSyncHtml({}), '');
+  assert.equal(M.adsSyncHtml(null, undefined, { warnings: [] , ads_spend_through: null }), '');
+  assert.doesNotMatch(M.adsSyncHtml({ ads_spend_through: '2026-11-25', warnings: [] }), /sync has not run/);
+});
