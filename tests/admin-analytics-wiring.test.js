@@ -473,3 +473,10 @@ test('kpi-summary fallback shape keeps refunds and refunds_ex_gst', () => {
   assert.equal(out.current.refunds, 59.4);
   assert.equal(out.current.refunds_ex_gst, 51.65);
 });
+
+test('normalizeDashboardSummary keeps overdue_unpaid_invoices; absent/null stays null (never 0)', () => {
+  const ok = normalizeDashboardSummary({ ...DSUM_LIVE_OCT, overdue_unpaid_invoices: { count: 2, amount_incl_gst: 150.5 } });
+  assert.deepEqual(ok.overdue_unpaid_invoices, { count: 2, amount_incl_gst: 150.5 });
+  assert.equal(normalizeDashboardSummary(DSUM_LIVE_OCT).overdue_unpaid_invoices, null);
+  assert.equal(normalizeDashboardSummary({ ...DSUM_LIVE_OCT, overdue_unpaid_invoices: null }).overdue_unpaid_invoices, null);
+});

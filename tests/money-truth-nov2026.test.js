@@ -267,3 +267,11 @@ test('possible duplicate expenses: same payee, similar amount, within 5 days', (
   assert.equal(pairs.length, 1);
   assert.match(pairs[0].label, /Spark: \$100\.00 on 2026-10-02 and \$100\.50 on 2026-10-05/);
 });
+
+test('overdue invoices: amount + count from the top-level key; null/absent is a dash, not 0', () => {
+  const on = M.dashboardMoney({ ...norm(F.dsum_oct), overdue_unpaid_invoices: { count: 2, amount_incl_gst: 150.5 } }).figures.overdue;
+  assert.equal(on.value, 150.5);
+  assert.equal(on.count, 2);
+  assert.equal(M.dashboardMoney({ ...norm(F.dsum_oct), overdue_unpaid_invoices: null }).figures.overdue.value, null);
+  assert.match(DASH, /label: 'Overdue invoices'/);
+});

@@ -486,9 +486,15 @@ function normalizeDashboardSummary(data) {
       ? { count: null, rows: [], error: (a && a.error) || 'unavailable' }
       : { count, rows: Array.isArray(a.rows) ? a.rows : [], error: null };
   }
+  // Top-level, not per window. null = the backend's query failed or the key is absent: shown as a
+  // dash, never as 0 overdue.
+  const od = data.overdue_unpaid_invoices;
+  const overdue = od && typeof od === 'object'
+    ? { count: dsumNum(od.count), amount_incl_gst: dsumNum(od.amount_incl_gst) } : null;
   return {
     date_range: data.date_range || null,
     previous_range: data.previous_range || null,
+    overdue_unpaid_invoices: overdue && overdue.count != null && overdue.amount_incl_gst != null ? overdue : null,
     current: win(data.current),
     previous: win(data.previous),
     series: Array.isArray(data.series) ? data.series : null,

@@ -192,6 +192,11 @@ export function dashboardMoney(dsum) {
     if (key === 'costUnknown') continue;
     figures[key].prev = prev && prev[key] ? prev[key].value : null;
   }
+  // Overdue unpaid invoices: top-level on the payload (not per window). null ⇒ dash, never 0.
+  const od = dsum.overdue_unpaid_invoices;
+  figures.overdue = od && od.amount_incl_gst != null
+    ? fig(od.amount_incl_gst, 'incl. GST', [], { count: od.count, note: 'Unpaid invoices past their due date, incl. GST (as of now, not the selected period).' })
+    : missing('incl. GST', 'The backend did not report overdue invoices (its query failed or is not live yet).');
   const warnings = [];
   if (figures.costUnknown && figures.costUnknown.length) {
     warnings.push(`Profit is AT MOST the figure shown: ${costUnknownLabel(figures.costUnknown)} ha${figures.costUnknown.length === 1 ? 's' : 've'} no cost of goods recorded.`);
