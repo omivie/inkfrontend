@@ -1,11 +1,14 @@
 /**
- * Promotions Page — CRUD for coupon codes.
- * Backend: /api/admin/promotions (GET/POST/PUT/DELETE)
+ * Promotions Page — Google Merchant Center promotions (the rows behind
+ * /feeds/google-promotions.xml) plus the Coupons tab.
+ * Backend: /api/admin/promotions (GET/POST/PUT/DELETE, owner only); the field
+ * contract lives in ../utils/promotion-payload.js.
  */
 import { AdminAPI, icon, esc } from '../app.js';
 import { DataTable } from '../components/table.js';
 import { Modal } from '../components/modal.js';
 import { Toast } from '../components/toast.js';
+import { buildPromotionPayload, promotionStatus, describeValue, toLocalInput, OFFER_TYPE_LABEL, VALUE_TYPE_LABEL } from '../utils/promotion-payload.js';
 
 let _container = null;
 let _table = null;
@@ -13,44 +16,49 @@ let _rows = [];
 let _activeTab = 'promotions';
 let _couponsModule = null;
 
+const STATUS_BADGE = {
+  live: ['admin-badge--delivered', 'Live'],
+  scheduled: ['admin-badge--pending', 'Scheduled'],
+  expired: ['admin-badge--refunded', 'Ended'],
+  inactive: ['admin-badge--cancelled', 'Inactive'],
+};
+const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString('en-NZ', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+const appliesTo = (r) => (r.product_applicability === 'specific_products'
+  ? `${(r.product_skus || []).length} SKU(s)`
+  : 'All products');
+
 const COLUMNS = [
-  { key: 'code', label: 'Code', sortable: true, render: (r) => `<span class="cell-mono">${esc(r.code || '')}</span>` },
-  { key: 'description', label: 'Description', render: (r) => esc(r.description || '') },
+  { key: 'promotion_id', label: 'Promotion ID', sortable: true, render: (r) => `<span class="cell-mono">${esc(r.promotion_id || '')}</span>` },
+  { key: 'long_title', label: 'Title', render: (r) => esc(r.long_title || '') },
   {
-    key: 'discount', label: 'Discount', align: 'right',
-    render: (r) => r.discount_type === 'percentage'
-      ? `${Number(r.discount_value).toFixed(0)}%`
-      : `$${Number(r.discount_value).toFixed(2)}`
+    key: 'offer_type', label: 'Offer',
+    render: (r) => (r.offer_type === 'generic_code'
+      ? `Code <span class="cell-mono">${esc(r.coupon_code || '')}</span>`
+      : esc(OFFER_TYPE_LABEL.no_code))
   },
+  { key: 'value', label: 'Value', align: 'right', render: (r) => esc(describeValue(r)) },
   {
-    key: 'min_order_amount', label: 'Min Order', align: 'right',
-    render: (r) => r.min_order_amount ? `$${Number(r.min_order_amount).toFixed(2)}` : '—'
+    key: 'minimum_purchase_amount', label: 'Min Spend', align: 'right',
+    render: (r) => (r.minimum_purchase_amount ? `$${Number(r.minimum_purchase_amount).toFixed(2)}` : '—')
   },
-  {
-    key: 'usage', label: 'Used / Limit', align: 'right',
-    render: (r) => `${r.times_used ?? 0} / ${r.usage_limit ?? '∞'}`
-  },
+  { key: 'product_applicability', label: 'Applies To', render: (r) => esc(appliesTo(r)) },
   {
     key: 'status', label: 'Status', align: 'center',
     render: (r) => {
-      const active = r.is_active !== false;
-      const cls = active ? 'admin-badge--delivered' : 'admin-badge--refunded';
-      return `<span class="admin-badge ${cls}">${active ? 'Active' : 'Disabled'}</span>`;
+      const [cls, label] = STATUS_BADGE[promotionStatus(r)];
+      return `<span class="admin-badge ${cls}">${label}</span>`;
     }
   },
-  {
-    key: 'expires_at', label: 'Expires', render: (r) => r.expires_at
-      ? new Date(r.expires_at).toLocaleDateString('en-NZ')
-      : '—'
-  },
+  { key: 'promotion_effective_end', label: 'Ends', render: (r) => esc(fmtDate(r.promotion_effective_end)) },
 ];
 
 async function loadData() {
   if (!_table) return;
   _table.setLoading(true);
   try {
-    const data = await AdminAPI.getPromotions();
-    _rows = Array.isArray(data) ? data : (data?.promotions || data?.rows || []);
+    // GET /api/admin/promotions → { promotions, pagination }; 100 is the API's max page.
+    const data = await AdminAPI.getPromotions({ limit: 100 });
+    _rows = data?.promotions || [];
     _table.setData(_rows);
   } catch (e) {
     Toast.error(`Failed to load promotions: ${e.message}`);
@@ -58,91 +66,141 @@ async function loadData() {
   }
 }
 
+const opt = (value, label, current) => `<option value="${value}" ${current === value ? 'selected' : ''}>${esc(label)}</option>`;
+
 function promotionForm(existing = {}) {
   const e = existing || {};
+  const isEdit = !!e.id;
+  const now = new Date();
   return `
     <div class="admin-form-group">
-      <label>Code *</label>
-      <input class="admin-input" id="pf-code" value="${esc(e.code || '')}" placeholder="SAVE10" ${e.id ? 'readonly' : ''}>
+      <label>Promotion ID *</label>
+      <input class="admin-input" id="pf-promotion-id" maxlength="50" value="${esc(e.promotion_id || '')}" placeholder="SUMMER10" ${isEdit ? 'readonly' : ''}>
     </div>
     <div class="admin-form-group">
-      <label>Description</label>
-      <input class="admin-input" id="pf-description" value="${esc(e.description || '')}" placeholder="10% off sitewide">
+      <label>Title * <span style="color:var(--text-muted);font-weight:400">(shown on Google, max 60)</span></label>
+      <input class="admin-input" id="pf-title" maxlength="60" value="${esc(e.long_title || '')}" placeholder="10% off all ink cartridges">
     </div>
     <div class="admin-form-row" style="display:grid;grid-template-columns:1fr 1fr;gap:var(--spacing-3)">
       <div class="admin-form-group">
-        <label>Type *</label>
-        <select class="admin-select" id="pf-type">
-          <option value="percentage" ${e.discount_type === 'percentage' ? 'selected' : ''}>Percentage %</option>
-          <option value="fixed_amount" ${e.discount_type === 'fixed_amount' ? 'selected' : ''}>Fixed $</option>
+        <label>Offer *</label>
+        <select class="admin-select" id="pf-offer-type">
+          ${opt('no_code', OFFER_TYPE_LABEL.no_code, e.offer_type || 'no_code')}
+          ${opt('generic_code', OFFER_TYPE_LABEL.generic_code, e.offer_type)}
         </select>
       </div>
-      <div class="admin-form-group">
-        <label>Value *</label>
-        <input class="admin-input" type="number" step="0.01" min="0" id="pf-value" value="${e.discount_value ?? ''}">
+      <div class="admin-form-group" id="pf-code-group">
+        <label>Coupon Code <span style="color:var(--text-muted);font-weight:400">(a live coupon)</span></label>
+        <input class="admin-input" id="pf-code" maxlength="50" value="${esc(e.coupon_code || '')}" placeholder="SUMMER10">
       </div>
     </div>
     <div class="admin-form-row" style="display:grid;grid-template-columns:1fr 1fr;gap:var(--spacing-3)">
       <div class="admin-form-group">
-        <label>Min Order ($)</label>
-        <input class="admin-input" type="number" step="0.01" min="0" id="pf-min" value="${e.min_order_amount ?? ''}">
+        <label>Value</label>
+        <select class="admin-select" id="pf-value-type">
+          ${opt('', '—', e.coupon_value_type || '')}
+          ${Object.entries(VALUE_TYPE_LABEL).map(([v, l]) => opt(v, l, e.coupon_value_type)).join('')}
+        </select>
+      </div>
+      <div class="admin-form-group" id="pf-percent-group">
+        <label>Percent Off (%)</label>
+        <input class="admin-input" type="number" step="1" min="0" max="100" id="pf-percent" value="${e.percent_off ?? ''}">
+      </div>
+      <div class="admin-form-group" id="pf-money-group">
+        <label>Amount Off ($)</label>
+        <input class="admin-input" type="number" step="0.01" min="0" id="pf-money" value="${e.money_off_amount ?? ''}">
+      </div>
+    </div>
+    <div class="admin-form-row" style="display:grid;grid-template-columns:1fr 1fr;gap:var(--spacing-3)">
+      <div class="admin-form-group">
+        <label>Minimum Spend ($)</label>
+        <input class="admin-input" type="number" step="0.01" min="0" id="pf-min" value="${e.minimum_purchase_amount ?? ''}">
       </div>
       <div class="admin-form-group">
-        <label>Usage Limit</label>
-        <input class="admin-input" type="number" min="1" id="pf-limit" value="${e.usage_limit ?? ''}" placeholder="Unlimited">
+        <label>Applies To *</label>
+        <select class="admin-select" id="pf-applicability">
+          ${opt('all_products', 'All products', e.product_applicability || 'all_products')}
+          ${opt('specific_products', 'Specific SKUs', e.product_applicability)}
+        </select>
       </div>
     </div>
-    <div class="admin-form-group">
-      <label>Expires At</label>
-      <input class="admin-input" type="datetime-local" id="pf-expires" value="${e.expires_at ? new Date(e.expires_at).toISOString().slice(0, 16) : ''}">
+    <div class="admin-form-group" id="pf-skus-group">
+      <label>SKUs <span style="color:var(--text-muted);font-weight:400">(comma or newline separated)</span></label>
+      <textarea class="admin-input" id="pf-skus" rows="3">${esc((e.product_skus || []).join(', '))}</textarea>
     </div>
+    <div class="admin-form-row" style="display:grid;grid-template-columns:1fr 1fr;gap:var(--spacing-3)">
+      <div class="admin-form-group">
+        <label>Starts *</label>
+        <input class="admin-input" type="datetime-local" id="pf-start" value="${toLocalInput(e.promotion_effective_start || now.toISOString())}">
+      </div>
+      <div class="admin-form-group">
+        <label>Ends *</label>
+        <input class="admin-input" type="datetime-local" id="pf-end" value="${toLocalInput(e.promotion_effective_end)}">
+      </div>
+    </div>
+    ${isEdit ? `
     <div class="admin-form-group">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
         <input type="checkbox" id="pf-active" ${e.is_active !== false ? 'checked' : ''}>
-        <span>Active</span>
+        <span>Active (published to Google while it runs)</span>
       </label>
-    </div>
+    </div>` : ''}
   `;
 }
 
-function collectForm(body) {
-  const code = body.querySelector('#pf-code').value.trim().toUpperCase();
-  const description = body.querySelector('#pf-description').value.trim();
-  const discount_type = body.querySelector('#pf-type').value;
-  const discount_value = parseFloat(body.querySelector('#pf-value').value);
-  const min = body.querySelector('#pf-min').value;
-  const limit = body.querySelector('#pf-limit').value;
-  const expires = body.querySelector('#pf-expires').value;
-  const is_active = body.querySelector('#pf-active').checked;
+// Show only the inputs the chosen offer / value / applicability use.
+function wireForm(body) {
+  const sync = () => {
+    const val = (id) => body.querySelector(id).value;
+    body.querySelector('#pf-code-group').style.display = val('#pf-offer-type') === 'generic_code' ? '' : 'none';
+    body.querySelector('#pf-percent-group').style.display = val('#pf-value-type') === 'percent_off' ? '' : 'none';
+    body.querySelector('#pf-money-group').style.display = val('#pf-value-type') === 'money_off' ? '' : 'none';
+    body.querySelector('#pf-skus-group').style.display = val('#pf-applicability') === 'specific_products' ? '' : 'none';
+  };
+  ['#pf-offer-type', '#pf-value-type', '#pf-applicability'].forEach((id) => body.querySelector(id).addEventListener('change', sync));
+  sync();
+}
 
-  if (!code) { Toast.warning('Code is required'); return null; }
-  if (isNaN(discount_value) || discount_value < 0) { Toast.warning('Valid discount value required'); return null; }
-  if (discount_type === 'percentage' && discount_value > 100) { Toast.warning('Percentage cannot exceed 100'); return null; }
-
-  const payload = { code, description: description || null, discount_type, discount_value, is_active };
-  if (min !== '') payload.min_order_amount = parseFloat(min);
-  if (limit !== '') payload.usage_limit = parseInt(limit, 10);
-  if (expires) payload.expires_at = new Date(expires).toISOString();
+function collectForm(body, isEdit) {
+  const val = (id) => body.querySelector(id)?.value ?? '';
+  const { payload, error } = buildPromotionPayload({
+    promotion_id: val('#pf-promotion-id'),
+    long_title: val('#pf-title'),
+    offer_type: val('#pf-offer-type'),
+    coupon_code: val('#pf-code'),
+    coupon_value_type: val('#pf-value-type'),
+    percent_off: val('#pf-percent'),
+    money_off_amount: val('#pf-money'),
+    minimum_purchase_amount: val('#pf-min'),
+    product_applicability: val('#pf-applicability'),
+    product_skus: val('#pf-skus'),
+    promotion_effective_start: val('#pf-start'),
+    promotion_effective_end: val('#pf-end'),
+    is_active: body.querySelector('#pf-active')?.checked,
+  }, { isEdit });
+  if (error) { Toast.warning(error); return null; }
   return payload;
 }
 
 function openForm(existing = null) {
+  const isEdit = !!existing?.id;
   const modal = Modal.open({
-    title: existing ? `Edit ${existing.code}` : 'New Promotion',
+    title: isEdit ? `Edit ${existing.promotion_id}` : 'New Google Promotion',
     body: promotionForm(existing),
     footer: `
       <button class="admin-btn admin-btn--ghost" data-action="cancel">Cancel</button>
-      <button class="admin-btn admin-btn--primary" data-action="save">${existing ? 'Save' : 'Create'}</button>
+      <button class="admin-btn admin-btn--primary" data-action="save">${isEdit ? 'Save' : 'Create'}</button>
     `,
   });
   if (!modal) return;
+  wireForm(modal.body);
 
   modal.footer.querySelector('[data-action="cancel"]').addEventListener('click', () => Modal.close());
   modal.footer.querySelector('[data-action="save"]').addEventListener('click', async () => {
-    const payload = collectForm(modal.body);
+    const payload = collectForm(modal.body, isEdit);
     if (!payload) return;
     try {
-      if (existing?.id) {
+      if (isEdit) {
         await AdminAPI.updatePromotion(existing.id, payload);
         Toast.success('Promotion updated');
       } else {
@@ -158,21 +216,25 @@ function openForm(existing = null) {
 }
 
 function openRow(row) {
+  const active = row.is_active !== false;
+  const [cls, label] = STATUS_BADGE[promotionStatus(row)];
   const modal = Modal.open({
-    title: `${row.code}`,
+    title: `${row.promotion_id}`,
     body: `
       <div class="admin-detail-block">
-        <div class="admin-detail-row"><span>Code</span><span class="cell-mono">${esc(row.code)}</span></div>
-        <div class="admin-detail-row"><span>Description</span><span>${esc(row.description || '—')}</span></div>
-        <div class="admin-detail-row"><span>Discount</span><span>${row.discount_type === 'percentage' ? row.discount_value + '%' : '$' + Number(row.discount_value).toFixed(2)}</span></div>
-        <div class="admin-detail-row"><span>Min Order</span><span>${row.min_order_amount ? '$' + Number(row.min_order_amount).toFixed(2) : '—'}</span></div>
-        <div class="admin-detail-row"><span>Usage</span><span>${row.times_used ?? 0} / ${row.usage_limit ?? '∞'}</span></div>
-        <div class="admin-detail-row"><span>Expires</span><span>${row.expires_at ? new Date(row.expires_at).toLocaleString('en-NZ') : 'Never'}</span></div>
-        <div class="admin-detail-row"><span>Active</span><span>${row.is_active !== false ? 'Yes' : 'No'}</span></div>
+        <div class="admin-detail-row"><span>Promotion ID</span><span class="cell-mono">${esc(row.promotion_id)}</span></div>
+        <div class="admin-detail-row"><span>Title</span><span>${esc(row.long_title || '—')}</span></div>
+        <div class="admin-detail-row"><span>Offer</span><span>${row.offer_type === 'generic_code' ? `Code <span class="cell-mono">${esc(row.coupon_code || '')}</span>` : esc(OFFER_TYPE_LABEL.no_code)}</span></div>
+        <div class="admin-detail-row"><span>Value</span><span>${esc(describeValue(row))}</span></div>
+        <div class="admin-detail-row"><span>Minimum Spend</span><span>${row.minimum_purchase_amount ? '$' + Number(row.minimum_purchase_amount).toFixed(2) : '—'}</span></div>
+        <div class="admin-detail-row"><span>Applies To</span><span>${esc(row.product_applicability === 'specific_products' ? (row.product_skus || []).join(', ') : 'All products')}</span></div>
+        <div class="admin-detail-row"><span>Starts</span><span>${esc(fmtDate(row.promotion_effective_start))}</span></div>
+        <div class="admin-detail-row"><span>Ends</span><span>${esc(fmtDate(row.promotion_effective_end))}</span></div>
+        <div class="admin-detail-row"><span>Status</span><span class="admin-badge ${cls}">${label}</span></div>
       </div>
     `,
     footer: `
-      <button class="admin-btn admin-btn--danger" data-action="delete">${icon('trash', 13, 13)} Delete</button>
+      ${active ? `<button class="admin-btn admin-btn--danger" data-action="deactivate">${icon('trash', 13, 13)} Deactivate</button>` : ''}
       <div style="flex:1"></div>
       <button class="admin-btn admin-btn--ghost" data-action="cancel">Close</button>
       <button class="admin-btn admin-btn--primary" data-action="edit">Edit</button>
@@ -184,15 +246,17 @@ function openRow(row) {
     Modal.close();
     openForm(row);
   });
-  modal.footer.querySelector('[data-action="delete"]').addEventListener('click', async () => {
-    if (!confirm(`Delete promotion "${row.code}"? This cannot be undone.`)) return;
+  // DELETE /api/admin/promotions/:id is a soft delete (is_active = false): the
+  // row stays and can be re-activated from Edit.
+  modal.footer.querySelector('[data-action="deactivate"]')?.addEventListener('click', async () => {
+    if (!confirm(`Deactivate promotion "${row.promotion_id}"? Google stops showing it at the next feed refresh.`)) return;
     try {
       await AdminAPI.deletePromotion(row.id);
-      Toast.success('Promotion deleted');
+      Toast.success('Promotion deactivated');
       Modal.close();
       await loadData();
     } catch (e) {
-      Toast.error(`Delete failed: ${e.message}`);
+      Toast.error(`Deactivate failed: ${e.message}`);
     }
   });
 }
@@ -208,7 +272,7 @@ export default {
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--spacing-4)">
           <div>
             <h1 style="margin:0">Promotions</h1>
-            <p style="margin:4px 0 0 0;color:var(--text-muted);font-size:13px">Manage coupon codes and discount rules</p>
+            <p style="margin:4px 0 0 0;color:var(--text-muted);font-size:13px">Google Shopping promotions and checkout coupon codes</p>
           </div>
           <button class="admin-btn admin-btn--primary" id="new-promo-btn">${icon('plus', 14, 14)} New Promotion</button>
         </div>
@@ -230,7 +294,7 @@ export default {
       columns: COLUMNS,
       rowKey: 'id',
       onRowClick: (row) => openRow(row),
-      emptyMessage: 'No promotions yet. Create your first coupon code.',
+      emptyMessage: 'No Google promotions yet.',
     });
 
     container.querySelector('#new-promo-btn').addEventListener('click', () => {
