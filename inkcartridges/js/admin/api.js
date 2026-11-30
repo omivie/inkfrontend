@@ -5065,6 +5065,17 @@ const AdminAPI = {
     if (resp && resp.ok === false) throw errorFromEnvelope(resp, 'Send failed');
     return resp?.data ?? null;
   },
+  // GET the progress_url the 202 returned, or build it from { email_type, subject }.
+  async getAnnouncementProgress(progressUrlOrParams) {
+    const base = '/api/admin/email/send-announcement/progress';
+    const u = typeof progressUrlOrParams === 'string' ? progressUrlOrParams
+      : `${base}?${new URLSearchParams({ email_type: progressUrlOrParams?.email_type || '', subject: progressUrlOrParams?.subject || '' })}`;
+    // Only ever our own progress route: the URL came from a server response.
+    if (!u.startsWith(base)) throw new Error('Bad progress URL');
+    const resp = await window.API.get(u);
+    if (resp && resp.ok === false) throw errorFromEnvelope(resp, 'Could not read send progress');
+    return resp?.data ?? null;
+  },
 
   // =========================================================================
   // Admin — Recovery & data-integrity

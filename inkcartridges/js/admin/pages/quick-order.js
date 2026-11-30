@@ -31,6 +31,7 @@ import {
   formatVolumePercent, contractBadge, accountNotice, OFFER_CONTRACT,
   quoteWarningChips, marginFloorNotice,
 } from '../utils/invoice-quote.js';
+import { quickOrderErrorMessage } from '../utils/quick-order-error.js';
 import { costOrNull } from '../utils/invoice-math.js';
 import { GST_INCL, GST_EXCL, gstSub } from '../utils/gst-basis.js';
 import { codesToVerify, applyResolvedCodes, unresolvedLineErrors } from '../utils/line-codes.js';
@@ -1150,7 +1151,7 @@ async function saveQuickOrder() {
     warn('save failed', err);
     if (surfaceUnresolvedCodes(err, token)) return;
     // POST/PUT /api/admin/quick-orders are live (probed 401, 2026-07-31).
-    Toast.error(err.message || 'Could not save this quick order. Try again.');
+    Toast.error(quickOrderErrorMessage(err));
   } finally {
     if (btn && editorAlive(token)) { btn.disabled = false; btn.textContent = _draft?.id ? 'Save changes' : 'Save quick order'; }
   }

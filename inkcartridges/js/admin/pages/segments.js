@@ -7,7 +7,7 @@ import { AdminAPI, icon, esc } from '../app.js';
 import { DataTable } from '../components/table.js';
 import { Modal } from '../components/modal.js';
 import { Toast } from '../components/toast.js';
-import { buildAnnouncementPayload, confirmText } from '../utils/announcement-payload.js';
+import { buildAnnouncementPayload, confirmText, queuedText, progressText, POLL_MS, POLL_MAX_MS } from '../utils/announcement-payload.js';
 import { slugify, buildSegmentPayload, segmentErrorMessage, DISCOUNT_NOTE } from '../utils/segment-payload.js';
 
 let _container = null;
@@ -199,10 +199,37 @@ function openCampaign() {
       const audience = segment_id ? 'this segment' : 'ALL subscribers';
       if (!confirm(`${confirmText(dry)}\n\nAudience: ${audience}`)) return;
       const result = await AdminAPI.sendAnnouncement({ ...payload, dry_run: false });
-      Toast.success(result?.message || 'Campaign queued');
-      Modal.close();
+      Toast.success(queuedText(result));
+      pollAnnouncement(result, modal);
     } catch (e) { Toast.error(`Send failed: ${e.message}`); }
   });
+}
+
+// Poll the queue after a real send; stops when done, on error, when the modal
+// closes, or after POLL_MAX_MS. Status line lives in the (kept-open) modal.
+function pollAnnouncement(result, modal) {
+  const footer = modal.footer;
+  footer.innerHTML = `<span id="em-progress" style="font-size:13px">${queuedText(result)}</span>
+    <button class="admin-btn admin-btn--ghost" data-action="close">Close</button>`;
+  footer.querySelector('[data-action="close"]').addEventListener('click', () => Modal.close());
+  const line = footer.querySelector('#em-progress');
+  const target = result?.progress_url || { email_type: result?.email_type, subject: result?.subject };
+  const started = Date.now();
+  const tick = async () => {
+    if (!line.isConnected) return;                        // modal closed
+    try {
+      const p = await AdminAPI.getAnnouncementProgress(target);
+      if (!line.isConnected) return;
+      line.textContent = `${queuedText(result)}. ${progressText(p)}`;
+      if (p?.done) return;
+    } catch (e) {
+      if (line.isConnected) line.textContent = `Progress check failed: ${e.message}`;
+      return;
+    }
+    if (Date.now() - started < POLL_MAX_MS) setTimeout(tick, POLL_MS);
+    else line.textContent += ' (stopped checking after 15 min)';
+  };
+  setTimeout(tick, POLL_MS);
 }
 
 export default {

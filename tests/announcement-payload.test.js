@@ -33,3 +33,23 @@ test('segments page wires dry run -> confirm -> send with dry_run:false', async 
   assert.ok(src.indexOf('dry_run: true') < src.indexOf('confirm(') && src.indexOf('confirm(') < src.indexOf('dry_run: false'));
   assert.match(src, /ALL subscribers/);
 });
+
+import { queuedText, progressText } from '../inkcartridges/js/admin/utils/announcement-payload.js';
+import { quickOrderErrorMessage } from '../inkcartridges/js/admin/utils/quick-order-error.js';
+
+test('202 queued text and progress text', () => {
+  assert.equal(queuedText({ queued: 40, skipped_opted_out: 3, skipped_already_sent: 2 }),
+    'Queued 40 (skipped: 3 opted out, 2 already sent)');
+  assert.equal(queuedText({}), 'Queued 0 (skipped: 0 opted out, 0 already sent)');
+  assert.equal(progressText({ total: 40, sent: 12, failed: 0 }), 'Sent 12 of 40');
+  assert.equal(progressText({ total: 40, sent: 38, failed: 2, done: true }), 'Sent 38 of 40, 2 failed (done)');
+});
+
+test('QUICK_ORDER_INVOICED shows the backend message, not a generic one', () => {
+  const e = Object.assign(new Error('Void the invoice first'), { code: 'QUICK_ORDER_INVOICED' });
+  assert.equal(quickOrderErrorMessage(e), 'Void the invoice first');
+  const g = Object.assign(new Error('Update quick order failed'), { code: 'QUICK_ORDER_INVOICED' });
+  assert.equal(quickOrderErrorMessage(g), 'Void the invoice first');
+  assert.equal(quickOrderErrorMessage(new Error('boom')), 'boom');
+  assert.match(quickOrderErrorMessage(null), /Could not save/);
+});

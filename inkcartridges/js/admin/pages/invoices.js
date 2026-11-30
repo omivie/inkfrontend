@@ -18,6 +18,7 @@
  * until then we fall back to client-side jsPDF (already loaded in the shell).
  */
 import { AdminAuth, AdminAPI, icon, esc } from '../app.js';
+import { quickOrderErrorMessage } from '../utils/quick-order-error.js';
 import { mergeSends, recordedSendsPhrase } from '../utils/send-history.js';
 import { DataTable } from '../components/table.js';
 import { Drawer } from '../components/drawer.js';
@@ -1459,9 +1460,12 @@ async function setStatusViaFullUpdate(id, wanted) {
  * still catching any stored value the round-trip would actually overwrite.
  */
 function documentDrift(rec, payload) {
-  // `status` is the point of the write. `show_due_date` and `preview_totals` are
-  // client-side presentation the backend does not store, so there is no stored
-  // value for them to contradict.
+  // `status` is the point of the write. `preview_totals` is client-only, so there
+  // is no stored value for it to contradict. `show_due_date` IS stored (backend
+  // mig 242, standalone_invoices, boolean NOT NULL default true), but the
+  // status-write loop above copies rec.show_due_date into the payload whenever
+  // `rec` carries it, so it cannot drift; when `rec` lacks the key the `k in rec`
+  // guard already skips it. Kept here as belt and braces for a draft-derived value.
   const NOT_DOCUMENT = new Set(['status', 'show_due_date', 'preview_totals']);
   return Object.keys(payload)
     .filter((k) => !NOT_DOCUMENT.has(k) && k in rec && differs(rec[k], payload[k]));
@@ -1713,9 +1717,9 @@ async function openExisting(row) {
 // flip) and no cost fields (absent cost => unknown/null, never 0).
 //
 // `source_quick_order_id` is the link back to the originating quick order. It rides
-// ONLY on the live draft (not freshDraft/buildPayload) so it never leaks into the
-// invoice payload; persistDraft reads it to flip that quick order to
-// status='invoiced' after this invoice saves — the sole double-count guard.
+// on the live draft (not freshDraft/buildPayload) and goes out on the CREATE call only;
+// the backend stores it and flips the quick order to 'invoiced' in the same
+// transaction (mig 245). persistDraft's flipSourceQuickOrder stays as the fallback.
 function maybeOpenFromQuickOrder() {
   let raw;
   try { raw = sessionStorage.getItem('qo_invoice_prefill'); } catch (_) { return; }
@@ -2897,7 +2901,10 @@ async function persistDraft() {
   const payload = buildPayload(_draft);
   const saved = _draft.id
     ? await AdminAPI.updateInvoice(_draft.id, payload)
-    : await AdminAPI.createInvoice(payload);
+    // CREATE only, outside buildPayload (its key set drives documentDrift): the backend
+    // (mig 245) stores the link and flips the quick order in the invoice's transaction,
+    // which is what lets it refuse QUICK_ORDER_INVOICED while this invoice is live.
+    : await AdminAPI.createInvoice({ ...payload, source_quick_order_id: flipTargetFrom(_draft) });
   if (saved) {
     _draft.id = saved.id ?? _draft.id;
     if (saved.invoice_number) _draft.invoice_number = saved.invoice_number;
@@ -3009,7 +3016,7 @@ async function flipSourceQuickOrder() {
     warn('quick-order status flip failed', err);
     Toast.warning('Invoice saved, but the source quick order couldn’t be marked invoiced — '
       + 'it may double-count in your sales until you delete that quick order.'
-      + (err.message ? ' (' + err.message + ')' : ''));
+      + ' (' + quickOrderErrorMessage(err, 'no reason given') + ')');
   }
 }
 

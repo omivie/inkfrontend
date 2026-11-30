@@ -199,3 +199,11 @@ test('flipTargetFrom is null-safe for invoices that never came from a quick orde
     assert.equal(flipTargetFrom(undefined), null);
     assert.equal(flipTargetFrom({ source_quick_order_id: '' }), null, 'empty string is not a flip target');
 });
+
+// ─── 5. The create call carries the link (backend mig 245 stores it) ──────────
+test('persistDraft sends source_quick_order_id on create only, never via buildPayload', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'inkcartridges', 'js', 'admin', 'pages', 'invoices.js'), 'utf8');
+    assert.match(src, /createInvoice\(\{ \.\.\.payload, source_quick_order_id: flipTargetFrom\(_draft\) \}\)/);
+    const bp = src.slice(src.indexOf('function buildPayload('), src.indexOf('\n}\n', src.indexOf('function buildPayload(')));
+    assert.doesNotMatch(bp, /source_quick_order_id/, 'buildPayload keys drive documentDrift; keep the link out');
+});

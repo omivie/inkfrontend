@@ -35,3 +35,20 @@ export function confirmText(r = {}) {
   if (n === 0) return `Nobody to send "${subject}" to: everyone eligible has already received it or opted out.`;
   return `Send "${subject}" to ${n} recipient${n === 1 ? '' : 's'}?`;
 }
+
+/** 202 from the real send → "Queued N (skipped: X opted out, Y already sent)". */
+export function queuedText(r = {}) {
+  const n = (v) => Number(v) || 0;
+  return `Queued ${n(r.queued)} (skipped: ${n(r.skipped_opted_out)} opted out, ${n(r.skipped_already_sent)} already sent)`;
+}
+
+/** Progress poll → "Sent S of T" (+ failed count). */
+export function progressText(p = {}) {
+  const n = (v) => Number(v) || 0;
+  const failed = n(p.failed);
+  return `Sent ${n(p.sent)} of ${n(p.total)}${failed ? `, ${failed} failed` : ''}${p.done ? ' (done)' : ''}`;
+}
+
+/** Polling window: every 5 s, give up after 15 min. */
+export const POLL_MS = 5000;
+export const POLL_MAX_MS = 15 * 60 * 1000;
