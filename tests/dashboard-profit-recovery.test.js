@@ -249,7 +249,11 @@ test('an unavailable list never reads as an all-clear (review 2026-11-26)', () =
 });
 
 test('the missing-cost scan is gone; the backend list replaces it', () => {
-  assert.doesNotMatch(DASH_ONLY, /computeMissingCostAlert|startMissingCostScan|MISSING_COST_DETAIL_CAP|AdminAPI\.getOrder\(/);
+  assert.doesNotMatch(DASH_ONLY, /computeMissingCostAlert|startMissingCostScan|MISSING_COST_DETAIL_CAP/);
+  // ERR-404: the ONLY order GET is the pass-through check, one per un-costed INVOICE with no SKUs
+  // listed (1 today, INV-3275) — never a scan over the range's orders.
+  assert.equal((DASH_ONLY.match(/AdminAPI\.getOrder\(/g) || []).length, 1);
+  assert.match(DASH_ONLY, /startsWith\('INV-'\) && !\(o\.skus && o\.skus\.length\)\);\s*const emptyOrderIds[\s\S]{0,120}for \(const o of candidates\)[\s\S]{0,40}AdminAPI\.getOrder\(/);
   assert.match(DASH_ONLY, /missingCostItems\(d\.dsum\?\.actions\?\.missing_cost/);
 });
 
@@ -289,7 +293,7 @@ test('drawPerformanceOverview plots the backend net series — the proration is 
   assert.match(src, /merge\(npList, \(r\) => numOrNull\(r\.net_profit\), 'netProfit'\)/);
   // The loud reconciliation guard must survive, with the same recognisable string.
   assert.match(src, /does not reconcile to the Net Profit KPI/);
-  assert.match(src, /checkNetDrift\(plan, kpiNet, order\.length\)/);
+  assert.match(src, /checkNetDrift\(plan, kpiNet == null \? null : kpiNet - filledCost, order\.length\)/);
 });
 
 test('the money axis is no longer clamped at 0, so losses render below the baseline', () => {
@@ -345,7 +349,7 @@ test('traffic overlay: sessions + pageviews on a hidden, baseline-aligned scale,
   assert.match(body, /if \(!trafficMissing\)/);
   // The note text lives in renderOverviewNotes (above this body slice) → assert against full src.
   assert.match(src, /Traffic data isn’t available for this range/);
-  assert.match(body, /renderOverviewNotes\(plan, drift, opexLabel, hasBackendOpex, trafficMissing\)/);
+  assert.match(body, /renderOverviewNotes\(plan, drift, opexLabel, hasBackendOpex, trafficMissing, fills\)/);
   // Daily rows are re-bucketed to this chart's grain via the shared indexFor().
   assert.match(body, /indexFor\(Date\.parse\(String\(row\?\.date/);
 });

@@ -164,6 +164,47 @@ So the page had taken its ERR-220 fallback on every load since September, and lo
 **Tests.** New `tests/admin-revoked-columns-nov2026.test.js` (10): no direct admin read names a revoked column (with a negative control), and vm-executed compat loop (hidden / 404 / 429-stops / sequential). Inverted the tests that pinned the deleted leg: pack-filter, ribbon-type-filter, sourcing-columns, fallback-filters, margin-sort-basis, cost-exposure (ALLOWED is now empty), only-test-product, related-products-picker, security-hardening. `probe-admin-products-filters` §1 says retired.
 
 ---
+## ERR-405 — /search for a toner or drum code showed no partners (tn258: no drums; dr258: no toners); code pages were fine — **FIXED (frontend stop-gap); backend asks open** (2026-11-29)
+
+**Seen (owner, 29 Nov, screenshots).** `/search?q=tn258` showed 19 TN258 toners and no drum. `/search?q=dr258` showed "similar to DR258" drums (DR2530, DR251CL) and no TN258 toner. The owner asked for every cartridge to be checked.
+
+**Measured (READ-ONLY, GET only, 701 GETs paced 700 ms, 0 rate limits).** Every brand with a drum_unit row, every toner and drums tile: own-type rows of the `?code=` listing, the partner-type rows of the same brand that share a printer slug, and the partner rows the listing shows.
+- **/shop code pages: 293 tiles OK, 0 MISSING.** The ERR-384 backend pairing is complete.
+- **/search never paired.** `/api/search/smart?q=TN1070` = 2 toners and `q=DR1070` = 2 drums. The TN1070 code page = 2 toners + 2 drums.
+- **TN258 has no drum to show.** Its 8 printers link only to toners and the GWT229CL waste box. DR-258CL has been missing since 10-26 (STATUS.md row 2). Brother TN200, TN240, TN259 and TN645 have no drum either (NO-PARTNER-IN-CATALOGUE). The HP, Canon, Samsung and most Lexmark NO-PARTNER tiles are toners with a built-in drum, which is normal.
+
+**Fix (frontend).** `ShopPage._searchPartnerRows` (shop-page.js) runs on page 1 of `loadSearchResults`, after the admin-only rows. The query (whole, then each word, yield suffix collapsed) names a series when a toner/drum result row carries that code in `series_codes`. Letters after the code also count (`dr251cl` ⇒ DR251), but a digit never does (`tn2530` is not TN253). The function then calls `API.getShopData({brand, category, code})` (the code page's own call; the FE pairs nothing) and appends partner-type rows that are not already on the page. On failure the search rows stay, `status:'failed'`, `DebugLog.warn`, and `renderPartnerFailedNote` shows "Matching drums could not load" with a link to the code page. A failed lookup is never shown as "no drums".
+
+**Verified (local, live API, Playwright 1366).** tn1070 2+2, dr1070 2+2, tn2445 2+2, dr2415 2 drums + 5 toners, dr251cl 6 drums + 15 toners, tn2530xl 3+2, "brother tn1070" 2+2; tn258 = 19 toners (catalogue gap); dr258 = the 8 fuzzy drums, nothing added. Aborting `/api/shop?code=` kept the 2 toners and showed the note. Search check (`probe:toner-drum-pairing -- brother --search`): 54 of 70 Brother tiles pair on /search. 16 never reach a results page, because `/smart` returns `exact_product` (TN2415, TN2530, TN3605, DR3215, …) and the search box opens one PDP. That is asked, not changed.
+
+**Not changed.** The `dr258` fuzzy results (backend correction). `exact_product` redirects. The catalogue gaps: the owner adds the drums, or the backend imports them.
+
+**Analytics rows written by this investigation (ERR-254).** `probe:toner-drum-pairing -- brother --search` ran twice (2 x 70 `/api/search/smart` GETs). Hand curls added 7 more (TN1070, DR1070, DR258, TN2450, TN3605, DR2425, TN253), and the local browser checks added about 28 more (/smart + /suggest for about 14 queries). That makes **about 175 real-code rows in production `search_analytics` on 2026-11-29 between about 22:00 and 23:30 NZDT**, and they look like shopper searches. Discount them in any search-term count for that day. The probe now prints `SEARCH_ANALYTICS_NOTICE`, and its banner says `--search` writes.
+
+**Files.** `inkcartridges/js/shop-page.js` (+ `?v=` restamp in shop.html), `tests/search-toner-drum-pairing-nov2026.test.js` (7), `scripts/probe-toner-drum-pairing.mjs` + `npm run probe:toner-drum-pairing` (READ-ONLY, paced, exit 2 on RATE_LIMITED, exit 1 on MISSING), `backend-docs/outbox/backend-asks-2026-11-29-search-toner-drum.md` (§1 pair in /smart, §2 five Brother drum gaps; NOT SENT).
+
+## ERR-404 — All-time dashboard chart: Net profit and Total costs stopped at 28 Aug because INV-3275 (pass-through freight, no product lines) had no profit figure — **FIXED (frontend stop-gap, owner rule); backend ask §7 still open** (2026-11-29)
+
+**Symptom:** `/admin#dashboard?period=all`. Performance overview: the Net profit and Total costs lines ended at about 28 Aug, while Revenue, Orders and Operating expenses ran on to today. Caption: "1 of 261 periods have no profit figure … so the profit line gaps there". It did not gap. It stopped for good.
+
+**Cause:** `dashboard-bundle` sends `gross_profit: null` and `net_profit: null` for 2026-08-28 (measured READ-ONLY 2026-11-29). INV-3275's only line is "Freight & delivery" with no product, so its shadow order has 0 items and the backend can't see its cost (outbox `backend-asks-2026-11-26-dashboard-followup.md` §7, NOT sent). In the cumulative ('all') plot, `accum()` can't add an unknown bucket, so every later running total is null by design. Total costs needs COGS too, so it ends at the same point. `dashboard-summary`'s own day series DOES send a figure for 08-28 (gross 188.28, net 97.99), but with the freight line's cost counted as $0.
+
+**Owner rule (2026-11-29):** freight passed straight through on an invoice is used up shipping the goods, so it makes $0 profit. INV-3275's own "Our Cost" already says so ($85.51 = price, profit 0, set 11-26).
+
+**Fix (owner chose a FE stop-gap over backend-only, knowing it breaks ERR-394's "dashboard adjusts nothing"):**
+- `fillPassThroughProfit` (`js/admin/utils/dash-charts.js`): a NULL bundle bucket gets `dashboard-summary` series figure − the invoice's `cost_excl_gst`, for gross and net together. All or nothing: every `cogs_unknown_orders` row must be an `INV-` order with no SKUs listed, a shadow order measured empty (`items.length === 0`), and an invoice in the list with a known cost. Same grain only. Fills only null buckets, so it stops running by itself once the backend counts the cost: never subtracts twice.
+- `dashboard.js`: one `AdminAPI.getOrder` per such candidate (1 today). Payload gains `profitFills`; `DASH_CACHE_SCHEMA` 5 → 6. `wholeList` hoisted to module level.
+- Performance card names it: "28 Aug: INV-3275 has no product lines (freight passed straight through), so it is counted at $0 profit — its own cost of $85.51 is taken off." The drift guard compares against summary net − filled cost (the summary total is over by the same amount).
+- Live all-time check (READ-ONLY, 2026-11-29): 261 buckets, null net 1 → 0, null gross 1 → 0; Σ filled net series −3331.97 = summary net −3246.46 − 85.51, to the cent.
+
+**Not changed:** the KPI tiles and the red "Profit is AT MOST … INV-3275" banner still read `dashboard-summary` `current` as-is. They overstate profit by $85.51 for any range with 28 Aug until the backend ships §7.
+
+**Tests:** `tests/dashboard-pass-through-freight-nov2026.test.js` (values, no double-subtract, all-or-nothing, wiring; mutation dropping the subtraction fails it). Pinned strings updated in `dashboard-profit-recovery`, `admin-invoice-orders` (exactly ONE `getOrder`, never a scan), `backend-reply-26nov`.
+
+**Remove when:** backend ships §7 (bundle 08-28 non-null). The fill then never runs. Delete it and its note together.
+
+---
+
 ## ERR-403 — 26 printer pages linked a brand crumb to a brand with no page (empty listing now, a 404 under FE-2b); `#shop-schema` had two writers and the surviving one dropped `dateModified` — **FIXED (frontend, main)**; FE-2b built on `seo-phase2-preview`, not shipped (2026-11-28)
 
 **Source:** backend update 2026-11-27 (`backend-docs/inbox/backend-update-2026-11-27.md`): "nothing for you to ship now" + guidance for FE-2b.

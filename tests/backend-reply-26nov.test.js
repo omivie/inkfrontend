@@ -37,7 +37,8 @@ test('§3: the Out of Stock tile is the shopper view from dashboard-summary, nev
 
 test('§3: the invoice list moved into slot 4 and every slot still lines up', () => {
   assert.match(DASH, /\/\/ 4  invoice cost-over-price to-do[\s\S]{0,400}AdminAPI\.listInvoices\(\{\}, 1, 100\),/);
-  assert.match(DASH, /invoiceRows: wholeList\(val\(4\), \['invoices', 'data', 'items'\]\)/);
+  assert.match(DASH, /const invoiceRows = wholeList\(val\(4\), \['invoices', 'data', 'items'\]\)/);
+  assert.match(DASH, /\n    invoiceRows,\n/);
   assert.match(DASH, /refundRows: wholeList\(val\(13\)/);
   assert.match(DASH, /funnel: val\(12\)/);
   assert.match(DASH, /sTraffic: normalizeSeries\(val\(11\)\)/);

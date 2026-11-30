@@ -183,7 +183,9 @@ test('the dashboard names the sales that are blocking the profit calculation', (
   assert.ok(/missingCostItems\(d\.dsum\?\.actions\?\.missing_cost/.test(dash),
     'a Dashboard with an un-costed sale must name it');
   assert.ok(/Sales missing a cost/.test(dash), 'the alert card must be rendered');
-  assert.ok(!/computeMissingCostAlert|AdminAPI\.getOrder\(/.test(dash), 'the per-order scan must not come back');
+  assert.ok(!/computeMissingCostAlert/.test(dash), 'the per-order scan must not come back');
+  // ERR-404: one getOrder per un-costed INVOICE with no SKUs (pass-through check) — not a scan.
+  assert.equal((dash.match(/AdminAPI\.getOrder\(/g) || []).length, 1, 'the per-order scan must not come back');
   // An unavailable list is "could not load", never an all-clear.
   assert.ok(/action\.count == null\) return null/.test(money));
   assert.ok(/failCard\('Sales missing a cost'/.test(dash));

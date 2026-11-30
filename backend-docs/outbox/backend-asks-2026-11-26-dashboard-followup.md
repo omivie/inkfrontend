@@ -38,6 +38,12 @@ labour line has none, so it never becomes an order item, and its cost is never s
 orders. INV-3275 then counts $85.51 of cost, leaves `cogs_unknown_orders`, and stops blanking profit for August and
 every longer range. Please also check whether any other invoice has a product-less line.
 
+**Owner rule, 2026-11-29:** freight passed straight through on an invoice is used up shipping the goods, so it
+makes **$0 profit**. Count the line's own "Our Cost" (here $85.51 = its price). Until you ship this, the frontend
+fills the null `dashboard-bundle` profit bucket itself: `dashboard-summary`'s day figure minus the invoice's
+`cost_excl_gst`. It only fills when the bundle sends null, so your fix switches it off with no double count (ERR-404).
+The KPI tiles still overstate August profit by $85.51 until then.
+
 ---
 
 ## §8 `supplier_basis` carries two values the Streamline handoff does not list

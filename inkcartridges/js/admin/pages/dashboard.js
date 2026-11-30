@@ -22,7 +22,7 @@ import { Drawer } from '../components/drawer.js';
 import {
   formatPrice, MISSING, timeAgo, firstArray, resolveGranularity,
   rangeLabel, rowMarginPct, normalizeWorstMargin, drawPerformanceOverview, buildOverviewBuckets,
-  drawSeries, drawRanked, drawShare, drawRevenueProfit, drawForecast, bundleToGraphs, renderFunnelCard,
+  drawSeries, drawRanked, drawShare, drawRevenueProfit, drawForecast, bundleToGraphs, fillPassThroughProfit, renderFunnelCard,
   chartCard, row, rowN, renderFulfillmentCard, fmtPct, planProfitLine,
   renderRecentOrdersCard, wireOrderRowClicks, renderTopProductsCard, wireTopProductsToggle,
   setEffectiveGranularity,
@@ -64,9 +64,18 @@ let _storageHydrated = false;   // seed the Map from localStorage exactly once p
 // view rendered — which is enough because a refresh keeps the same URL/filters, so the
 // last-rendered key always matches the cold-load lookup, and it bounds storage size (a
 // payload can carry up to 1000 expense rows + 18 chart series).
+// A list is only "loaded" when the whole of it arrived — a partial page must not read as an
+// all-clear to-do, so anything short of its own total is treated as not loaded.
+function wholeList(resp, keys) {
+  if (!resp) return null;
+  const rows = firstArray(resp, keys);
+  const total = Number(resp.pagination?.total ?? resp.total ?? rows.length);
+  return Number.isFinite(total) && rows.length >= total ? rows : null;
+}
+
 // BUMP DASH_CACHE_SCHEMA whenever the `payload` object shape (in loadDashboard) changes, so
 // a stale-shape blob from a previous deploy is ignored rather than fed to render().
-const DASH_CACHE_SCHEMA = 5; // 2: added payload.sTraffic (Performance overview traffic overlay); 3: topProducts is getBestSellers()' object, not a row array; 4: its rows are server-grouped (BF-089) and a failure is { error }; 5: money from dashboard-summary (payload.dsum), no kpi-summary / missing-cost scan
+const DASH_CACHE_SCHEMA = 6; // 6: payload.profitFills (ERR-404); 2: added payload.sTraffic (Performance overview traffic overlay); 3: topProducts is getBestSellers()' object, not a row array; 4: its rows are server-grouped (BF-089) and a failure is { error }; 5: money from dashboard-summary (payload.dsum), no kpi-summary / missing-cost scan
 function _dashCacheKey() {
   const uid = (typeof Auth !== 'undefined' && Auth.user && Auth.user.id) ? Auth.user.id : 'anon';
   return `admin_dash_cache:${uid}`;
@@ -287,6 +296,24 @@ async function runDashboardLoad(mySeq) {
   const bundle = val(0);
   const graphs = bundleToGraphs(bundle);
   const dsum = val(1);
+  // ERR-404 stop-gap (owner 2026-11-29): a product-less invoice (pass-through freight) makes $0
+  // profit. Only an EMPTY shadow order qualifies, so measure each candidate (rare: INV-3275 today).
+  // Stops running by itself once the backend counts the invoice's cost (outbox 11-26 §7).
+  const invoiceRows = wholeList(val(4), ['invoices', 'data', 'items']);
+  const candidates = (dsum?.current?.cogs_unknown_orders || [])
+    .filter(o => String(o?.order_number || '').startsWith('INV-') && !(o.skus && o.skus.length));
+  const emptyOrderIds = new Set();
+  for (const o of candidates) {
+    const ord = await AdminAPI.getOrder(o.order_id, signal);
+    if (Array.isArray(ord?.items) && ord.items.length === 0) emptyOrderIds.add(o.order_id);
+  }
+  if (mySeq !== _loadSeq || !_container) return;
+  const passThrough = fillPassThroughProfit({
+    sGrossProfit: graphs.sGrossProfit, sNetProfit: graphs.sNetProfit, dsum, invoiceRows, emptyOrderIds,
+    grain: (bundle && bundle._granularity) || g,
+  });
+  graphs.sGrossProfit = passThrough.sGrossProfit;
+  graphs.sNetProfit = passThrough.sNetProfit;
   _container.classList.remove('admin-page--reloading');
 
   const UM_LIMIT = 60;
@@ -301,14 +328,6 @@ async function runDashboardLoad(mySeq) {
     return pcts.length > 0 && Math.max(...pcts) < LOW_MARGIN_PCT;
   });
 
-  // A list is only "loaded" when the whole of it arrived — a partial page must not read as an
-  // all-clear to-do, so anything short of its own total is treated as not loaded.
-  const wholeList = (resp, keys) => {
-    if (!resp) return null;
-    const rows = firstArray(resp, keys);
-    const total = Number(resp.pagination?.total ?? resp.total ?? rows.length);
-    return Number.isFinite(total) && rows.length >= total ? rows : null;
-  };
   // Whole list or nothing: the to-dos scan these rows, so a list cut short by the 1000 limit
   // must read "could not load", never "None found" (the unpaid-bills line also proves its total).
   const expResp = val(10);
@@ -344,7 +363,8 @@ async function runDashboardLoad(mySeq) {
     // the expense to-dos then say "could not load", and the chart drops its expense lines.
     expenseRows,
     refundRows: wholeList(val(13), ['refunds', 'data', 'items']),
-    invoiceRows: wholeList(val(4), ['invoices', 'data', 'items']),
+    invoiceRows,
+    profitFills: passThrough.fills,   // ERR-404: named on the Performance card
     // Daily traffic rows for the Performance overview overlay; [] when the fetch failed or the
     // range has no data → both traffic lines omit and the card notes it (never a misleading zero).
     sTraffic: normalizeSeries(val(11)),

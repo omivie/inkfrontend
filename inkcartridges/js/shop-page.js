@@ -4700,6 +4700,19 @@
                     }
                 }
 
+                // ERR-405 — a toner/drum code search shows its partners, as the
+                // /shop code page does. /smart returns the typed type only (q=TN1070:
+                // 2 toners; the TN1070 code page: 2 toners + 2 drums). The partner
+                // rows come from the backend's paired listing; the FE pairs nothing.
+                const oldPartnerNote = document.getElementById('search-partner-note');
+                if (oldPartnerNote) oldPartnerNote.remove();
+                let partners = null;
+                if (requestedPage === 1 && products.length) {
+                    partners = await this._searchPartnerRows(products, searchQuery);
+                    if (navVersion !== undefined && this.navigationVersion !== navVersion) return;
+                    if (partners.rows.length) products = products.concat(partners.rows);
+                }
+
                 // Spec §2.2 — banners for did-you-mean / corrected_from /
                 // matched_printer must show on results AND on the empty state,
                 // so render before either branch.
@@ -4725,6 +4738,7 @@
                     bannerData = Object.assign({}, smartData, { did_you_mean: null, corrected_from: null });
                 }
                 this.renderSearchBanners(bannerData, searchQuery);
+                if (partners && partners.status === 'failed') this.renderPartnerFailedNote(partners);
 
                 // ERR-328 — the "Fits Your Printer" chip (Spec §3.3 Case A) is
                 // owner-removed (2026-10-13); the printer banner already says it.
@@ -5129,6 +5143,94 @@
             // Insert at the top of #level-products (which holds the grids).
             const host = this.elements.levelProducts;
             if (host) host.insertBefore(wrap, host.firstChild);
+        },
+
+        /**
+         * ERR-405 — the partner rows (drums for a toner code, toners for a drum
+         * code) for a search that named one toner/drum series code. The code
+         * counts only when a toner/drum result row carries it in `series_codes`
+         * (yield suffix collapsed: TN258XL ⇒ TN258), so a word search or an
+         * unknown code (DR258: no such drum) asks nothing.
+         *
+         * The rows are the backend's own pairing: `/api/shop?code=` over the
+         * row's category, the call the /shop code page makes (ERR-384).
+         *
+         * @returns {Promise<{rows:Array, status:'none'|'added'|'failed', code:string, brand?:string, category?:string}>}
+         *   'failed' = the lookup failed; partners MAY exist and are not shown.
+         *   Never read 'failed' as "this code has no drums".
+         */
+        async _searchPartnerRows(products, searchQuery) {
+            const SC = (typeof window !== 'undefined' && window.SeriesCodes) || null;
+            const none = { rows: [], status: 'none', code: '' };
+            if (!SC || !Array.isArray(products)) return none;
+            // "tn258", "TN-258XL", "brother tn258": the whole query, then each word.
+            const q = String(searchQuery || '');
+            const candidates = [q, ...q.split(/\s+/)].map((s) => SC.collapseYieldSuffix(s)).filter((s) => /\d/.test(s));
+            const PAIR = {
+                toner_cartridge: { category: 'toner', partner: 'drum_unit' },
+                drum_unit: { category: 'drums', partner: 'toner_cartridge' },
+            };
+            // The series code, or the series code plus letters only: "DR251CL" and
+            // "TN2445BK" name the DR251 / TN2445 series. A digit after it never
+            // matches (TN2530 is not TN253).
+            const names = (typed, series) => typed === series
+                || (typed.startsWith(series) && /^[A-Z]+$/.test(typed.slice(series.length)));
+            const seriesOf = (p) => (Array.isArray(p?.series_codes) ? p.series_codes : []);
+            let code = '';
+            let hit = null;
+            for (const typed of candidates) {
+                for (const p of products) {
+                    if (!p || !PAIR[p.product_type] || !p.brand?.slug) continue;
+                    const s = seriesOf(p).map((c) => SC.collapseYieldSuffix(c)).find((c) => c && names(typed, c));
+                    if (s) { hit = p; code = s; break; }
+                }
+                if (hit) break;
+            }
+            if (!hit) return none;
+            const carries = (p) => seriesOf(p).filter((c) => SC.collapseYieldSuffix(c) === code);
+            const brand = hit.brand.slug;
+            const { category, partner } = PAIR[hit.product_type];
+            // Every raw code that collapses to the typed one (TN258, TN258XL): the
+            // backend filters ?code= by exact series code.
+            const codes = [...new Set(products
+                .filter((p) => p && p.brand?.slug === brand && p.product_type === hit.product_type)
+                .flatMap((p) => carries(p).map((c) => String(c).trim().toUpperCase())))];
+            const responses = await Promise.all(codes.map((c) =>
+                API.getShopData({ brand, category, code: c, limit: 200 })
+                    .catch((err) => ({ ok: false, code: (err && err.code) || 'FETCH_FAILED' }))));
+            const have = new Set(products.map((p) => String(p?.sku || '').toUpperCase()));
+            const rows = [];
+            let failed = false;
+            for (const r of responses) {
+                if (!r || r.ok !== true || !Array.isArray(r.data?.products)) { failed = true; continue; }
+                for (const p of r.data.products) {
+                    const sku = String(p?.sku || '').toUpperCase();
+                    if (!sku || p.product_type !== partner || have.has(sku)) continue;
+                    have.add(sku);
+                    rows.push(p);
+                }
+            }
+            if (failed && typeof DebugLog !== 'undefined' && DebugLog.warn) {
+                DebugLog.warn(`[Shop.search] partner lookup failed for ${brand} ${category} ${code} — matching ${partner === 'drum_unit' ? 'drums' : 'toners'} may be missing from this page.`);
+            }
+            return { rows, status: failed ? 'failed' : (rows.length ? 'added' : 'none'), code, brand, category };
+        },
+
+        /** ERR-405 — say on the page that the partner rows did not load, with the code page as the way out. */
+        renderPartnerFailedNote(partners) {
+            const host = this.elements.levelProducts;
+            if (!host || !partners || !partners.brand) return;
+            const what = partners.category === 'toner' ? 'drums' : 'toners';
+            const href = `/shop?brand=${encodeURIComponent(partners.brand)}&category=${encodeURIComponent(partners.category)}&code=${encodeURIComponent(partners.code)}`;
+            const note = document.createElement('div');
+            note.id = 'search-partner-note';
+            note.className = 'search-alias-banner';
+            note.setAttribute('role', 'note');
+            note.innerHTML = `<p class="search-alias-banner__note">Matching ${what} could not load.</p>`
+                + `<a class="search-alias-banner__link" href="${Security.escapeAttr(href)}">See everything for ${Security.escapeHtml(partners.code)}</a>`;
+            const banners = document.getElementById('search-banners');
+            if (banners && banners.parentNode === host) host.insertBefore(note, banners.nextSibling);
+            else host.insertBefore(note, host.firstChild);
         },
 
         // Spec §2.3 — recovery rails when /smart returns no products.

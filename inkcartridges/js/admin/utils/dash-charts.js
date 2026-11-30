@@ -568,10 +568,17 @@ export function buildOverviewBuckets(d) {
  * a console nobody reads. ERR-106's drift guard warned correctly and went unnoticed for
  * weeks because DebugLog was its only channel.
  */
-export function renderOverviewNotes(plan, drift, opexLabel, hasBackendOpex, trafficMissing) {
+export function renderOverviewNotes(plan, drift, opexLabel, hasBackendOpex, trafficMissing, fills = []) {
   const host = document.getElementById('dash-overview-notes');
   if (!host) return;
   const notes = [];
+
+  for (const f of fills) {
+    // ERR-404: say what was assumed, on the card — fail-soft must be loud.
+    notes.push(`<p class="fh-pnl-note">${esc(fmtBucket(f.bucket))}: ${esc(f.invoices.join(', '))} has no product lines
+      (freight passed straight through), so it is counted at $0 profit — its own cost of ${esc(formatPrice(f.cost))}
+      is taken off. The backend doesn’t count that cost yet.</p>`);
+  }
 
   if (trafficMissing) {
     // Fail-soft must be LOUD: the traffic lines were requested but no usable series came back
@@ -754,7 +761,11 @@ export function drawPerformanceOverview(d) {
   // can't pass while the tile shows something else.
   const recovered = recoverProfitFromSeries(cur, d.sGrossProfit, d.sNetProfit);
   const kpiNet    = cur.net_profit ?? recovered?.net ?? null;
-  const drift     = checkNetDrift(plan, kpiNet, order.length);
+  // ERR-404: the summary total counts a pass-through invoice's cost as $0 too, so it is over by
+  // the same amount the filled buckets took off. Compare like with like.
+  const fills     = Array.isArray(d.profitFills) ? d.profitFills : [];
+  const filledCost = fills.reduce((a, f) => a + f.cost, 0);
+  const drift     = checkNetDrift(plan, kpiNet == null ? null : kpiNet - filledCost, order.length);
   if (drift) {
     window.DebugLog?.warn?.(
       `[Dashboard] net-profit line ($${drift.seriesTotal.toFixed(2)}) does not reconcile to the Net Profit KPI ($${drift.kpiNet.toFixed(2)}) — gap $${Math.abs(drift.gap).toFixed(2)}, tolerance $${drift.tolerance.toFixed(2)}. Both figures are backend-sourced, so this is a backend inconsistency.`);
@@ -781,7 +792,7 @@ export function drawPerformanceOverview(d) {
     pageviews = accum(pBk);
   }
 
-  renderOverviewNotes(plan, drift, opexLabel, hasBackendOpex, trafficMissing);
+  renderOverviewNotes(plan, drift, opexLabel, hasBackendOpex, trafficMissing, fills);
 
   const revenue = accum(order.map(b => numOrNull(byBucket.get(b)?.revenue)));
   const profit  = accum(plan.values.slice());
@@ -1226,6 +1237,65 @@ export function planProfitLine(order, byBucket) {
     seriesTotal: knownCount ? total : null,
     complete: knownCount > 0 && nullCount === 0,
   };
+}
+
+/**
+ * Owner rule 2026-11-29 (ERR-404): an invoice with NO product lines (freight / delivery passed
+ * straight through to the customer) makes $0 profit — what the customer paid for it went out
+ * again on shipping. Its own "Our Cost" already says so (INV-3275: cost 85.51 = price, profit 0).
+ *
+ * The backend doesn't count that cost yet (outbox 2026-11-26 §7): the invoice's shadow order
+ * has no items, so the bundle's profit series send NULL for its bucket, and in the cumulative
+ * ('all') plot a null ends the running total for good. dashboard-summary's own day series DOES
+ * send a figure for that bucket, but with the line's cost as $0 — over by exactly the
+ * invoice's `cost_excl_gst`. So a null bucket gets: summary figure − that cost.
+ *
+ * ALL OR NOTHING: every order in `cogs_unknown_orders` must be such an invoice (no SKUs listed,
+ * shadow order measured empty by the caller → `emptyOrderIds`, own cost known). One that isn't
+ * leaves every bucket null, as before — we can't tell which bucket a non-invoice order is in.
+ * Fills only on the SAME grain, and only where the bundle is null, so once the backend counts
+ * the cost (§7) this stops running by itself — it can never subtract the cost twice.
+ *
+ * @returns { sGrossProfit, sNetProfit, fills: [{ bucket, cost, invoices }] } — inputs unmutated.
+ */
+export function fillPassThroughProfit({ sGrossProfit, sNetProfit, dsum, invoiceRows, emptyOrderIds, grain }) {
+  const same = { sGrossProfit, sNetProfit, fills: [] };
+  const unknown = dsum?.current?.cogs_unknown_orders;
+  const dsRows = Array.isArray(dsum?.series) ? dsum.series : null;
+  if (!Array.isArray(unknown) || !unknown.length || !dsRows || !Array.isArray(invoiceRows)) return same;
+  if (dsum?.date_range?.granularity !== grain) return same;
+
+  const starts = dsRows.map(r => String(r?.bucket_start ?? '').slice(0, 10)).filter(Boolean).sort();
+  const adjust = new Map(); // bucket -> { cost, invoices[] }
+  for (const o of unknown) {
+    const inv = invoiceRows.find(i => `INV-${i?.invoice_number}` === o?.order_number);
+    const cost = numOrNull(inv?.cost_excl_gst);
+    const day = String(inv?.issue_date ?? '').slice(0, 10);
+    if (!inv || cost == null || !day || (o.skus && o.skus.length) || !emptyOrderIds?.has?.(o.order_id)) return same;
+    const bucket = starts.filter(s => s <= day).pop();
+    if (!bucket) return same;
+    const a = adjust.get(bucket) || { cost: 0, invoices: [] };
+    a.cost += cost; a.invoices.push(o.order_number);
+    adjust.set(bucket, a);
+  }
+
+  const dsBy = new Map(dsRows.map(r => [String(r?.bucket_start ?? '').slice(0, 10), r]));
+  const fills = [];
+  const patch = (payload, key) => {
+    const list = resolveList(payload, ['series', 'data']);
+    if (!Array.isArray(list)) return payload;
+    const rows = list.map(r => {
+      const b = String(r?.bucket_start ?? r?.date ?? '').slice(0, 10);
+      const a = adjust.get(b);
+      const ds = dsBy.get(b);
+      // Both summary figures must be there, so gross and net always fill together.
+      if (!a || numOrNull(r?.[key]) != null || numOrNull(ds?.gross_profit) == null || numOrNull(ds?.net_profit) == null) return r;
+      if (key === 'net_profit' && !fills.some(f => f.bucket === b)) fills.push({ bucket: b, cost: Math.round(a.cost * 100) / 100, invoices: a.invoices });
+      return { ...r, [key]: Math.round((Number(ds[key]) - a.cost) * 100) / 100 };
+    });
+    return Array.isArray(payload) ? rows : { ...payload, series: rows };
+  };
+  return { sGrossProfit: patch(sGrossProfit, 'gross_profit'), sNetProfit: patch(sNetProfit, 'net_profit'), fills };
 }
 
 /**
