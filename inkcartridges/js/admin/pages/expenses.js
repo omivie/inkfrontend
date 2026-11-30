@@ -580,6 +580,7 @@ function renderShell() {
         </div>
       </div>
       <div id="exp-legacy-note"></div>
+      <div id="exp-dup-notice"></div>
       <div class="admin-tabs exp-tabs" id="exp-tabs" role="tablist" aria-label="Expenses sections">
         ${TABS.map(t => `
           <button class="admin-tab${t.id === _activeTab ? ' active' : ''}"
@@ -596,6 +597,36 @@ function renderShell() {
     if (!btn || btn.dataset.tab === _activeTab) return;
     switchTab(btn.dataset.tab);
   });
+}
+
+/** The backend's possible_duplicate warnings on a save response (none when the key is absent). */
+function duplicateWarningsOf(saved) {
+  const w = saved?.warnings;
+  return Array.isArray(w) ? w.filter(x => x && x.type === 'possible_duplicate' && Array.isArray(x.expense_ids)) : [];
+}
+
+/** Non-blocking: lists the possible duplicates, each id a link that opens that expense. Replaces any earlier notice. */
+function showDuplicateNotice(warnings) {
+  const host = _container?.querySelector('#exp-dup-notice');
+  if (!host) return;
+  if (!warnings || !warnings.length) { host.innerHTML = ''; return; }
+  host.innerHTML = warnings.map(w => {
+    const links = w.expense_ids.map((id, i) => {
+      const r = _rows.find(x => String(x.id) === String(id));
+      const label = r ? `${r.name || categoryLabel(r.category)} · ${fmtDate(r.expense_date)}` : `expense ${String(id).slice(0, 8)}`;
+      return `<button type="button" class="exp-linklike" data-dup-id="${escA(id)}">${esc(label)}</button>`;
+    }).join(', ');
+    return `<div class="exp-notice" role="status">Possible duplicate: ${esc(w.payee || 'same payee')}, ${esc(moneyOrCredit(w.amount, money))} on ${esc((w.dates || []).join(', ') || 'nearby dates')}. Check ${links}. <button type="button" class="exp-linklike" data-dup-dismiss>Dismiss</button></div>`;
+  }).join('');
+  if (!host.dataset.wired) {
+    host.dataset.wired = '1';
+    host.addEventListener('click', (e) => {
+      if (e.target.closest('[data-dup-dismiss]')) { host.innerHTML = ''; return; }
+      const b = e.target.closest('[data-dup-id]');
+      const row = b && _rows.find(x => String(x.id) === String(b.dataset.dupId));
+      if (row) openDetail(row);
+    });
+  }
 }
 
 function updateLegacyNote() {
@@ -1343,6 +1374,21 @@ function bindEditor(d, model, isNew, guard = { dirty: false }) {
   };
   $('#e-amount')?.addEventListener('input', syncExGst);
 
+  // Payee defaults: on blur, prefill category + GST from the newest expense with this payee, but
+  // only fields the user has not set. Failure = silent no-prefill (it is a convenience).
+  $('#e-payee')?.addEventListener('blur', async () => {
+    const payee = $('#e-payee').value.trim();
+    if (!payee || $('#e-category').value) return;
+    const d = await AdminAPI.expenses.payeeDefaults(payee);
+    if (!d || d.category == null || $('#e-category').value) return;   // re-check: the user may have chosen meanwhile
+    const sel = $('#e-category');
+    sel.value = d.category;
+    if (sel.value !== d.category) { sel.value = ''; return; }   // not an option here
+    sel.dispatchEvent(new Event('change'));
+    const gst = $('#e-gst');
+    if (d.gst_claimable != null && gst && gst.dataset.touched !== '1') { gst.checked = !!d.gst_claimable; syncExGst(); }
+  });
+
   $('#e-gst')?.addEventListener('change', () => { $('#e-gst').dataset.touched = '1'; syncExGst(); });
   $('#e-endmode')?.addEventListener('change', syncEndMode);
   $('#e-paid')?.addEventListener('change', () => $('#e-paid-wrap').classList.toggle('hidden', !$('#e-paid').checked));
@@ -1598,9 +1644,10 @@ function bindEditor(d, model, isNew, guard = { dirty: false }) {
     const customKey = backendAcceptsCategory(built.category) ? null : built.category;
     const payload = customKey ? { ...built, category: 'other' } : built;
     try {
-      let created = null;
-      if (isNew) created = await AdminAPI.expenses.create(payload);
-      else await AdminAPI.expenses.update(model.id, payload);
+      // POST 201 / PUT 200 answer { expense, warnings }; an idempotent replay has no `warnings` key.
+      const saved = isNew ? await AdminAPI.expenses.create(payload) : await AdminAPI.expenses.update(model.id, payload);
+      const created = isNew ? saved : null;
+      const dupWarnings = duplicateWarningsOf(saved);
       if (token !== _editorToken && !_alive) return;
       const savedId = isNew ? (created?.expense?.id ?? created?.id ?? null) : model.id;
       if (customKey && savedId == null) {
@@ -1614,6 +1661,7 @@ function bindEditor(d, model, isNew, guard = { dirty: false }) {
       guard.dirty = false; // saved — the close below must not prompt
       Drawer.close();
       await loadData();
+      showDuplicateNotice(dupWarnings);
     } catch (e2) {
       saveBtn.disabled = false; saveBtn.textContent = isNew ? 'Save expense' : 'Save changes';
       showSaveError($, e2, isNew);

@@ -5612,6 +5612,15 @@ const AdminAPI = {
         return resp.data ?? null;
       } catch (e) { adminApiWarn('expenses/summary', e); return null; }
     },
+    // Owner only. { category|null, gst_claimable|null } from the newest expense with this payee.
+    // A convenience: ANY failure is null (no prefill), never an error the owner sees.
+    async payeeDefaults(payee) {
+      try {
+        const resp = await window.API.get(`/api/admin/expenses/payee-defaults${this._q({ payee })}`);
+        if (!resp || resp.ok === false || !resp.data) return null;
+        return { category: resp.data.category ?? null, gst_claimable: resp.data.gst_claimable ?? null };
+      } catch (e) { adminApiWarn('expenses/payee-defaults', e); return null; }
+    },
     async categories() {
       try {
         const resp = await window.API.get('/api/admin/expense-categories');
