@@ -59,6 +59,12 @@ const AdminAuth = {
       throw this._fail('signed-out', 'Session expired', outcome);
     }
 
+    if (outcome.state === 'mfa') {
+      // The step-up prompt was cancelled or failed (API._fetchWithAuth already
+      // offered it). NO REDIRECT, no sign-out: boot() offers it again in place.
+      throw this._fail('mfa', outcome.message || 'Two-step verification required', outcome);
+    }
+
     if (outcome.state === 'unreachable') {
       // NO REDIRECT. See the contract above.
       DebugLog.error('[AdminAuth] Could not verify admin role — backend unreachable:', outcome);

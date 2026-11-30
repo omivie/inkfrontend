@@ -183,6 +183,31 @@ const API = {
                 throw new Error('Please sign in to continue.');
             }
 
+            // Super-admin MFA step-up (backend handoff 30 Nov §4). Only admin pages
+            // load js/admin/mfa.js, so window.AdminMfa is absent on the storefront and
+            // this costs nothing there. On MFA_REQUIRED / MFA_ENROLLMENT_REQUIRED the
+            // operator verifies (or enrols) TOTP, the session becomes aal2, and the
+            // refused request is retried ONCE with the new token — safe for writes:
+            // requireAdmin refused before any handler ran. Cancelled ⇒ the 403 is
+            // returned as-is; it is never a sign-out and never FORBIDDEN.
+            if (response.status === 403 && !opts.mfaStepped && !opts.anonymous
+                && typeof window !== 'undefined' && window.AdminMfa && typeof window.AdminMfa.stepUp === 'function') {
+                let mfaCode = '';
+                try {
+                    const body = await response.clone().json();
+                    mfaCode = (body && body.error && body.error.code) || '';
+                } catch (_) { /* not JSON — not an MFA refusal */ }
+                if (window.AdminMfa.CODES.includes(mfaCode) && await window.AdminMfa.stepUp(mfaCode)
+                    && typeof Auth !== 'undefined' && Auth.session && Auth.session.access_token) {
+                    const headers = fetchOptions.headers instanceof Headers
+                        ? new Headers(fetchOptions.headers)
+                        : { ...fetchOptions.headers };
+                    if (headers instanceof Headers) headers.set('Authorization', `Bearer ${Auth.session.access_token}`);
+                    else headers['Authorization'] = `Bearer ${Auth.session.access_token}`;
+                    return this._fetchWithAuth(url, { ...fetchOptions, headers }, { ...opts, timeoutMs, mfaStepped: true, credentials: 'include' });
+                }
+            }
+
             if (!response.ok) this._noteFailure(method, url, response.status);
             return response;
         } catch (error) {
