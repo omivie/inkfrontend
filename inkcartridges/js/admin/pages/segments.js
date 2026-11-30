@@ -7,13 +7,18 @@ import { AdminAPI, icon, esc } from '../app.js';
 import { DataTable } from '../components/table.js';
 import { Modal } from '../components/modal.js';
 import { Toast } from '../components/toast.js';
+import { buildAnnouncementPayload, confirmText } from '../utils/announcement-payload.js';
+import { slugify, buildSegmentPayload, segmentErrorMessage, DISCOUNT_NOTE } from '../utils/segment-payload.js';
 
 let _container = null;
 let _table = null;
 
 const COLUMNS = [
   { key: 'name', label: 'Segment', render: (r) => esc(r.name || '') },
+  { key: 'slug', label: 'Slug', render: (r) => esc(r.slug || '') },
   { key: 'description', label: 'Description', render: (r) => esc(r.description || '') },
+  { key: 'pricing_rule', label: 'Discount %', align: 'right', render: (r) => r.pricing_rule?.type === 'discount_percent' ? `${esc(String(r.pricing_rule.value))}%` : '—' },
+  { key: 'priority', label: 'Priority', align: 'right', render: (r) => r.priority ?? 0 },
   { key: 'member_count', label: 'Members', align: 'right', render: (r) => r.member_count ?? r.user_count ?? '—' },
   { key: 'created_at', label: 'Created', render: (r) => r.created_at ? new Date(r.created_at).toLocaleDateString('en-NZ') : '—' },
 ];
@@ -33,38 +38,69 @@ async function loadData() {
   }
 }
 
-function openCreateSegment() {
+function openSegmentForm(segment = null) {
+  const isEdit = !!segment;
+  const v = (x) => esc(String(x ?? ''));
   const modal = Modal.open({
-    title: 'New Segment',
+    title: isEdit ? `Edit ${segment.name}` : 'New Segment',
     body: `
       <div class="admin-form-group">
         <label>Name *</label>
-        <input class="admin-input" id="sg-name" placeholder="VIP customers">
+        <input class="admin-input" id="sg-name" maxlength="100" placeholder="VIP customers" value="${v(segment?.name)}">
+      </div>
+      <div class="admin-form-group">
+        <label>Slug *</label>
+        <input class="admin-input" id="sg-slug" maxlength="100" placeholder="vip-customers" value="${v(segment?.slug)}" ${isEdit ? 'readonly' : ''}>
+        ${isEdit ? '<small style="color:var(--text-muted)">The slug cannot be changed.</small>' : ''}
       </div>
       <div class="admin-form-group">
         <label>Description</label>
-        <input class="admin-input" id="sg-description" placeholder="Top 10% by lifetime spend">
+        <input class="admin-input" id="sg-description" maxlength="500" placeholder="Top 10% by lifetime spend" value="${v(segment?.description)}">
+      </div>
+      <div class="admin-form-group">
+        <label>Discount % *</label>
+        <input class="admin-input" id="sg-discount" type="number" min="0" max="100" step="0.01" placeholder="0" value="${v(segment?.pricing_rule?.value)}">
+        <small style="color:var(--text-muted)">${esc(DISCOUNT_NOTE)}</small>
+      </div>
+      <div class="admin-form-group">
+        <label>Priority</label>
+        <input class="admin-input" id="sg-priority" type="number" min="0" max="1000" step="1" value="${v(segment?.priority ?? 0)}">
       </div>
     `,
     footer: `
       <button class="admin-btn admin-btn--ghost" data-action="cancel">Cancel</button>
-      <button class="admin-btn admin-btn--primary" data-action="save">Create</button>
+      <button class="admin-btn admin-btn--primary" data-action="save">${isEdit ? 'Save' : 'Create'}</button>
     `,
   });
   if (!modal) return;
+  const nameEl = modal.body.querySelector('#sg-name');
+  const slugEl = modal.body.querySelector('#sg-slug');
+  let slugTouched = false;
+  if (!isEdit) {
+    slugEl.addEventListener('input', () => { slugTouched = true; });
+    nameEl.addEventListener('input', () => { if (!slugTouched) slugEl.value = slugify(nameEl.value); });
+  }
   modal.footer.querySelector('[data-action="cancel"]').addEventListener('click', () => Modal.close());
   modal.footer.querySelector('[data-action="save"]').addEventListener('click', async () => {
-    const name = modal.body.querySelector('#sg-name').value.trim();
-    const description = modal.body.querySelector('#sg-description').value.trim();
-    if (!name) { Toast.warning('Name required'); return; }
+    const { payload, error } = buildSegmentPayload({
+      name: nameEl.value,
+      slug: slugEl.value,
+      description: modal.body.querySelector('#sg-description').value,
+      discount: modal.body.querySelector('#sg-discount').value,
+      priority: modal.body.querySelector('#sg-priority').value,
+    }, { isEdit });
+    if (error) { Toast.warning(error); return; }
     try {
-      await AdminAPI.createSegment({ name, description: description || null });
-      Toast.success('Segment created');
+      if (isEdit) await AdminAPI.updateSegment(segment.id, payload);
+      else await AdminAPI.createSegment(payload);
+      Toast.success(isEdit ? 'Segment updated' : 'Segment created');
       Modal.close();
       await loadData();
-    } catch (e) { Toast.error(e.message); }
+    } catch (e) { Toast.error(segmentErrorMessage(e)); }
   });
 }
+
+const openCreateSegment = () => openSegmentForm();
 
 function openAssignUsers(segment) {
   const modal = Modal.open({
@@ -78,11 +114,13 @@ function openAssignUsers(segment) {
       </div>
     `,
     footer: `
+      <button class="admin-btn admin-btn--ghost" data-action="edit">Edit segment</button>
       <button class="admin-btn admin-btn--ghost" data-action="cancel">Cancel</button>
       <button class="admin-btn admin-btn--primary" data-action="save">Assign</button>
     `,
   });
   if (!modal) return;
+  modal.footer.querySelector('[data-action="edit"]').addEventListener('click', () => { Modal.close(); openSegmentForm(segment); });
   modal.footer.querySelector('[data-action="cancel"]').addEventListener('click', () => Modal.close());
   modal.footer.querySelector('[data-action="save"]').addEventListener('click', async () => {
     const raw = modal.body.querySelector('#au-ids').value;
@@ -110,14 +148,14 @@ function openCampaign() {
       </div>
       <div class="admin-form-group">
         <label>Subject *</label>
-        <input class="admin-input" id="em-subject" placeholder="Spring sale — 20% off">
+        <input class="admin-input" id="em-subject" placeholder="New arrivals for your printer">
       </div>
       <div class="admin-form-group">
         <label>Preheader</label>
         <input class="admin-input" id="em-preheader" placeholder="Short preview text">
       </div>
       <div class="admin-form-group">
-        <label>Body (HTML or plain text) *</label>
+        <label>Body (plain text: a blank line starts a new paragraph, {first_name} is the first name) *</label>
         <textarea class="admin-textarea" id="em-body" rows="10" placeholder="Hi {first_name}, ..."></textarea>
       </div>
       <p style="color:var(--text-muted);font-size:12px;margin:0">
@@ -152,14 +190,16 @@ function openCampaign() {
     const subject = modal.body.querySelector('#em-subject').value.trim();
     const preheader = modal.body.querySelector('#em-preheader').value.trim();
     const body = modal.body.querySelector('#em-body').value.trim();
-    if (!subject || !body) { Toast.warning('Subject and body required'); return; }
-    if (!confirm(`Send "${subject}" to ${segment_id ? 'this segment' : 'ALL subscribers'}?`)) return;
+    const { payload, error } = buildAnnouncementPayload({ segment_id, subject, preheader, body });
+    if (error) { Toast.error(error); return; }
     try {
-      // The backend sends only its fixed announcement, ignores segment/subject/
-      // body, and without dry_run:false only counts recipients. Show its own
-      // message rather than claim a send that did not happen.
-      const result = await AdminAPI.sendAnnouncement({ segment_id, subject, preheader: preheader || null, body });
-      Toast.info(result?.message || 'Nothing was sent');
+      // Dry run first (counts only), confirm, then the real send.
+      const dry = await AdminAPI.sendAnnouncement({ ...payload, dry_run: true });
+      if (!(Number(dry?.will_send) > 0)) { Toast.info(confirmText(dry)); return; }
+      const audience = segment_id ? 'this segment' : 'ALL subscribers';
+      if (!confirm(`${confirmText(dry)}\n\nAudience: ${audience}`)) return;
+      const result = await AdminAPI.sendAnnouncement({ ...payload, dry_run: false });
+      Toast.success(result?.message || 'Campaign queued');
       Modal.close();
     } catch (e) { Toast.error(`Send failed: ${e.message}`); }
   });

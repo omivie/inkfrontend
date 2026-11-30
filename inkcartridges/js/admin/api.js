@@ -5050,6 +5050,11 @@ const AdminAPI = {
     if (resp && resp.ok === false) throw errorFromEnvelope(resp, 'Create failed');
     return resp?.data ?? null;
   },
+  async updateSegment(segmentId, payload) {
+    const resp = await window.API.put(`/api/admin/segments/${segmentId}`, payload);
+    if (resp && resp.ok === false) throw errorFromEnvelope(resp, 'Update failed');
+    return resp?.data ?? null;
+  },
   async assignSegmentUsers(segmentId, userIds) {
     const resp = await window.API.post(`/api/admin/segments/${segmentId}/users`, { user_ids: userIds });
     if (resp && resp.ok === false) throw errorFromEnvelope(resp, 'Assign failed');
