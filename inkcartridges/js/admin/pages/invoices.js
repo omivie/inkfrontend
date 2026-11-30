@@ -825,9 +825,10 @@ function buildPayload(d) {
     status: d.status,
     issue_date: d.date,
     order_date: d.order_date || null,
-    // Resolved due date (override or derived). Sent as null when the operator has
-    // hidden the due-date line so a server-rendered PDF omits it too.
-    payment_due: d.show_due_date === false ? null : (effectiveDueDate(d) || null),
+    // Resolved due date (override or derived), sent even when the line is hidden:
+    // overdue and aging read it. show_due_date (stored since backend mig 242) is
+    // what hides the line, here and on the server-rendered PDF.
+    payment_due: effectiveDueDate(d) || null,
     payment_due_pref: d.payment_due_pref || null,
     show_due_date: d.show_due_date !== false,
     source_order_id: d.source_order_id || null,

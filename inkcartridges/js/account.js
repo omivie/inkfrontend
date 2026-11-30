@@ -2002,6 +2002,7 @@ const AccountPage = {
                         ${line1}<br>
                         ${line2}${cityRegion}
                     </p>
+                    ${address.delivery_type === 'rural' ? '<p class="address-card__delivery">Rural delivery</p>' : ''}
                     ${phone ? `
                         <p class="address-card__phone">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
