@@ -118,6 +118,25 @@
                 });
             }
 
+            // D4: field errors are announced (aria-live on the span), the field is
+            // marked invalid and points at its error, and focus lands on it.
+            function showFieldError(inputEl, errEl, msg) {
+                if (errEl) {
+                    if (msg) errEl.textContent = msg;
+                    errEl.hidden = false;
+                    if (inputEl) inputEl.setAttribute('aria-describedby', errEl.id);
+                }
+                if (inputEl) {
+                    inputEl.setAttribute('aria-invalid', 'true');
+                    inputEl.focus();
+                }
+            }
+            function clearFieldError(inputEl) {
+                if (!inputEl) return;
+                inputEl.removeAttribute('aria-invalid');
+                inputEl.removeAttribute('aria-describedby');
+            }
+
             // Login form submission
             const loginForm = document.getElementById('login-form');
             if (loginForm) {
@@ -134,6 +153,7 @@
                     // A missing checkbox means remembered (see Auth.PERSIST_KEY).
                     Auth.setPersistMode(document.getElementById('remember-me')?.checked ?? true);
 
+                    ['login-email', 'login-password'].forEach(id => clearFieldError(document.getElementById(id)));
                     submitBtn.disabled = true;
                     submitBtn.textContent = 'Signing in...';
 
@@ -165,6 +185,7 @@
                             loginError = document.createElement('div');
                             loginError.id = 'login-error';
                             loginError.className = 'form-error';
+                            loginError.setAttribute('role', 'alert');
                             loginError.style.marginBottom = '16px';
                             loginForm.insertBefore(loginError, loginForm.firstChild);
                         }
@@ -198,6 +219,11 @@
                             loginError.appendChild(resendLink);
                         }
                         loginError.hidden = false;
+                        const loginEmailEl = document.getElementById('login-email');
+                        const loginPasswordEl = document.getElementById('login-password');
+                        loginPasswordEl.setAttribute('aria-invalid', 'true');
+                        loginPasswordEl.setAttribute('aria-describedby', 'login-error');
+                        showFieldError(loginEmailEl, loginError);
 
                         submitBtn.disabled = false;
                         submitBtn.textContent = 'Sign in';
@@ -272,83 +298,30 @@
                     const passwordError = document.getElementById('password-error');
                     const termsError = document.getElementById('terms-error');
 
+                    const firstNameEl = document.getElementById('register-first-name');
+                    const lastNameEl = document.getElementById('register-last-name');
+                    const emailEl = document.getElementById('register-email');
+                    const passwordEl = document.getElementById('register-password');
+                    const confirmEl = document.getElementById('register-confirm-password');
+
                     // Clear previous errors
-                    if (firstNameError) firstNameError.hidden = true;
-                    if (lastNameError) lastNameError.hidden = true;
-                    if (emailError) emailError.hidden = true;
-                    if (passwordError) passwordError.hidden = true;
-                    if (termsError) termsError.hidden = true;
+                    [firstNameError, lastNameError, emailError, passwordError, termsError].forEach(el => { if (el) el.hidden = true; });
+                    [firstNameEl, lastNameEl, emailEl, passwordEl, confirmEl, document.getElementById('terms-consent')].forEach(clearFieldError);
 
                     // Validate required fields in order
-                    if (!firstName) {
-                        if (firstNameError) firstNameError.hidden = false;
-                        document.getElementById('register-first-name').focus();
-                        return;
-                    }
-
-                    if (!lastName) {
-                        if (lastNameError) lastNameError.hidden = false;
-                        document.getElementById('register-last-name').focus();
-                        return;
-                    }
-
-                    if (!email) {
-                        if (emailError) {
-                            emailError.textContent = 'Please enter your email address.';
-                            emailError.hidden = false;
-                        }
-                        document.getElementById('register-email').focus();
-                        return;
-                    }
+                    if (!firstName) return showFieldError(firstNameEl, firstNameError, 'Please enter your first name.');
+                    if (!lastName) return showFieldError(lastNameEl, lastNameError, 'Please enter your last name.');
+                    if (!email) return showFieldError(emailEl, emailError, 'Please enter your email address.');
 
                     // Basic email format validation
                     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-                    if (!emailRegex.test(email)) {
-                        if (emailError) {
-                            emailError.textContent = 'Please enter a valid email address.';
-                            emailError.hidden = false;
-                        }
-                        document.getElementById('register-email').focus();
-                        return;
-                    }
+                    if (!emailRegex.test(email)) return showFieldError(emailEl, emailError, 'Please enter a valid email address.');
 
-                    if (!password) {
-                        if (passwordError) passwordError.hidden = false;
-                        document.getElementById('register-password').focus();
-                        return;
-                    }
-
-                    if (password.length < 8) {
-                        if (passwordError) {
-                            passwordError.textContent = 'Password must be at least 8 characters.';
-                            passwordError.hidden = false;
-                        }
-                        document.getElementById('register-password').focus();
-                        return;
-                    }
-
-                    if (!confirmPassword) {
-                        if (passwordError) {
-                            passwordError.textContent = 'Please confirm your password.';
-                            passwordError.hidden = false;
-                        }
-                        document.getElementById('register-confirm-password').focus();
-                        return;
-                    }
-
-                    if (password !== confirmPassword) {
-                        if (passwordError) {
-                            passwordError.textContent = 'Passwords do not match.';
-                            passwordError.hidden = false;
-                        }
-                        document.getElementById('register-confirm-password').focus();
-                        return;
-                    }
-
-                    if (!termsConsent) {
-                        if (termsError) termsError.hidden = false;
-                        return;
-                    }
+                    if (!password) return showFieldError(passwordEl, passwordError, 'Please enter a password.');
+                    if (password.length < 8) return showFieldError(passwordEl, passwordError, 'Password must be at least 8 characters.');
+                    if (!confirmPassword) return showFieldError(confirmEl, passwordError, 'Please confirm your password.');
+                    if (password !== confirmPassword) return showFieldError(confirmEl, passwordError, 'Passwords do not match.');
+                    if (!termsConsent) return showFieldError(document.getElementById('terms-consent'), termsError);
 
                     submitBtn.disabled = true;
                     submitBtn.innerHTML = '<span class="spinner" style="width:16px;height:16px;border-width:2px;display:inline-block;vertical-align:middle;margin-right:8px"></span>Creating account...';
@@ -359,10 +332,7 @@
                         const emailCheck = await API.validateEmail(email, turnstileToken);
                         if (!emailCheck.ok) {
                             const msg = emailCheck.error?.message || emailCheck.error || 'This email address is not allowed.';
-                            if (emailError) {
-                                emailError.textContent = msg;
-                                emailError.hidden = false;
-                            }
+                            showFieldError(emailEl, emailError, msg);
                             submitBtn.disabled = false;
                             submitBtn.textContent = 'Create account';
                             return;
@@ -400,16 +370,10 @@
                         if (error.message?.toLowerCase().includes('already registered') || error.message?.toLowerCase().includes('already been registered')) {
                             errorMessage = 'An account with this email already exists. Please sign in instead.';
                         }
-                        if (emailError) {
-                            emailError.textContent = errorMessage;
-                            emailError.hidden = false;
-                        }
+                        showFieldError(emailEl, emailError, errorMessage);
                     } else if (data.user && data.user.identities?.length === 0) {
                         // Supabase returns a fake success with empty identities when email is taken
-                        if (emailError) {
-                            emailError.textContent = 'An account with this email already exists. Please sign in instead.';
-                            emailError.hidden = false;
-                        }
+                        showFieldError(emailEl, emailError, 'An account with this email already exists. Please sign in instead.');
                     } else {
                         DebugLog.log('✅ Signup successful!');
 
@@ -500,6 +464,7 @@
                 if (inputEl && errorEl) {
                     inputEl.addEventListener('input', () => {
                         errorEl.hidden = true;
+                        clearFieldError(inputEl);
                     });
                 }
             });
@@ -511,11 +476,12 @@
                 termsCheckbox.addEventListener('change', () => {
                     if (termsCheckbox.checked) {
                         termsErrorEl.hidden = true;
+                        clearFieldError(termsCheckbox);
                     }
                 });
             }
 
-            // Clear password error when user types
+            // Clear password error when user types (one error serves both fields)
             const passwordInput = document.getElementById('register-password');
             const confirmPasswordInput = document.getElementById('register-confirm-password');
             const passwordErrorEl = document.getElementById('password-error');
@@ -523,14 +489,24 @@
                 if (passwordInput) {
                     passwordInput.addEventListener('input', () => {
                         passwordErrorEl.hidden = true;
+                        clearFieldError(passwordInput);
+                        clearFieldError(confirmPasswordInput);
                     });
                 }
                 if (confirmPasswordInput) {
                     confirmPasswordInput.addEventListener('input', () => {
                         passwordErrorEl.hidden = true;
+                        clearFieldError(passwordInput);
+                        clearFieldError(confirmPasswordInput);
                     });
                 }
             }
+
+            // Login: editing either field clears the invalid marks (the message stays until the next try)
+            ['login-email', 'login-password'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.addEventListener('input', () => clearFieldError(el));
+            });
 
             // Password toggle
             document.querySelectorAll('.password-toggle').forEach(toggle => {
@@ -549,6 +525,8 @@
                         showIcon.style.display = 'block';
                         hideIcon.style.display = 'none';
                     }
+                    const shown = input.type === 'text';
+                    toggle.setAttribute('aria-label', shown ? 'Hide password' : 'Show password');
                 });
             });
 
