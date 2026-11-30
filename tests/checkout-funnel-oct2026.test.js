@@ -185,6 +185,10 @@ test('item 6: "Points to be earned" reads loyalty.earn_on_this_order; absent is 
     assert.equal(els['cart-points-earn'].hidden, false);
     assert.equal(els['cart-points-earn-value'].textContent, '30 points');
     assert.equal(els['cart-points-earn'].dataset.points, '30');
+    run({ earn_on_this_order: 30, earn_value_dollars: 1.5 });
+    assert.equal(els['cart-points-earn-value'].textContent, '30 points ($1.50 value toward your next order)');
+    run({ earn_on_this_order: 30, earn_value_dollars: 0 });
+    assert.equal(els['cart-points-earn-value'].textContent, '30 points');
     run(null);
     assert.equal(els['cart-points-earn'].hidden, true);
     assert.equal(els['cart-points-earn'].dataset.points, 'absent');

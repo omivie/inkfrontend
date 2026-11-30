@@ -246,3 +246,13 @@ test('§6 — legacy C-BRO-LC233-INK-BK still derives LC233 (parity with new can
     const codes = enrich(API, { sku: 'C-BRO-LC233-INK-BK', name: 'LC233 Compatible Ink Cartridge for Brother LC233 Black' });
     assert.ok(codes.includes('LC233'), `expected LC233 in ${JSON.stringify(codes)}`);
 });
+
+test('§5 — no regex lookbehind anywhere in api.js (Safari <=16.3 parse crash)', () => {
+    assert.doesNotMatch(fs.readFileSync(API_JS_PATH, 'utf8').replace(/\/\/.*$/gm, ''), /\(\?<[=!]/);
+});
+
+test('§5 — LM and XLLC behave as before the lookbehind removal', () => {
+    const API = loadApi();
+    assert.deepEqual(enrich(API, { sku: 'C200LM', name: '200LM Compatible Ink Cartridge for Epson 200 Light Magenta' }), ['200']);
+    assert.deepEqual(enrich(API, { sku: 'C200XLLC', name: '200XLLC Compatible Ink Cartridge for Epson 200XL Light Cyan' }), ['200XL']);
+});

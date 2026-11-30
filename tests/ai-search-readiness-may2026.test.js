@@ -80,6 +80,8 @@ const REQUIRED_AI_BOTS = [
     'perplexity-user',
     // Anthropic (Claude)
     'claudebot',
+    'claude-searchbot',
+    'claude-user',
     'anthropic-ai',
     'claude-web',
     // Google AI Overviews + Bard / Gemini

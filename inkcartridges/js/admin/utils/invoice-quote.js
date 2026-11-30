@@ -131,7 +131,7 @@ export function deliveryHintFromDraft(draft) {
 
   const hint = {};
 
-  const codes = text.match(/(?<![\d-])\d{4}(?![\d-])/g);
+  const codes = Array.from(text.matchAll(/(?:^|[^\d-])(\d{4})(?![\d-])/g), (m) => m[1]);
   if (codes && codes.length) hint.postal_code = codes[codes.length - 1];
 
   for (const [re, name] of REGION_ALIASES) {

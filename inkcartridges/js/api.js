@@ -1655,13 +1655,16 @@ const API = {
         // "CLR" is consumed, not just a stray "C". Deliberately NOT "CL": bare
         // "CL" means Clear in our vocabulary — stripping it would corrupt real
         // Clear-cartridge codes. "CLR" is unambiguous.
-        const COLOR_SUFFIX = /(?:KCMY|CMYK|BCMY|CMY|CLR|PBK|PCY|PMG|PYL|VLM|MK|PB|PC|PM|PY|MB|(?<!X)LC|(?<!X)LM|BK|CY|MG|YL|RD|GN|BL|VT|GR|WH|OR|PK|K|C|M|Y)$/;
+        const COLOR_SUFFIX = /(X?)(KCMY|CMYK|BCMY|CMY|CLR|PBK|PCY|PMG|PYL|VLM|MK|PB|PC|PM|PY|MB|LC|LM|BK|CY|MG|YL|RD|GN|BL|VT|GR|WH|OR|PK|K|C|M|Y)$/;
+        // No lookbehind (Safari <=16.3 throws at parse time): capture a preceding X and
+        // keep it; after "X", LC/LM only lose their last letter (XLC -> XL).
+        const stripColor = (s) => s.replace(COLOR_SUFFIX, (_m, x, c) => x + (x && (c === 'LC' || c === 'LM') ? 'L' : ''));
 
         const stripSuffix = (token) => {
             if (!token) return '';
             let body = token.toUpperCase();
             // Strip recognized suffix once (avoids over-stripping eg "TN243BK" -> "TN243").
-            const stripped = body.replace(COLOR_SUFFIX, '');
+            const stripped = stripColor(body);
             // If stripping removed at least one char and what's left contains a
             // digit, treat that as the code. Otherwise return the body itself
             // when it already contains a digit (the SKU body IS the code).

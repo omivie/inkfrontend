@@ -4627,7 +4627,15 @@ const Cart = {
             return;
         }
         const valueEl = document.getElementById('cart-points-earn-value');
-        if (valueEl) valueEl.textContent = n.toLocaleString('en-NZ') + (n === 1 ? ' point' : ' points');
+        if (valueEl) {
+            let text = n.toLocaleString('en-NZ') + (n === 1 ? ' point' : ' points');
+            const dollars = lo.earn_value_dollars;
+            if (typeof dollars === 'number' && Number.isFinite(dollars) && dollars > 0) {
+                const money = typeof formatPrice === 'function' ? formatPrice(dollars) : '$' + dollars.toFixed(2);
+                text += ' (' + money + ' value toward your next order)';
+            }
+            valueEl.textContent = text;
+        }
         box.dataset.points = String(n);
         box.hidden = false;
     },
