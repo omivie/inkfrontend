@@ -16,6 +16,7 @@ import { Modal } from '../components/modal.js';
 import { marginBadge, GST_RATE } from '../utils/profitability.js';
 import {
   orderProfitFromDetail, isInvoiceOrder, orderChannel, ORDER_CHANNEL, PROFIT_STATE,
+  invoiceOrderProfit, invoicesByOrderNumber,
 } from '../utils/order-profit.js';
 import { GST_INCL, GST_EXCL, GST_NET, gstSub } from '../utils/gst-basis.js';
 // Supplier/Origin rendering is shared with the Products page — see utils/sourcing.js.
@@ -166,6 +167,30 @@ const _profitCache = new Map();   // orderId -> orderProfitFromDetail(...) resul
 const _sourcingCache = new Map();
 let _profitAbort = null;
 const PROFIT_BATCH = 6;
+// `INV-<n>` → invoice list row (ERR-411). An invoiced sale's profit comes from the INVOICE: its
+// shadow order drops credit and return lines. Loaded once per hydrate that has an invoice row;
+// null = the list did not load (those rows say UNKNOWN, never the shadow order's figure).
+let _invoiceMap = null;
+
+/** Every invoice list row, or null when any page failed (a partial map would mis-answer "not found"). */
+async function loadInvoiceMap() {
+  const rows = [];
+  for (let page = 1; page <= 20; page++) {
+    const data = await AdminAPI.listInvoices({}, page, 100);
+    const list = Array.isArray(data) ? data : (data?.invoices || data?.items || null);
+    if (!Array.isArray(list)) return null;
+    rows.push(...list);
+    if (list.length < 100) return invoicesByOrderNumber(rows);
+  }
+  return null; // ponytail: 2,000-invoice ceiling — page by number when the list outgrows it
+}
+
+/** The one profit reader for a hydrated order: invoice orders read their invoice. */
+function profitFor(order) {
+  return isInvoiceOrder(order)
+    ? invoiceOrderProfit(order, _invoiceMap?.get(String(order.order_number)) ?? null)
+    : orderProfitFromDetail(order);
+}
 
 function forgetRowDetail(id) {
   if (!id) return;
@@ -217,6 +242,7 @@ function profitCellHtml(row, info) {
     case PROFIT_STATE.NO_ITEMS:
       return `${open('order-profit--none', 'No line items recorded on this order, so there is nothing to cost.')}${MISSING}</span>`;
     case PROFIT_STATE.UNKNOWN: {
+      if (info.invoiceUnknownReason) return `${open('order-profit--none', info.invoiceUnknownReason)}${MISSING}</span>`;
       const n = info.missingCostCount;
       // Two causes, two sentences — see the modal's unknownFootTip for why this
       // must not always blame a missing supplier cost.
@@ -236,7 +262,9 @@ function profitCellHtml(row, info) {
       break;
   }
 
-  const tip = (info.isInvoice
+  const tip = (info.invoiceSource
+    ? 'Take-home from the INVOICE (GST-neutral): its ex-GST total (credits, returns and delivery included) minus its cost (returned goods put back). Invoiced sale paid by bank transfer, so no card fee.'
+    : info.isInvoice
     ? 'Take-home profit (GST-neutral): ex-GST revenue minus ex-GST supplier cost. Invoiced sale paid by bank transfer, so no card fee.'
     : 'Take-home profit (GST-neutral): ex-GST revenue minus ex-GST supplier cost minus Stripe fee (2.65% + $0.30) on the full charged amount.')
     // NO absorbed-courier clause. It is the same parcel as the freight below and
@@ -498,6 +526,11 @@ async function hydrateRowDetail(rows) {
     todo.push(row);
   }
 
+  if (todo.some(isInvoiceOrder)) {
+    _invoiceMap = await loadInvoiceMap();
+    if (ctrl.signal.aborted || !_table) return;
+  }
+
   for (let i = 0; i < todo.length; i += PROFIT_BATCH) {
     if (ctrl.signal.aborted || !_table) return;
     const batch = todo.slice(i, i + PROFIT_BATCH);
@@ -508,7 +541,7 @@ async function hydrateRowDetail(rows) {
       // A detail call we couldn't make is not $0 and not "no cost recorded" — it
       // is a question we failed to ask. Cache it as FAILED so the cell says so.
       const ok = res.status === 'fulfilled' && res.value;
-      _profitCache.set(row.id, ok ? orderProfitFromDetail(res.value) : { state: PROFIT_STATE.FAILED });
+      _profitCache.set(row.id, ok ? profitFor(res.value) : { state: PROFIT_STATE.FAILED });
       // Same response, read a second time for a different question. Note this is
       // NOT a second request — see the header on hydrateRowDetail().
       _sourcingCache.set(row.id, ok ? sourcingFromDetail(res.value) : { state: SOURCING_STATE.FAILED });
@@ -2804,6 +2837,12 @@ async function openOrderModal(order) {
     orderStatus: o.status,
   });
 
+  // ERR-411: the profit note reads the invoice list; opened before the list hydrated ⇒ load it now.
+  if (AdminAuth.isOwner() && isInvoiceOrder(o) && !_invoiceMap) {
+    _invoiceMap = await loadInvoiceMap();
+    if (_activeModal !== modal) return;
+  }
+
   // `events` is passed THROUGH, null and all — see the timeline's null branch.
   // `events || []` here is what made a failed history look like an empty one.
   buildOrderModalContent(modal, o, events, breakdown, { detailLoadFailed, deleteRight, sentInfo, trackInfo });
@@ -3286,8 +3325,23 @@ function buildOrderModalContent(modal, o, events, breakdown, { detailLoadFailed 
       </div>`;
   }
 
+  // ERR-411: the order copy of an invoice drops its credit / return lines, so the breakdown above
+  // can disagree with the invoice. Say so, with the invoice's own figure (the one the list shows).
+  let invoiceNote = '';
+  if (showCost && isInvoiceOrder(o)) {
+    const inv = invoiceOrderProfit(o, _invoiceMap?.get(String(o.order_number)) ?? null);
+    if (inv.state === PROFIT_STATE.OK
+      && (profitInfo.netProfit == null || Math.abs(inv.netProfit - profitInfo.netProfit) > 0.01)) {
+      invoiceNote = `<p class="admin-dash-note--alert" style="margin:0 0 8px">${esc(o.order_number)} has credit or return lines this order copy does not list.
+        The invoice's take-home is <strong>${formatPrice(inv.netProfit)}</strong> (the figure in the Orders list).
+        The breakdown below covers the sale lines only.</p>`;
+    } else if (inv.state === PROFIT_STATE.UNKNOWN && inv.invoiceUnknownReason) {
+      invoiceNote = `<p class="admin-dash-note--alert" style="margin:0 0 8px">${esc(inv.invoiceUnknownReason)}</p>`;
+    }
+  }
+
   // Top-right meta column: Profit Breakdown for owners, order dates otherwise.
-  const metaRight = profitBreakdownInner || profitUnknownInner || datesRows;
+  const metaRight = invoiceNote + (profitBreakdownInner || profitUnknownInner || datesRows);
   const metaSection = `<div class="om-meta-grid${metaMiddle ? ' om-meta-grid--3col' : ''}"><div>${metaLeft}</div>${metaMiddle ? `<div>${metaMiddle}</div>` : ''}<div>${metaRight}</div></div>`;
 
   // Financial breakdown section (from order-breakdown endpoint)

@@ -23,7 +23,7 @@
  *     cost. GST paid to the supplier is reclaimed, so it never reduces profit.
  *   - Invoiced sales settle by bank transfer, so there is NO processor fee.
  */
-import { computeOrderProfit, NO_PAYMENT_FEES, GST_RATE } from './profitability.js';
+import { GST_RATE } from './profitability.js';
 
 const num = (n) => { const v = Number(n); return Number.isFinite(v) ? v : 0; };
 /**
@@ -122,6 +122,15 @@ export function manualCostOrNull(v) {
  */
 export function lineSupplierCost(l) {
   const raw = l?.supplier_cost_excl_gst ?? l?.supplierCost;
+  // A RETURN line (ERR-411) is a credit whose goods came back: its cost box holds what we get
+  // back PER UNIT (the supplier's credit, or our cost when it went back on the shelf), as a
+  // positive figure — the backend stores abs() of it in invoice_credit_returns (mig 235). The
+  // "credit line costs 0" rule below must not erase it. Blank ⇒ unknown here; the backend then
+  // falls back to the product's cost_price on save.
+  if (isReturnLine(l)) {
+    const v = manualCostOrNull(raw);
+    return v == null ? null : Math.abs(v);
+  }
   // A cost the OPERATOR typed wins over everything — including this rule, and
   // INCLUDING ITS SIGN, which is why it is read through manualCostOrNull rather
   // than costOrNull. Note the test is `cost_source`, not "is there a number
@@ -151,6 +160,14 @@ export function lineSupplierCost(l) {
  */
 export function profitOrNull(v) {
   return finiteOrNull(v);
+}
+
+/**
+ * Is this line a RETURN — a credit line whose goods came back (`return_to_stock`, mig 235)?
+ * Reads both shapes. Today the backend knows one destination, 'stock'.
+ */
+export function isReturnLine(l) {
+  return (l?.returnTo ?? l?.return_to ?? (l?.return_to_stock === true ? 'stock' : null)) === 'stock';
 }
 
 /** Ex-GST revenue for one line: qty × sell price. */
@@ -183,28 +200,42 @@ export function computeInvoiceTotals(d) {
  */
 export function computeInvoiceCogs(d) {
   const rows = (d?.lines || []).filter((l) => (l?.code || '').trim() || (l?.description || '').trim());
+  // THE BACKEND'S RULE (standaloneInvoiceService.computeInvoiceProfit, handoff 30 Nov §4), so the
+  // editor's margin equals the list's `profit_excl_gst` (ERR-411):
+  //   sale line (qty > 0 AND line total ≥ 0) → + qty × its cost;
+  //   return line (goods came back)          → − qty × what we get back per unit;
+  //   any other credit line (a discount, a negative quantity) → no cost at all.
+  // One deliberate difference, in the LOUD direction: an uncoded sale line with no cost (custom
+  // item, freight) is unknown here, where the backend counts it as pure margin.
   let costExGst = 0;
   let unknownLines = 0;
+  let unknownReturns = 0;
   for (const l of rows) {
-    const c = lineCostExGst(l);
-    if (c == null) unknownLines += 1;
-    else costExGst += c;
+    const qty = num(l?.qty);
+    if (qty > 0 && lineRevenueExGst(l) >= 0) {
+      const c = lineSupplierCost(l);
+      if (c == null) unknownLines += 1;
+      else costExGst += qty * c;
+    } else if (isReturnLine(l)) {
+      const back = lineSupplierCost(l);
+      if (back == null || back === 0) { unknownLines += 1; unknownReturns += 1; } else costExGst -= qty * back;
+    }
   }
-  return { costExGst: round2(costExGst), unknownLines, allKnown: rows.length > 0 && unknownLines === 0 };
+  return { costExGst: round2(costExGst), unknownLines, unknownReturns, allKnown: rows.length > 0 && unknownLines === 0 };
 }
 
 /**
  * Net profit on an invoiced sale, or null when any line's cost is unknown.
  *
- * Bank transfer, so NO_PAYMENT_FEES — no Stripe 2.65% + $0.30. Freight rides in
- * as shippingExGst so the shape is identical to an order's, which is what lets
- * the backend fold invoices into orders later without the math changing.
+ * Bank transfer, so no card fee. The SAME figure as the invoice list's
+ * `profit_excl_gst` (backend rule, ERR-411): freight is not in it.
  */
 export function computeInvoiceProfit(d) {
   const { costExGst, allKnown } = computeInvoiceCogs(d);
   if (!allKnown) return null;
-  const t = computeInvoiceTotals(d);
-  return computeOrderProfit(t.subtotal, costExGst, { shippingExGst: t.freight, ...NO_PAYMENT_FEES });
+  // Backend rule: revenue = Σ line totals (credits included, freight excluded) − cost. A credit
+  // can push it to zero or below; that is a real figure (a loss), not an unknown.
+  return round2(computeInvoiceTotals(d).subtotal - costExGst);
 }
 
 /**
@@ -232,6 +263,7 @@ export function normalizeInvoice(recOrDraft) {
       qty: num(l.quantity ?? l.qty ?? 0),
       unitCost,
       costSource,
+      returnTo: isReturnLine(l) ? 'stock' : null,
       // Through lineSupplierCost, not costOrNull: a saved invoice reopened next
       // month, and the analytics overlay reading the same record, must cost its
       // credit lines the way the editor did when it was written.
@@ -239,6 +271,7 @@ export function normalizeInvoice(recOrDraft) {
         unitCost,
         supplierCost: l.supplier_cost_excl_gst ?? l.supplierCost,
         costSource,
+        returnTo: isReturnLine(l) ? 'stock' : null,
       }),
     };
   });
@@ -260,7 +293,8 @@ export function normalizeInvoice(recOrDraft) {
   const hasServerFigures = Object.prototype.hasOwnProperty.call(r, 'profit_excl_gst')
     || Object.prototype.hasOwnProperty.call(r, 'cost_excl_gst');
   const serverProfit = profitOrNull(r.profit_excl_gst);   // number | null (loss allowed)
-  const serverCost = costOrNull(r.cost_excl_gst);          // number | null (>= 0)
+  // Returned goods put back (mig 235) can take cost below zero on a swap: loss-allowed reader.
+  const serverCost = profitOrNull(r.cost_excl_gst);          // number | null (may be < 0)
   const allKnown = hasServerFigures ? (serverProfit !== null) : cogs.allKnown;
 
   // Margin denominator: list rows have no line items, so totals.subtotal is 0. When

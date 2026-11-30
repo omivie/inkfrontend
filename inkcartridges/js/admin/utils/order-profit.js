@@ -548,3 +548,65 @@ export function orderProfitFromDetail(order, opts = {}) {
     breakdown,
   });
 }
+
+/**
+ * An INVOICED sale's take-home, read from the INVOICE, not from its shadow order (ERR-411).
+ *
+ * The backend copies an invoice into `orders` as a shadow order, but only the lines with a product,
+ * qty > 0 and a line total ≥ 0 become order items (`sync_invoice_shadow_order`). A credit, a return
+ * or a swap's returned item never reaches the items, so orderProfitFromDetail() saw the toners on
+ * INV-3296 and not the −$958 credit: +$111.36 in the column for an invoice that lost $836.21.
+ *
+ * The invoice list already carries the backend's own figures (`total_incl_gst`, and
+ * `cost_excl_gst` = sale-line cost minus the cost of returned goods put back, mig 235/236). This
+ * uses the SAME definition as the dashboard: revenue = what the customer is charged, ex GST
+ * (delivery included, credits taken off) − that cost − supplier freight on the shadow order.
+ * There is no card fee: an invoice is paid by bank transfer.
+ *
+ * @param {object} order   the FULL shadow order (AdminAPI.getOrder) — it carries supplier_freight
+ * @param {object|null} invoice  its row from AdminAPI.listInvoices, or null when not found
+ * @returns the same shape as orderProfitFromDetail(), plus `invoiceSource: true` and, when
+ *   unknown, `invoiceUnknownReason`. A missing invoice or a missing cost is UNKNOWN, never the
+ *   shadow order's figure and never $0.
+ */
+export function invoiceOrderProfit(order, invoice) {
+  if (!order || typeof order !== 'object') return result(PROFIT_STATE.FAILED);
+  if (String(order.status || '').toLowerCase() === 'cancelled') return result(PROFIT_STATE.CANCELLED);
+  const base = { isInvoice: true, invoiceSource: true };
+  if (!invoice) {
+    return result(PROFIT_STATE.UNKNOWN, { ...base,
+      invoiceUnknownReason: 'The invoice behind this order did not load, so its credits and returns can’t be counted. UNKNOWN, not $0 — reload to retry.' });
+  }
+  const total = invoice.total_incl_gst == null ? NaN : Number(invoice.total_incl_gst);
+  const cost = invoice.cost_excl_gst == null ? NaN : Number(invoice.cost_excl_gst);
+  if (!Number.isFinite(total) || !Number.isFinite(cost)) {
+    return result(PROFIT_STATE.UNKNOWN, { ...base,
+      invoiceUnknownReason: `A line on INV-${invoice.invoice_number} has no cost recorded, so profit can’t be computed. UNKNOWN, not $0 — add the cost on the invoice.` });
+  }
+  const revenueExGst = total / (1 + GST_RATE);
+  const freight = supplierFreightForOrder(order);
+  const freightExGst = freight.applies === true ? (Number(freight.amount_ex_gst) || 0) : 0;
+  const netProfit = Math.round((revenueExGst - cost - freightExGst) * 100) / 100;
+  return result(PROFIT_STATE.OK, {
+    ...base,
+    netProfit,
+    netMarginPct: revenueExGst > 0 ? (netProfit / revenueExGst) * 100 : null,
+    totalRevenueExGst: revenueExGst,
+    totalCostExGst: cost,
+    supplierFreightApplies: freight.applies === true,
+    supplierFreightUnknown: freight.unknown === true,
+    supplierFreightSuppliers: Array.isArray(freight.suppliers) ? freight.suppliers.slice() : [],
+    supplierFreightCeiling: freightCeilingReason(freight) != null,
+    supplierFreightCeilingReason: freightCeilingReason(freight),
+    supplierFreightAbsent: freight.absent === true,
+  });
+}
+
+/** `INV-<n>` → that invoice's list row. One map per load, so a page of orders costs one list call. */
+export function invoicesByOrderNumber(rows) {
+  const map = new Map();
+  for (const r of Array.isArray(rows) ? rows : []) {
+    if (r && r.invoice_number != null) map.set(`INV-${r.invoice_number}`, r);
+  }
+  return map;
+}

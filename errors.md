@@ -40,6 +40,44 @@ since `.claude/` is gitignored and absent in a fresh clone — that ERR-126+ app
 describing the same incident.
 
 ---
+## ERR-411 — A returned item on an invoice counted as a pure loss, and the Orders Profit column ignored invoice credits entirely — **FIXED (frontend), store credit ledger pending** (2026-11-30)
+
+**Symptom (owner, 30 Nov).** The Orders Profit column for November added up to ~$1,278; the dashboard said −$811.53 net.
+
+**Measured (live, read-only).** The column summed to $1,266.43 over 54 orders. Of the gap, $947.57 was one invoice. **INV-3296** has 4 toners (sell $1,093.40, cost $971.61) and a −$958 "HP 72 credit for 7 × #72" line. The customer returned the cartridges, and the supplier gave us the same $958 credit. The invoice really made −$836.21 as entered (the credit had cost 0). The column showed **+$111.36** because:
+- the shadow order holds only lines with a product, qty > 0 and a line total ≥ 0 (`sync_invoice_shadow_order.sql:176`), so the credit never reached the order items;
+- `orderProfitFromDetail` then recomputed profit from those items.
+
+The rest of the gap: bills $1,085.86, the refunded order 2026110601 (−$62.05), and the Stripe fee rule (+$17.51). That reconciles to −$811.53 within 1¢.
+
+**Second cause.** A credit for goods that came BACK reversed no cost. Mig 235 (`return_to_stock`, live 29 Nov) can put the cost back, but the FE never sent the flag, so every full PUT (including the Paid toggle) wrote it false. Same for INV-3289 (swap: 2 × DR2225 returned, −$283.70 as entered) and INV-3276. The editor also ran its own rule: a negative QUANTITY reversed cost in the editor but not on the server, and a credited-to-zero invoice showed "—" where the list showed a loss.
+
+**Fix (FE).**
+- `order-profit.js` `invoiceOrderProfit(order, invoiceRow)`: an invoice order's take-home = `total_incl_gst`/1.15 − the invoice list's `cost_excl_gst` (returns put back) − supplier freight on the shadow order. A missing invoice or cost is UNKNOWN with a reason, never the shadow figure.
+- `orders.js`: `profitFor()` is the one reader; the invoice list is loaded once per hydrate (`loadInvoiceMap`, null on any failed page). The order modal shows an alert with the invoice's figure when it differs from the item breakdown.
+- `invoice-math.js` follows the backend rule (handoff 30 Nov §4), checked against `standaloneInvoiceService.computeInvoiceProfit`:
+  - sale lines (qty > 0, total ≥ 0) add cost;
+  - return lines subtract qty × what came back;
+  - other credit lines add no cost;
+  - profit = Σ line totals − cost (freight out, a loss is a number).
+  - One loud difference kept: an uncoded sale line with no cost is unknown here.
+- `invoices.js` editor:
+  - **Return / swap** button, and a **Goods came back** tick on credit lines with a product code (disabled when linked to an order). The cost box becomes "we get back, each".
+  - Checks before save mirror the server's: code, whole qty > 0, price < 0, no order link.
+  - `CREDIT_RETURN_UNKNOWN_PRODUCT` / `_LINE_INVALID` / `_SOURCE_LINKED` are translated in `saveErrorMessage`.
+  - `return_to_stock` is round-tripped in `buildPayload` and `draftFromInvoice`.
+
+**Not fixed by code (owner data).** INV-3296's credit is a CUSTOM line (no product code), so it cannot be ticked. It needs re-entering as Return lines with the HP 72 product codes. INV-3289 and INV-3276 can be ticked as they are.
+
+**Verified.** `tests/admin-invoice-order-profit-dec2026.test.js` (16; uses the live INV-3296/3289 numbers; 10 failed on the old code). Full suite 7,529 pass, 0 fail, 19 skipped (the same 19 at HEAD). Browser (localhost, live API, writes blocked):
+- Orders shows INV-3296 at −$846.64 (−$836.21 less $10.43 freight).
+- Ticking INV-3289's DR2225 line at $160/unit moves the margin from −$283.70 to +$36.30.
+
+**Pending.** Phase C: store credit ledger (customers and suppliers). Needs a backend migration and the owner's go.
+
+**Files.** `js/admin/utils/order-profit.js`, `js/admin/pages/orders.js`, `js/admin/utils/invoice-math.js`, `js/admin/pages/invoices.js`, `css/admin.css`, `js/admin/app.js` (APP_VERSION), `html/admin/*.html` (tokens), tests.
+
+---
 ## ERR-410 — A refused coupon stayed on the cart and every new Pay was refused the same way, with no button to drop it — **FIXED (frontend)** (2026-11-30)
 
 **Context.** Backend `88f7b2d` (live 29 Nov 01:39 UTC) now counts a promo use inside `POST /api/orders`. Two new codes: `PROMO_COUPON_ALREADY_USED` (409) and `PROMO_COUPON_UNAVAILABLE` (503). `DUPLICATE_REQUEST` gained a case, and `PROMO_COUPON_LIMIT_REACHED` / `PENDING_PAYMENT_IN_PROGRESS` can now come back on a coupon checkout (`inbox/backend-update-2026-11-29.md` §1). **A refusal leaves the coupon on the cart**, so the shopper is refused again and again until they remove it.

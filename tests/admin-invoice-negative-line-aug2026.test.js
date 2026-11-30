@@ -170,15 +170,18 @@ test('§1 a credit needs no line above it — a pure credit note is a real docum
   assert.deepEqual(plain(validateInvoice(d)), [], 'order of lines is the operator’s business');
 });
 
-test('§1 a NEGATIVE quantity is legal — it is how a RETURN is modelled', () => {
-  // The shape that keeps the margin honest: -1 × $60 sell at $40 cost reverses
-  // revenue AND cost together, moving profit by the original $20 margin. Booking
-  // it as 1 × -$60 would subtract the revenue but still ADD the $40 cost and
-  // report a $100 loss on a $60 refund.
-  const ret = { code: 'GTN251BK', description: 'Returned toner', qty: -1, unitCost: 60, supplierCost: 40, costSource: 'manual' };
-  assert.deepEqual(plain(validateInvoice(draftWith([{ ...GOODS, unitCost: 200 }, ret]))), []);
-  assert.equal(computeInvoiceTotals({ lines: [ret], freight: 0 }).subtotal, -60);
-  assert.equal(computeInvoiceCogs({ lines: [ret] }).costExGst, -40, 'the cost reverses too — that is the whole point');
+test('§1 a NEGATIVE quantity is legal, but it reverses NO cost — a RETURN line does (ERR-411)', () => {
+  // Backend rule since 30 Nov (handoff §4, standaloneInvoiceService.computeInvoiceProfit): cost
+  // counts only on sale lines (qty > 0 AND line total ≥ 0), and goes back down only through a
+  // return line (`return_to_stock`, mig 235). A -1 × $60 line used to reverse its $40 cost in the
+  // editor alone, so the editor and the list disagreed. Now neither reverses it…
+  const neg = { code: 'GTN251BK', description: 'Returned toner', qty: -1, unitCost: 60, supplierCost: 40, costSource: 'manual' };
+  assert.deepEqual(plain(validateInvoice(draftWith([{ ...GOODS, unitCost: 200 }, neg]))), []);
+  assert.equal(computeInvoiceTotals({ lines: [neg], freight: 0 }).subtotal, -60);
+  assert.equal(computeInvoiceCogs({ lines: [neg] }).costExGst, 0, 'the server ignores a credit line\'s cost');
+  // …and the shape that keeps the margin honest is a RETURN: 1 × -$60, goods came back, $40 each.
+  const ret = { code: 'GTN251BK', description: 'Returned toner', qty: 1, unitCost: -60, supplierCost: 40, costSource: 'auto', returnTo: 'stock' };
+  assert.equal(computeInvoiceCogs({ lines: [ret] }).costExGst, -40, 'the cost comes back — that is the whole point');
 });
 
 test('§1 a QUANTITY is a number of either sign, and ZERO is one of them', () => {
@@ -616,14 +619,13 @@ test('§7 the shared row patcher keeps the credit class in sync too', () => {
   assert.match(PATCH_SRC, /classList\.toggle\(CREDIT_CLASS, linePrice\(line\) < 0\)/);
 });
 
-test('§7 the margin bar does not report a credited-to-zero invoice as "cost unknown"', () => {
-  const body = fnBody(INVOICES, 'function renderCogsPanel(');
-  assert.match(body, /if \(profit == null\)/,
-    'costs known + no positive revenue is its own state, not the unknown-cost one');
-  assert.match(body, /nothing to measure a margin on/);
+test('§7 a credited-to-zero invoice is a real LOSS, not "cost unknown" (ERR-411, backend rule)', () => {
+  // The backend's list reports this invoice at -54 (revenue 0 − cost 54). The editor used to
+  // print "—" because computeOrderProfit refused a zero revenue; now it shows the same loss.
   assert.equal(computeInvoiceProfit({ lines: [{ code: 'A', qty: 1, unitCost: 99, supplierCost: 54 },
-    { code: '', description: 'c', qty: 1, unitCost: -99 }], freight: 0 }), null,
-    'computeOrderProfit refuses a revenue of zero — that is what the branch is for');
+    { code: '', description: 'c', qty: 1, unitCost: -99 }], freight: 0 }), -54);
+  const body = fnBody(INVOICES, 'function renderCogsPanel(');
+  assert.match(body, /t\.subtotal > 0/, 'no margin % on a zero or negative sale value');
 });
 
 // ─── 8. The customer's document ──────────────────────────────────────────────

@@ -141,6 +141,8 @@ function makeSandbox() {
       if (Number(l?.unitCost ?? 0) < 0) return 0;
       return c == null || c === '' ? null : Number(c);
     },
+    // ERR-411: buildPayload round-trips the return flag through this reader.
+    isReturnLine: (l) => (l?.returnTo ?? (l?.return_to_stock === true ? 'stock' : null)) === 'stock',
     computeInvoiceTotals: () => ({ subtotal: 0, gst: 0, total: 0 }),
     computeInvoiceCogs: () => ({}), computeInvoiceProfit: () => ({}),
     normalizeInvoice: (x) => x, invoiceDocRows: () => [],

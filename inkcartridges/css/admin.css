@@ -5579,6 +5579,17 @@ button.order-sent:focus-visible { outline: 2px solid var(--cyan); outline-offset
   font-size: 11.5px; color: var(--text-muted, #6b7280); text-decoration: underline;
 }
 .inv-disc__undo:hover { color: var(--danger, #ef4444); }
+/* "Goods came back" strip under a credit line (ERR-411). Same full-width slot as the discount
+   strip, and swapped on its own while typing — never the inputs (ERR-179). */
+.inv-line__ret {
+  grid-column: 1 / -1;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin: -2px 0 4px; padding-left: 2px; font-size: 11.5px;
+}
+.inv-ret__tick { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: var(--text-muted, #6b7280); }
+.inv-ret__tick input { margin: 0; }
+.inv-line__ret--on .inv-ret__tick { color: var(--text, #111827); font-weight: 600; }
+.inv-ret__note { color: var(--text-muted, #6b7280); }
 
 /* A CUSTOM ITEM's reference box, in the Product Code column. It is NOT a SKU box
    — it takes any text and is never matched against the catalogue — so it must

@@ -29,7 +29,7 @@ import { codesToVerify, applyResolvedCodes, unresolvedLineErrors } from '../util
 import { parseQuickOrderPrefill, flipTargetFrom } from '../utils/quick-order-bridge.js';
 import {
   costOrNull, manualCostOrNull, lineSupplierCost, computeInvoiceTotals, computeInvoiceCogs, computeInvoiceProfit,
-  normalizeInvoice, invoiceDocRows, computeInvoiceVolumeSavings,
+  normalizeInvoice, invoiceDocRows, computeInvoiceVolumeSavings, isReturnLine,
 } from '../utils/invoice-math.js';
 import {
   PRICE_AUTO, PRICE_MANUAL, FREIGHT_CUSTOM, MAX_QUOTE_LINES,
@@ -476,6 +476,10 @@ const blankLine = () => ({
   // reply (applyQuoteToLines' MANUAL branch). A discount kept there would be
   // erased by the very keystroke that created it.
   discountSaving: null, discountNote: '',
+  // A RETURNED item (ERR-411): null = an ordinary line. 'stock' = the backend's
+  // `return_to_stock` (mig 235): the line's cost comes back and genuine stock goes up.
+  // Round-tripped so a re-save never resets it (it used to be dropped from every PUT).
+  returnTo: null,
 });
 
 // A freight / labour / one-off line: description-only BY DESIGN. An empty
@@ -560,6 +564,16 @@ const adjustmentLine = () => ({
   costSource: 'manual',
   priceSource: PRICE_MANUAL,
 });
+
+/**
+ * "Return / swap" (ERR-411): a credit line whose goods CAME BACK — the customer returned them, and
+ * they went back to the supplier or onto our shelf. Pick the product, then the price goes in as a
+ * credit and our cost comes back (`return_to_stock`, mig 235). For a SWAP, add the new item as an
+ * ordinary line underneath: the invoice total is then the difference the customer pays (or, below
+ * zero, what we owe them). The price is MANUAL from birth so the volume ladder never re-prices a
+ * credit back to a sale.
+ */
+const returnLine = () => ({ ...blankLine(), returnTo: 'stock', priceSource: PRICE_MANUAL });
 
 /** Is this line a custom (non-catalogue) item? */
 const isCustomLine = (l) => l?.kind === 'custom';
@@ -680,6 +694,7 @@ function draftFromInvoice(rec) {
     volumePercent: l.volume_discount_percent ?? l.volumePercent ?? null,
     volumeSaving: l.volume_saving_excl_gst ?? l.volumeSaving ?? null,
     volumeQuantity: l.volume_quantity ?? l.volumeQuantity ?? null,
+    returnTo: l.return_to ?? (l.return_to_stock === true ? 'stock' : null),
   })) : [blankLine()];
   d.freight = num(rec.freight_excl_gst ?? rec.freight ?? 0);
   if (rec.footer) d.footer = { ...d.footer, ...rec.footer };
@@ -865,6 +880,7 @@ function buildPayload(d) {
       // measures whether that happened rather than assuming it.
       discount_saving_excl_gst: l.discountSaving ?? null,
       discount_note: (l.discountNote || '').trim() || null,
+      return_to_stock: isReturnLine(l),
     })),
     freight_excl_gst: round2(num(d.freight)),
     footer: d.footer,
@@ -2168,7 +2184,12 @@ function onFormInput(e) {
   } else if (t.dataset.line != null && t.dataset.lfield) {
     const i = +t.dataset.line;
     const f = t.dataset.lfield;
-    if (_draft.lines[i]) {
+    if (_draft.lines[i] && f === 'returnTo') {
+      // The "goods came back" tick (ERR-411). A checkbox, so a full re-render is safe here (no
+      // caret to lose); it changes the cost box's meaning, placeholder and the row note.
+      _draft.lines[i].returnTo = t.checked ? 'stock' : null;
+      renderLines();
+    } else if (_draft.lines[i]) {
       _draft.lines[i][f] = t.value;
       // Typing a cost promotes the line to a manual override; clearing the box
       // hands it back to auto (and back to "unknown" until a product is picked).
@@ -2196,6 +2217,15 @@ function onFormInput(e) {
       // the free-shipping goods total is. All three are worth a re-quote.
       // The cost moves the quote's margin (item 49), so it re-quotes too.
       if (f === 'code' || f === 'qty' || f === 'unitCost' || f === 'supplierCost') scheduleQuote();
+      // The "Goods came back" strip says qty × what we get back — keep it true while typing by
+      // swapping only the strip, never the input under the caret (ERR-179).
+      if (f === 'qty' || f === 'unitCost' || f === 'supplierCost') {
+        const rowEl = t.closest('.inv-line');
+        const html = lineReturnRow(_draft.lines[i], i);
+        const strip = rowEl?.querySelector('.inv-line__ret');
+        if (strip) strip.outerHTML = html;
+        else if (html) rowEl?.querySelector('.inv-line__disc')?.insertAdjacentHTML('afterend', html);
+      }
     }
   } else if (t.matches('[data-freight-option]')) {
     onFreightOptionPick(t.value);
@@ -2246,6 +2276,19 @@ function addAdjustmentLine() {
   renderLines();
   refreshPreview();
   focusLineField(i, 'unitCost');
+}
+
+/** "Return / swap" — same pristine-row rule; focus the product code so the picker opens. */
+function addReturnLine() {
+  const only = _draft.lines.length === 1 ? _draft.lines[0] : null;
+  const pristine = !!only && !(only.code || '').trim() && !(only.description || '').trim()
+    && !(only.ref || '').trim() && !num(only.unitCost);
+  if (pristine) _draft.lines[0] = returnLine();
+  else _draft.lines.push(returnLine());
+  const i = _draft.lines.length - 1;
+  renderLines();
+  refreshPreview();
+  focusLineField(i, 'code');
 }
 
 /**
@@ -2458,6 +2501,7 @@ function onFormClick(e) {
   else if (act === 'add-shipping') { addShippingLine(); }
   else if (act === 'add-custom') { addCustomLine(); }
   else if (act === 'add-adjustment') { addAdjustmentLine(); }
+  else if (act === 'add-return') { addReturnLine(); }
   else if (act === 'make-custom') { makeLineCustom(+e.target.closest('[data-line]').dataset.line); }
   else if (act === 'open-discount') { setDiscountOpen(+e.target.closest('[data-line]').dataset.line, true); }
   else if (act === 'close-discount') { setDiscountOpen(+e.target.closest('[data-line]').dataset.line, false); }
@@ -2683,6 +2727,19 @@ function validateInvoice(d) {
       // actually wrong; 0 and negatives are both legitimate amounts.
       if (!isPricedAmount(l.unitCost))
         errs.push({ line: i, lfield: 'unitCost', msg: `Line ${i + 1}: unit price required` });
+      // A RETURN (ERR-411): the server refuses it unless it has a product code, a whole quantity
+      // above 0 and a negative line total, on an invoice NOT linked to an order (mig 235).
+      if (isReturnLine(l)) {
+        const q = num(l.qty);
+        if (d.source_order_id)
+          errs.push({ line: i, lfield: 'code', msg: `Line ${i + 1}: this invoice is linked to an order, so a return can’t be recorded on it — remove the order link, or untick “Goods came back”` });
+        else if (!(l.code || '').trim() || l.kind === 'shipping' || isCustomLine(l))
+          errs.push({ line: i, lfield: 'code', msg: `Line ${i + 1}: a returned item needs its product code — pick the product that came back` });
+        if (!(q > 0 && Number.isInteger(q)))
+          errs.push({ line: i, lfield: 'qty', msg: `Line ${i + 1}: a return needs a whole quantity above 0 — the number of units that came back` });
+        else if (!(num(l.unitCost) < 0))
+          errs.push({ line: i, lfield: 'unitCost', msg: `Line ${i + 1}: a return’s price is a credit — type it below 0` });
+      }
     });
   }
 
@@ -3005,6 +3062,15 @@ function saveErrorMessage(err) {
   } else if (err?.code === 'SOURCE_ORDER_LOOKUP_FAILED') {
     add('Nothing was saved — the server couldn’t check the linked order just now. Try again in a moment.');
   }
+  // ERR-411 — mig 235's three return refusals (handoff 30 Nov §4). The server's sentence names
+  // the line; ours says what to do. Nothing was saved: the whole write rolls back.
+  if (err?.code === 'CREDIT_RETURN_UNKNOWN_PRODUCT') {
+    add('Nothing was saved. A “Goods came back” line needs a product code from the catalogue — pick the product, or untick it.');
+  } else if (err?.code === 'CREDIT_RETURN_LINE_INVALID') {
+    add('Nothing was saved. A “Goods came back” line needs a whole quantity above 0 and a price below 0.');
+  } else if (err?.code === 'CREDIT_RETURN_SOURCE_LINKED') {
+    add('Nothing was saved. This invoice is linked to an existing order, so a return can’t be recorded on it — remove the order link, or untick “Goods came back”.');
+  }
   add(err?.details?.reason);
   // `details` also arrives as a bare array (or `details.errors`) for multi-field
   // validation failures — surface those instead of dropping them on the floor.
@@ -3261,6 +3327,7 @@ function editorBodyHtml(d) {
           <button class="admin-btn admin-btn--ghost admin-btn--sm" data-form-action="add-custom" title="Invoice something that isn't in the catalogue \u2014 a refurbished unit, a one-off machine, a service. You give it your own reference.">${icon('plus', 13, 13)} Add custom item</button>
           <button class="admin-btn admin-btn--ghost admin-btn--sm" data-form-action="add-shipping" title="Bill for freight without a product \u2014 NZ or international">${icon('plus', 13, 13)} Add shipping charge</button>
           <button class="admin-btn admin-btn--ghost admin-btn--sm" data-form-action="add-adjustment" title="Take money off (a refund \u2014 type a negative amount, e.g. -50) or add an extra charge (positive). Amount is excl. GST; GST is added on top.">${icon('plus', 13, 13)} Add credit / adjustment</button>
+          <button class="admin-btn admin-btn--ghost admin-btn--sm" data-form-action="add-return" title="The customer sent goods back. Pick the product: its price comes off as a credit and our cost comes back. For a swap, add the new item as a normal line too \u2014 the total is then the difference.">${icon('plus', 13, 13)} Return / swap</button>
         </div>
         <div class="inv-freight" id="inv-freight">
           <label class="inv-field inv-field--freight"><span class="inv-field__label">Freight — 0 shows as “Free”${gstSub(GST_EXCL)}</span>
@@ -3300,6 +3367,7 @@ function editorBodyHtml(d) {
  * actually needs.
  */
 function costPlaceholder(l) {
+  if (isReturnLine(l)) return 'we get back, each';           // ERR-411: the cost that comes back
   if (num(l?.unitCost) < 0) return '0.00 \u2014 credit';   // a credit has no goods behind it
   if (l?.kind === 'shipping') return 'courier cost';
   if (isCustomLine(l)) return 'needs a cost';
@@ -3426,6 +3494,32 @@ function repaintLineNotes() {
  * That is what keeps the customer's document and the stored invoice identical —
  * there is only ever one price, and `unit_cost_excl_gst` is already it.
  */
+/**
+ * "Goods came back" (ERR-411) — the strip under a CREDIT line. Ticked, the line is a return:
+ * `return_to_stock` (mig 235) puts our cost back on the invoice's issue date — qty × what we get
+ * back per unit (the cost box; blank ⇒ the product's cost price on save) — and adds the units to
+ * genuine stock until the next supplier feed import. The backend allows it only on a credit line
+ * with a product code and a whole quantity above 0, never on an invoice linked to an order.
+ */
+function lineReturnRow(l, i) {
+  const ret = isReturnLine(l);
+  const credit = num(l.qty) * num(l.unitCost) < 0;
+  if (!ret && (!credit || l.kind === 'shipping' || isCustomLine(l))) return '';
+  const linked = !!_draft?.source_order_id;
+  const box = `<label class="inv-ret__tick" title="${linked
+    ? 'This invoice is linked to an existing order, so the server can&#39;t put a returned cost back here. Remove the order link first.'
+    : 'The customer sent these goods back (and they went back to the supplier or onto our shelf), so our cost comes back too.'}">
+      <input type="checkbox" data-line="${i}" data-lfield="returnTo"${ret ? ' checked' : ''}${linked && !ret ? ' disabled' : ''}> Goods came back</label>`;
+  if (!ret) return `<div class="inv-line__ret">${box}</div>`;
+  const back = lineSupplierCost(l);
+  const qty = num(l.qty);
+  const note = !canSeeCost() ? 'Our cost comes back on save.'
+    : back
+      ? `Our cost comes back: ${esc(String(qty))} × ${esc(money(back))} = ${esc(money(round2(qty * back)))} (the cost box: what the supplier credited us, or our cost if it went back on the shelf).`
+      : 'Type what we get back per unit in the cost box (what the supplier credited us, or our cost). Blank uses the product’s cost price when you save.';
+  return `<div class="inv-line__ret inv-line__ret--on">${box}<span class="inv-ret__note">${note}</span></div>`;
+}
+
 function lineDiscountRow(l, i) {
   const applied = hasManualDiscount(l);
   if (!applied && !l.discountOpen) {
@@ -3699,11 +3793,12 @@ function renderLines() {
     <div class="inv-line${showCost ? '' : ' inv-line--nocost'}${ship ? ' inv-line--shipping' : ''}${custom ? ' inv-line--custom' : ''}" data-line="${i}">
       ${codeCell}
       ${descCell}
-      <input class="admin-input${num(l.qty) < 0 ? ' inv-line__price--credit' : ''}" type="number" step="1" data-line="${i}" data-lfield="qty" value="${escA(l.qty)}" title="A NEGATIVE quantity is a RETURN — it reverses this line's revenue AND its cost together, so the margin stays honest.">
+      <input class="admin-input${num(l.qty) < 0 ? ' inv-line__price--credit' : ''}" type="number" step="1" data-line="${i}" data-lfield="qty" value="${escA(l.qty)}" title="Units. For goods the customer sent back, use Return / swap (or tick &#39;Goods came back&#39; on a credit line) so our cost comes back too — a negative quantity takes the money off but NOT the cost.">
       <input class="admin-input${l.priceSource === PRICE_MANUAL ? ' inv-line__price--manual' : ''}${num(l.unitCost) < 0 ? ' inv-line__price--credit' : ''}" type="number" step="0.01" data-line="${i}" data-lfield="unitCost" value="${escA(l.unitCost)}" title="A NEGATIVE price is a credit line — money off, printed as its own row on the customer&#39;s invoice.">
       ${costCell}
       <button class="admin-btn admin-btn--ghost admin-btn--sm inv-line__rm" data-form-action="remove-line" title="Remove line">${icon('trash', 12, 12)}</button>
       ${lineDiscountRow(l, i)}
+      ${lineReturnRow(l, i)}
       ${lineQuoteNote(l, i)}
     </div>`;
   }).join('');
@@ -3731,11 +3826,14 @@ function renderLines() {
         const keepManual = prev.costSource === 'manual'
           && manualCostOrNull(prev.supplierCost) != null
           && prev.code === sku;
+        // A RETURN row keeps being one, and its price goes in as a CREDIT (ERR-411).
+        const isRet = isReturnLine(prev);
         _draft.lines[i] = {
           code: sku,
           description: p.name || p.product_name || '',
           qty: prev.qty || 1,
-          unitCost: ex,
+          unitCost: isRet ? -Math.abs(ex) : ex,
+          returnTo: isRet ? 'stock' : null,
           supplierCost: keepManual ? prev.supplierCost : productCostExGst(p),
           costSource: keepManual ? 'manual' : 'auto',
           // A freshly picked product is ours to price, so the quote may replace
@@ -3744,7 +3842,8 @@ function renderLines() {
           // never blank or stale while a request is in flight. Deleting it in
           // favour of "wait for the server" would be removing a working fallback,
           // which is a behaviour change and not a cleanup (ERR-158).
-          priceSource: PRICE_AUTO,
+          // A return's credit is authored, never re-priced by the ladder (ERR-411).
+          priceSource: isRet ? PRICE_MANUAL : PRICE_AUTO,
           volumePercent: null, volumeSaving: null, volumeQuantity: null,
         };
         renderLines(); refreshPreview(); scheduleQuote();
@@ -3766,7 +3865,7 @@ function renderCogsPanel() {
   const host = _editorRefs?.drawer.body.querySelector('#inv-cogs');
   if (!host) return;
   if (!canSeeCost()) { host.innerHTML = ''; return; }
-  const { costExGst, unknownLines, allKnown } = computeInvoiceCogs(_draft);
+  const { costExGst, unknownLines, unknownReturns, allKnown } = computeInvoiceCogs(_draft);
   const profit = computeInvoiceProfit(_draft);
   const t = computeTotals(_draft);
   const marginPct = (profit != null && t.subtotal > 0) ? (profit / t.subtotal) * 100 : null;
@@ -3775,20 +3874,7 @@ function renderCogsPanel() {
     host.innerHTML = `<div class="inv-cogs inv-cogs--unknown">
       <span class="inv-cogs__label">Internal margin</span>
       <span class="inv-cogs__val">—</span>
-      <span class="inv-cogs__note">${n ? `${n} line${n === 1 ? '' : 's'} missing a cost` : 'add a line item'}</span>
-    </div>`;
-    return;
-  }
-  // Costs ARE known, but computeOrderProfit refuses a revenue of zero or less
-  // (profitability.js), so `profit` is null and the ordinary bar would render
-  // "Cost of goods $X · Gross profit —" — which reads as "we don't know the
-  // cost" when the real answer is that there is no sale value to take a margin
-  // on. Credit lines are how an invoice reaches that state, so say it plainly.
-  if (profit == null) {
-    host.innerHTML = `<div class="inv-cogs inv-cogs--unknown">
-      <span class="inv-cogs__label">Internal margin</span>
-      <span class="inv-cogs__val">&mdash;</span>
-      <span class="inv-cogs__note">Cost of goods ${esc(money(costExGst))} &middot; nothing to measure a margin on &mdash; the credits cancel the charges</span>
+      <span class="inv-cogs__note">${n ? `${n} line${n === 1 ? '' : 's'} missing a cost${unknownReturns ? ` (${unknownReturns} return${unknownReturns === 1 ? '' : 's'}: blank uses the product’s cost price when you save)` : ''}` : 'add a line item'}</span>
     </div>`;
     return;
   }
@@ -3796,7 +3882,7 @@ function renderCogsPanel() {
     <span class="inv-cogs__label">Internal margin</span>
     <span class="inv-cogs__val">Cost of goods ${esc(money(costExGst))} · Gross profit ${esc(formatProfitDollars(profit))}</span>
     ${marginBadge(marginPct)}
-    <span class="inv-cogs__note">Bank transfer — no card fee. Never shown to the customer.</span>
+    <span class="inv-cogs__note">Bank transfer — no card fee. Freight not included (same as the invoice list). Never shown to the customer.${t.total < 0 ? ` <strong>We owe the customer ${esc(money(-t.total))} incl. GST</strong> — refund it, or hold it as credit for their next invoice.` : ''}</span>
   </div>`;
 }
 
