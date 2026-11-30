@@ -401,6 +401,142 @@ const AdsRemarketing = {
     },
 };
 
+/* ============================================================================
+ * META (FACEBOOK) PIXEL - consent-gated, ships DARK (issue omivie/inkfrontend#2)
+ *
+ * META_PIXEL_ID = '' means DISABLED: init() returns before any DOM or network
+ * work, so there is no request to a facebook domain at all. Set the id to turn
+ * it on; nothing else changes.
+ *
+ * - fbevents.js is requested ONLY after consentAccepted() (same single reader
+ *   as UetTag). On a page where the shopper has not chosen yet, an Accept
+ *   (`consent:change`) loads it; a Decline never does. Every track() call
+ *   no-ops while window.fbq does not exist, so nothing can queue before consent.
+ * - Placed ABOVE UetTag and Ga4Ecommerce: the UET and GA4 suites slice this
+ *   file from those markers (one 'NZD' literal in UET, one gtag('event' below).
+ * - THE DOOR: ViewContent / AddToCart / InitiateCheckout ride
+ *   Ga4Ecommerce._emit (every GA4 funnel event already passes it once, after
+ *   its one-shot guard), so no call site changes. Purchase is the exception:
+ *   it only exists on the confirmation page, after markConversion()'s three
+ *   guards, so it has one call site there (like UetTag.purchase).
+ * - content_ids are SKUs (the catalog feed's `id`). Value is GST-inclusive NZD,
+ *   the same figure GA4/UET get. A TEST-/ADMIN- SKU or a test order is never sent.
+ * - Purchase carries eventID = order number so a later Conversions API event
+ *   deduplicates against it.
+ * - TO GO LIVE: set the id AND, in the same commit, name Meta in the
+ *   consent-banner.js body + legal-config.js vendor row (+ the backend
+ *   legalContent twin). tests/meta-pixel-dec2026.test.js fails otherwise.
+ * ========================================================================== */
+const META_PIXEL_ID = '';
+
+const MetaPixel = {
+    PIXEL_ID: META_PIXEL_ID,
+    CURRENCY: 'NZD',
+    SRC: 'https://connect.facebook.net/en_US/fbevents.js',
+    // GA4 funnel event name -> Meta standard event.
+    EVENTS: { view_item: 'ViewContent', add_to_cart: 'AddToCart', begin_checkout: 'InitiateCheckout' },
+
+    init() {
+        try {
+            if (typeof window === 'undefined' || typeof document === 'undefined') {
+                return { loaded: false, reason: 'no-dom' };
+            }
+            if (location.pathname.startsWith('/admin')) return { loaded: false, reason: 'admin' };
+            if (!this.PIXEL_ID) return { loaded: false, reason: 'no-pixel-id' };
+            if (!consentAccepted()) return { loaded: false, reason: 'no-consent' };
+            if (window.fbq) return { loaded: false, reason: 'already-loaded' };
+
+            // Meta's documented queue stub: calls made before fbevents.js arrives
+            // are replayed by it, so a fast purchase is not lost to a slow script.
+            const fbq = function () {
+                if (fbq.callMethod) fbq.callMethod.apply(fbq, arguments);
+                else fbq.queue.push(arguments);
+            };
+            fbq.push = fbq;
+            fbq.loaded = true;
+            fbq.version = '2.0';
+            fbq.queue = [];
+            window.fbq = fbq;
+            if (!window._fbq) window._fbq = fbq;
+
+            const s = document.createElement('script');
+            s.src = this.SRC;
+            s.async = true;
+            (document.head || document.documentElement).appendChild(s);
+
+            fbq('init', this.PIXEL_ID);
+            fbq('track', 'PageView');
+            return { loaded: true };
+        } catch (err) {
+            if (typeof DebugLog !== 'undefined') DebugLog.warn('Meta Pixel load failed (non-fatal):', err);
+            return { loaded: false, reason: 'threw' };
+        }
+    },
+
+    /** Test-catalogue SKUs (TEST- / ADMIN- are reserved) never reach an ad platform. */
+    _isTestSku(sku) {
+        return /^(TEST|ADMIN)-/i.test(sku);
+    },
+
+    /**
+     * @param {string} name - Meta standard event.
+     * @param {string[]} skus
+     * @param {number} [value] - omitted unless a real figure (never an invented 0).
+     * @param {object} [opts] - `{ eventID }`.
+     */
+    track(name, skus, value, opts) {
+        try {
+            if (typeof window === 'undefined' || typeof window.fbq !== 'function') {
+                return { sent: false, reason: 'no-pixel' };
+            }
+            const ids = (Array.isArray(skus) ? skus : [])
+                .map(cleanText).filter(Boolean);
+            if (!ids.length) return { sent: false, reason: 'no-sku' };
+            if (ids.some(this._isTestSku)) return { sent: false, reason: 'test-sku' };
+
+            const params = { content_type: 'product', content_ids: ids, currency: this.CURRENCY };
+            if (hasMoney(value)) params.value = value;
+            if (opts && opts.eventID) window.fbq('track', name, params, { eventID: opts.eventID });
+            else window.fbq('track', name, params);
+            return { sent: true };
+        } catch (err) {
+            if (typeof DebugLog !== 'undefined') DebugLog.warn('Meta ' + name + ' failed (non-fatal):', err);
+            return { sent: false, reason: 'threw' };
+        }
+    },
+
+    /** The door: called from Ga4Ecommerce._emit with the GA4 name + params. */
+    fromGa4(eventName, params) {
+        const name = this.EVENTS[eventName];
+        if (!name || !params) return { sent: false, reason: 'not-mirrored' };
+        const skus = (Array.isArray(params.items) ? params.items : []).map((i) => i && i.item_id);
+        return this.track(name, skus, readMoney(params.value));
+    },
+
+    /**
+     * Call ONLY from order-confirmation-page.js markConversion(), after its
+     * payment / once-per-order guards. @param {object} order `{ total, orderNumber,
+     * items, is_test_order, testMode }`
+     */
+    purchase(order) {
+        if (!order || typeof order !== 'object') return { sent: false, reason: 'no-payload' };
+        if (order.is_test_order || order.testMode) return { sent: false, reason: 'test-order' };
+        const orderNumber = cleanText(String(order.orderNumber == null ? '' : order.orderNumber));
+        if (!orderNumber) return { sent: false, reason: 'no-order-number' };
+        const skus = (Array.isArray(order.items) ? order.items : []).map((i) => i && i.sku);
+        return this.track('Purchase', skus, readMoney(order.total), { eventID: orderNumber });
+    },
+};
+
+if (typeof window !== 'undefined') window.MetaPixel = MetaPixel;
+
+/* No consent yet => wait for an Accept on THIS page; a Decline never loads it. */
+if (MetaPixel.init().reason === 'no-consent' && typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('consent:change', function (e) {
+        if (e && e.detail && e.detail.accepted) MetaPixel.init();
+    });
+}
+
 /* ════════════════════════════════════════════════════════════════════════════
  * REAL-USER CORE WEB VITALS → GA4 (latency follow-up to ERR-282)
  *
@@ -1061,6 +1197,8 @@ const Ga4Ecommerce = {
 
     /** Send one event to the one property. Never throws. */
     _emit(eventName, params) {
+        // Meta Pixel rides this door (consent-gated, dark while its id is empty).
+        if (typeof MetaPixel !== 'undefined') MetaPixel.fromGa4(eventName, params);
         if (typeof gtag !== 'function') return false;
         gtag('event', eventName, Object.assign({
             send_to: GA4.PROPERTY,

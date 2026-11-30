@@ -179,6 +179,10 @@
                 });
             }
 
+            // Meta Pixel purchase: same guards, eventID = order number (CAPI dedup).
+            // Skips test orders itself.
+            if (!paidNothing && typeof MetaPixel !== 'undefined') MetaPixel.purchase(order);
+
             // First-party funnel bottom — `checkout_completed` in
             // cart_analytics_events. order-confirmation.html did not load
             // cart-analytics.js before this change, so a call here would have
@@ -323,6 +327,7 @@
 
             return {
                 orderNumber: apiOrder.order_number || apiOrder.id,
+                is_test_order: !!apiOrder.is_test_order,
                 email: apiOrder.email || apiOrder.customer_email || apiOrder.guest_email,
                 total: apiOrder.total,
                 subtotal: apiOrder.subtotal,
