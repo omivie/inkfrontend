@@ -35,6 +35,7 @@ import { attachProductAutocomplete } from '../components/product-search.js';
 // markup, the copy, the read and the three states.
 import { forUseInPanelHtml, wireForUseInPanel } from '../utils/for-use-in.js';
 import { csvCell } from '../utils/csv.js';
+import { describeBulkCompatResult } from '../utils/compat-bulk-result.js';
 import {
   typesForCategory, defaultTypeForCategory, previewCodeForSku,
   needsCodeOverride, mergeCodeIntoEffective, normCode, partitionDerivedCodes,
@@ -3723,8 +3724,9 @@ function bindProductModalActions(modal, product) {
         bulkBtn.disabled = true;
         bulkBtn.textContent = 'Applying\u2026';
         try {
-          await AdminAPI.bulkApplyCompatibility(skuPrefix, ids);
-          Toast.success(`Applied to all variants with prefix \u201c${skuPrefix}\u201d`);
+          const result = await AdminAPI.bulkApplyCompatibility(skuPrefix, ids);
+          const { type, text } = describeBulkCompatResult(result, skuPrefix);
+          Toast[type](text, type === 'warning' ? 12000 : undefined);
         } catch (err) {
           Toast.error(`Bulk apply failed: ${err.message}`);
         } finally {

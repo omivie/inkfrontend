@@ -1594,13 +1594,13 @@ function updateBulkBar(selected) {
         : ''
     }</span>
     <div class="admin-bulk-bar__actions">
-      <button class="admin-btn admin-btn--sm admin-btn--danger" data-bulk="delete"${
+      ${AdminAuth.isOwner() ? `<button class="admin-btn admin-btn--sm admin-btn--danger" data-bulk="delete"${
         nothingDeletable || _deleteInFlight ? ' disabled' : ''
-      } title="${esc(actionTitle)}">${esc(actionLabel)}</button>
+      } title="${esc(actionTitle)}">${esc(actionLabel)}</button>` : ''}
       <button class="admin-btn admin-btn--sm admin-btn--ghost" data-bulk="clear">Clear</button>
     </div>
   `;
-  _bulkBar.querySelector('[data-bulk="delete"]').addEventListener('click', bulkDelete);
+  _bulkBar.querySelector('[data-bulk="delete"]')?.addEventListener('click', bulkDelete);
   _bulkBar.querySelector('[data-bulk="clear"]').addEventListener('click', () => {
     if (_table) _table.clearSelection();
     updateBulkBar(new Set());
@@ -3448,13 +3448,18 @@ function buildOrderModalContent(modal, o, events, breakdown, { detailLoadFailed 
   // button at all. "Linked to an invoice / quick order" is the one refusal an
   // owner will actually meet, and hiding the control leaves that fact nowhere to
   // be stated on the very surface showing that order.
-  if (right.deletable) {
+  //
+  // Deleting is owner-only: DELETE /api/admin/orders/:id and the purge are both
+  // super_admin on the backend, so a non-owner gets no delete control, not even
+  // a disabled one.
+  const ownerMayDelete = AdminAuth.isOwner();
+  if (ownerMayDelete && right.deletable) {
     btns.push(`<button class="admin-btn admin-btn--ghost admin-btn--sm" style="color:var(--danger);border-color:var(--danger)" data-action="delete" title="${
       esc(right.method === DELETE_METHOD.PURGE
         ? 'Hard purge — permanent, cascades to line items / invoice links / loyalty / tracking, audit-logged first.'
         : 'Permanently delete this cancelled order.')
     }">${icon('trash', 13, 13)} ${esc(methodVerb(right.method))}</button>`);
-  } else {
+  } else if (ownerMayDelete) {
     btns.push(`<button class="admin-btn admin-btn--ghost admin-btn--sm" data-action="delete-blocked" disabled title="${
       esc(right.hint ? `${right.copy}\n${right.hint}` : right.copy)
     }">${icon('trash', 13, 13)} Delete</button>`);
@@ -4112,20 +4117,14 @@ function openCreateOrderDrawer() {
         <label>Customer Email *</label>
         <input class="admin-input" type="email" name="customer_email" placeholder="email@example.com" required>
       </div>
-      <div class="admin-form-group">
-        <label>Status</label>
-        <select class="admin-select" name="status">
-          <option value="pending">Pending (Invoice sent)</option>
-          <option value="paid">Paid (Already paid)</option>
-        </select>
-      </div>
+      <p style="color:var(--text-muted);font-size:13px;margin:0 0 8px">Saved as a quick order (phone / walk-in). It lists here as a paid order; invoice it from Quick Order.</p>
 
       <div class="admin-detail-block__title" style="margin:16px 0 8px">Line Items</div>
       <div id="line-items">
         <div class="create-order-item" style="display:grid;grid-template-columns:1fr 64px 96px 32px;gap:8px;align-items:start;margin-bottom:8px">
           <input class="admin-input" type="text" name="description" placeholder="Description *" required>
           <input class="admin-input" type="number" name="qty" placeholder="Qty" min="1" value="1" style="text-align:center">
-          <input class="admin-input" type="number" name="unit_price" placeholder="Price" min="0" step="0.01">
+          <input class="admin-input" type="number" name="unit_price" placeholder="Price ex GST" min="0" step="0.01">
           <button type="button" class="admin-btn admin-btn--ghost admin-btn--sm remove-item-btn" style="display:none;padding:6px" title="Remove">${icon('close', 12, 12)}</button>
         </div>
       </div>
@@ -4161,7 +4160,7 @@ function openCreateOrderDrawer() {
     row.innerHTML = `
       <input class="admin-input" type="text" name="description" placeholder="Description *" required>
       <input class="admin-input" type="number" name="qty" placeholder="Qty" min="1" value="1" style="text-align:center">
-      <input class="admin-input" type="number" name="unit_price" placeholder="Price" min="0" step="0.01">
+      <input class="admin-input" type="number" name="unit_price" placeholder="Price ex GST" min="0" step="0.01">
       <button type="button" class="admin-btn admin-btn--ghost admin-btn--sm remove-item-btn" style="padding:6px" title="Remove">${icon('close', 12, 12)}</button>
     `;
     row.querySelector('.remove-item-btn').addEventListener('click', () => {
@@ -4185,7 +4184,6 @@ function openCreateOrderDrawer() {
     const form = e.target;
     const customerName = form.querySelector('[name="customer_name"]').value.trim();
     const customerEmail = form.querySelector('[name="customer_email"]').value.trim();
-    const status = form.querySelector('[name="status"]').value;
     const notes = form.querySelector('[name="notes"]').value.trim();
 
     const itemRows = body.querySelectorAll('.create-order-item');
@@ -4195,7 +4193,7 @@ function openCreateOrderDrawer() {
       const qty = parseInt(row.querySelector('[name="qty"]').value, 10) || 1;
       const unit_price = parseFloat(row.querySelector('[name="unit_price"]').value);
       if (!description || isNaN(unit_price) || unit_price <= 0) continue;
-      items.push({ description, qty, unit_price });
+      items.push({ description, quantity: qty, unit_price_excl_gst: unit_price });
     }
 
     if (!customerName) { Toast.warning('Customer name is required'); return; }
@@ -4207,13 +4205,13 @@ function openCreateOrderDrawer() {
     submitBtn.textContent = 'Creating\u2026';
 
     try {
-      await AdminAPI.createOrder({
+      // POST /api/admin/quick-orders: one RPC writes the quick order and its
+      // shadow order, totals are recomputed server-side, and it is audit-logged.
+      await AdminAPI.createQuickOrder({
         customer_name: customerName,
         customer_email: customerEmail,
-        status,
-        source: 'manual',
-        items,
-        notes: notes || undefined,
+        line_items: items,
+        notes,
       });
       Toast.success('Order created');
       Drawer.close();
@@ -4255,7 +4253,7 @@ async function renderOrdersTab(container) {
                autocomplete="off" aria-label="Search orders by customer name or order number"
                value="${Security.escapeAttr(_search)}">
       </div>
-      <button class="admin-btn admin-btn--primary" id="create-order-btn">${icon('plus', 14, 14)} New Order</button>
+      ${AdminAuth.isOwner() ? `<button class="admin-btn admin-btn--primary" id="create-order-btn">${icon('plus', 14, 14)} New Order</button>` : ''}
       ${exportDropdown('export-orders')}
     </div>
   `;
@@ -4319,7 +4317,7 @@ async function renderOrdersTab(container) {
     }, 300);
   });
 
-  header.querySelector('#create-order-btn').addEventListener('click', openCreateOrderDrawer);
+  header.querySelector('#create-order-btn')?.addEventListener('click', openCreateOrderDrawer);
   bindExportDropdown(header, 'export-orders', handleExport);
 
   await loadOrders();

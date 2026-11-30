@@ -9,14 +9,13 @@
  *
  *   deletable             boolean          may THIS admin delete THIS order?
  *   delete_method         'purge'|'delete'|null   which door to use
- *   delete_blocked_reason null|'invoice_link'|'not_cancelled'
+ *   delete_blocked_reason null|'invoice_link'|'owner_only'
  *
  * | Caller                  | Order                        | deletable | method   | reason        |
  * |-------------------------|------------------------------|-----------|----------|---------------|
  * | super_admin (owner)     | any status, not invoice-linked | true    | 'purge'  | null          |
  * | super_admin             | invoice / quick-order linked | false     | null     | invoice_link  |
- * | order_manager           | cancelled                    | true      | 'delete' | null          |
- * | order_manager           | anything else                | false     | null     | not_cancelled |
+ * | order_manager           | any (both doors are owner-only, Nov 2026) | false | null | owner_only |
  *
  * The frontend NEVER re-derives this from `status` and NEVER infers it from the
  * admin's role. Until Jul 2026 it did exactly that — a hardcoded
@@ -61,7 +60,8 @@ const KNOWN_METHODS = Object.freeze([DELETE_METHOD.PURGE, DELETE_METHOD.DELETE])
  */
 export const BLOCK_REASON = Object.freeze({
   INVOICE_LINK: 'invoice_link',        // wire — order links to an invoice / quick order
-  NOT_CANCELLED: 'not_cancelled',      // wire — non-owner admin, order isn't cancelled
+  NOT_CANCELLED: 'not_cancelled',      // legacy rows with no contract: order isn't cancelled
+  OWNER_ONLY: 'owner_only',            // wire — non-owner admin: deleting is owner-only
   UNRESOLVED: 'fe_unresolved',         // we cannot find the order (or its status) at all
   UNKNOWN_METHOD: 'fe_unknown_method', // deletable:true but no/unrecognised delete_method
   UNSPECIFIED: 'fe_unspecified',       // deletable:false and the server gave no reason
@@ -98,6 +98,7 @@ const NOT_CANCELLED_COPY = 'Only cancelled orders can be deleted.';
 export const BLOCK_REASON_COPY = Object.freeze({
   [BLOCK_REASON.INVOICE_LINK]: INVOICE_LINK_COPY,
   [BLOCK_REASON.NOT_CANCELLED]: NOT_CANCELLED_COPY,
+  [BLOCK_REASON.OWNER_ONLY]: 'Only the owner can delete orders.',
   [BLOCK_REASON.UNRESOLVED]:
     "This order isn't on screen any more, so its delete permission can't be checked. Clear the selection and select it again.",
   [BLOCK_REASON.UNKNOWN_METHOD]:

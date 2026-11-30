@@ -1085,16 +1085,6 @@ const AdminAPI = {
     }
   },
 
-  async createOrder(payload) {
-    try {
-      const resp = await window.API.post('/api/admin/orders', payload);
-      return resp?.data ?? null;
-    } catch (e) {
-      DebugLog.warn('[AdminAPI] createOrder failed:', e.message);
-      throw e;
-    }
-  },
-
   async deleteOrder(orderId) {
     try {
       const resp = await window.API.delete(`/api/admin/orders/${encodeURIComponent(orderId)}`);
