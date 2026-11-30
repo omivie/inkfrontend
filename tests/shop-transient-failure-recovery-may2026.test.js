@@ -429,3 +429,13 @@ test('pages.css ships .drilldown-error + .drilldown-error__btn styling', () => {
     assert.match(PAGES_CSS_SRC, /\.drilldown-error__btn:hover\s*\{/, 'Retry button must have :hover style');
     assert.match(PAGES_CSS_SRC, /\.drilldown-error__btn:focus-visible\s*\{/, 'Retry button must have :focus-visible style');
 });
+
+test('B7: a failed /smart with no literal rescue goes to the retry UI, not zero-results', () => {
+    // Code-keyed like _isCatalogueFailure, and late: the literal repair runs first.
+    assert.match(SHOP_PAGE_SRC,
+        /smartFailed = this\._isCatalogueFailure\(response\) && response\?\.code !== 'VALIDATION_FAILED';/);
+    assert.match(SHOP_PAGE_SRC,
+        /\} else \{\s*this\.renderSearchPagination\(null\);[\s\S]{0,200}if \(smartFailed\) throw[^\n]*\n\s*await this\.renderZeroResultsRecovery\(/,
+        'only the no-rows branch may turn a failed /smart into the Retry pane');
+    assert.doesNotMatch(SHOP_PAGE_SRC, /response\.status >= 500\) throw/, 'never keyed on the status');
+});

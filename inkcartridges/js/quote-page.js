@@ -157,6 +157,9 @@
             span.textContent = msg;
             input.setAttribute('aria-describedby', id);
             setInvalid(input, true);
+            // A field in a closed <details> cannot take focus or show its error.
+            var box = input.closest('details');
+            if (box) box.open = true;
         } else {
             if (span) span.remove();
             input.removeAttribute('aria-describedby');
@@ -620,6 +623,7 @@
     }
 
     function fileAllowed(file) {
+        if (!file.size) return 'Empty file — choose a file with content.';
         if (file.size > MAX_FILE_BYTES) return 'Too large — files must be under 10 MB.';
         if (ALLOWED_MIME[file.type]) return null;
         if (!file.type && ALLOWED_EXT_FALLBACK.test(file.name || '')) return null;
@@ -632,6 +636,11 @@
         files.forEach(function (file) {
             if (state.uploads.length >= MAX_FILES) {
                 announce('File limit reached (' + MAX_FILES + ').');
+                return;
+            }
+            var dupe = state.uploads.some(function (u) { return u.name === (file.name || 'photo') && u.size === (file.size || 0); });
+            if (dupe) {
+                announce((file.name || 'That file') + ' is already added.');
                 return;
             }
             var problem = fileAllowed(file);
@@ -927,7 +936,9 @@
         var nameInput = els.form.querySelector('[name="name"]');
         var businessInput = els.form.querySelector('[name="business_name"]');
         var emailInput = els.form.querySelector('[name="email"]');
-        [nameInput, businessInput, emailInput].forEach(function (el) { setFieldError(el, ''); });
+        var pcInput = els.form.querySelector('[name="delivery_postcode"]');
+        var nzbnInput = els.form.querySelector('[name="nzbn"]');
+        [nameInput, businessInput, emailInput, pcInput, nzbnInput].forEach(function (el) { setFieldError(el, ''); });
 
         if (!val(els.form, 'name').trim()) {
             setFieldError(nameInput, 'Please enter your name.');
@@ -944,9 +955,13 @@
         }
         var postcode = val(els.form, 'delivery_postcode').trim();
         if (postcode && !/^\d{4}$/.test(postcode)) {
-            var pcInput = els.form.querySelector('[name="delivery_postcode"]');
             setFieldError(pcInput, 'NZ postcodes are 4 digits.');
             errors.push({ text: 'NZ postcodes are 4 digits.', focusEl: pcInput });
+        }
+        var nzbn = val(els.form, 'nzbn').trim();
+        if (nzbn && !/^\d{13}$/.test(nzbn)) {
+            setFieldError(nzbnInput, 'An NZBN is 13 digits.');
+            errors.push({ text: 'An NZBN is 13 digits.', focusEl: nzbnInput });
         }
         if (uploadsInFlight()) {
             errors.push({ text: 'Wait for your uploads to finish (or remove them) before sending.' });

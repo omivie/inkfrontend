@@ -4290,6 +4290,8 @@
                 // Smart-search envelope (matched_printer / did_you_mean /
                 // corrected_from / facets / pagination / intent / recovery).
                 let smartData = null;
+                // B7: /smart resolved a failure envelope (e.g. a JSON 5xx).
+                let smartFailed = false;
                 let alias = null;
                 let pagination = null;
                 // SKUs /api/search/smart returned for THIS query — the click
@@ -4328,6 +4330,11 @@
                         include: 'compat,description'
                     });
                     if (navVersion !== undefined && this.navigationVersion !== navVersion) return;
+                    // Keyed on the code, never the status (_isCatalogueFailure).
+                    // NOT_FOUND and VALIDATION_FAILED are answers, not outages. The
+                    // literal repair below still runs; the zero-results branch
+                    // turns a failure it could not rescue into the Retry pane.
+                    smartFailed = this._isCatalogueFailure(response) && response?.code !== 'VALIDATION_FAILED';
                     smartData = (response && response.ok) ? (response.data || null) : null;
                     products = (smartData && Array.isArray(smartData.products)) ? smartData.products : [];
                     // A regional alias answers the query with ANOTHER code's rows
@@ -4866,6 +4873,9 @@
                     }
                 } else {
                     this.renderSearchPagination(null);
+                    // B7: /smart failed and nothing rescued it, so this is an
+                    // outage, not "no results": the catch shows Retry.
+                    if (smartFailed) throw new Error('Search unavailable');
                     await this.renderZeroResultsRecovery(searchQuery, navVersion, smartData);
                 }
             } catch (error) {

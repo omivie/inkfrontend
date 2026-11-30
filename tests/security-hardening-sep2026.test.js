@@ -141,10 +141,11 @@ test('no admin .or() interpolates a bare ${...} into a filter', () => {
   assert.deepEqual(offenders, [], 'raw interpolation into a PostgREST filter');
 });
 
-test('all three known call sites are escaped', () => {
+test('the remaining known call sites are escaped', () => {
   const api = R('inkcartridges/js/admin/api.js');
   const products = R('inkcartridges/js/admin/pages/products.js');
-  assert.ok(api.includes('name.ilike.${pgrstLike(filters.search)}'), 'ribbon products');
+  // getRibbonProducts (the 'ribbon products' site) DELETED, patch 0029: no callers.
+  assert.ok(!api.includes('name.ilike.${pgrstLike(filters.search)}'), 'ribbon products read is gone');
   assert.ok(api.includes('full_name.ilike.${pgrstLike(search)}'), 'printer models');
   // The products list's direct query is DELETED (ERR-406: refused 403 every load);
   // its search goes to /api/admin/products, so no PostgREST filter is built there.

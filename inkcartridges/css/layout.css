@@ -2511,6 +2511,13 @@ summary.footer-column__heading::-webkit-details-marker {
         transform: translateY(-100%);
         box-shadow: none;
     }
+
+    /* A5: the page behind the open drawer does not scroll. On html ONLY:
+       overflow on body makes it a scroll container, which unsticks this
+       header and the drawer hanging off it (body rule, modern-effects.css). */
+    html:has(#nav-menu.is-open) {
+        overflow: hidden;
+    }
 }
 
 @media (max-width: 1099.98px) and (prefers-reduced-motion: reduce) {

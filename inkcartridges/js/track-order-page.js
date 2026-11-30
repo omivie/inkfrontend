@@ -296,6 +296,11 @@
                     this.showResult(`<p>${esc(fallback)} Please try again, or <a href="/contact">contact us</a>.</p>`, 'error');
                 }
             } catch (err) {
+                // api.js THROWS on a 429 (err.code === 'RATE_LIMITED'); it never reaches the envelope branch above.
+                if (err && err.code === 'RATE_LIMITED') {
+                    this.showResult('<p>Too many lookups. Please wait a few minutes and try again.</p>', 'error');
+                    return;
+                }
                 this.showResult('<p>We couldn\'t reach the server. Please check your connection and try again, or <a href="/contact">contact us</a>.</p>', 'error');
             } finally {
                 this.setSubmitting(false);

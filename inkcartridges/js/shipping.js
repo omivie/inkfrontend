@@ -223,7 +223,9 @@ const Shipping = {
         }
 
         return {
-            needed: Math.ceil((threshold - subtotal) * 100) / 100,
+            // - 1e-6: float noise. 100 - 86.49 is 13.510000000000005, so a bare
+            // ceil showed "$13.52 more" (QA C1); ceil still never undershoots.
+            needed: Math.ceil((threshold - subtotal) * 100 - 1e-6) / 100,
             qualifies: false
         };
     },
