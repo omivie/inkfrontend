@@ -407,6 +407,7 @@ test('refundAmount prefers total_amount over legacy keys and is 0-safe', () => {
 // =====================================================================
 // dashboard-summary (backend 2026-11-25 §6) + pnl dates + kpi refunds
 // =====================================================================
+import { readFileSync } from 'node:fs';
 import { normalizeDashboardSummary } from '../inkcartridges/js/admin/api.js';
 
 const DSUM_LIVE_OCT = {
@@ -472,4 +473,40 @@ test('kpi-summary fallback shape keeps refunds and refunds_ex_gst', () => {
   const out = normalizeKpiSummary({ revenue: { current: 6432.2, previous: 1 }, refunds: { current: 59.4, previous: 0 }, refunds_ex_gst: { current: 51.65, previous: 0 } });
   assert.equal(out.current.refunds, 59.4);
   assert.equal(out.current.refunds_ex_gst, 51.65);
+});
+
+test('normalizeDashboardSummary keeps overdue_unpaid_invoices; absent/null stays null (never 0)', () => {
+  const ok = normalizeDashboardSummary({ ...DSUM_LIVE_OCT, overdue_unpaid_invoices: { count: 2, amount_incl_gst: 150.5 } });
+  assert.deepEqual(ok.overdue_unpaid_invoices, { count: 2, amount_incl_gst: 150.5 });
+  assert.equal(normalizeDashboardSummary(DSUM_LIVE_OCT).overdue_unpaid_invoices, null);
+  assert.equal(normalizeDashboardSummary({ ...DSUM_LIVE_OCT, overdue_unpaid_invoices: null }).overdue_unpaid_invoices, null);
+});
+
+test('normalizeKpiSummary keeps ads_spend + the ads-sync keys in BOTH shapes', () => {
+  const ads = { ads_spend_through: '2026-11-25', ads_spend_stale: true, warnings: [{ code: 'ADS_SYNC_STALE', message: 'm' }] };
+  const rpc = normalizeKpiSummary({ current: { revenue: 1, ads_spend: 12.5 }, previous: { ads_spend: 10 }, ...ads });
+  assert.equal(rpc.current.ads_spend, 12.5);
+  assert.equal(rpc.warnings[0].code, 'ADS_SYNC_STALE');
+  const fb = normalizeKpiSummary({ revenue: { current: 5, previous: 4 }, ads_spend: { current: 12.5, previous: 10 }, ...ads });
+  assert.equal(fb.current.ads_spend, 12.5);
+  assert.equal(fb.previous.ads_spend, 10);
+  assert.equal(fb.ads_spend_through, '2026-11-25');
+  assert.equal(fb.ads_spend_stale, true);
+  assert.equal(fb.warnings[0].message, 'm');
+  assert.equal('warnings' in normalizeDashboardSummary({ ...DSUM_LIVE_OCT, ...ads }), true);
+  assert.equal('ads_spend_through' in normalizeDashboardSummary(DSUM_LIVE_OCT), false);
+});
+
+test('ads-sync banner is wired on every profit page; Ads spend tile + cart suggestion card on Performance', () => {
+  const rd = (f) => readFileSync(new URL(`../inkcartridges/js/admin/${f}`, import.meta.url), 'utf8');
+  for (const f of ['pages/dashboard.js', 'pages/analytics.js', 'pages/financial-health.js', 'pages/expenses.js', 'pages/trends.js']) {
+    assert.match(rd(f), /adsSyncHtml\(/, `${f} must render the ads-sync banner`);
+  }
+  const a = rd('pages/analytics.js');
+  assert.match(a, /label: 'Ads spend'/);
+  assert.match(a, /Free-shipping add-ons/);
+  assert.match(a, /Pack swaps/);
+  assert.match(a, /Out-of-stock alternatives/);
+  assert.match(a, /Staff, bot and test carts are excluded, so numbers are lower than before\./);
+  assert.match(rd('api.js'), /\/api\/analytics\/cart-summary\?period=/);
 });

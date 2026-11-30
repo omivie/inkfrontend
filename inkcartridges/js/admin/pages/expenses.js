@@ -42,7 +42,9 @@ import {
   CUSTOM_CATEGORIES_KEY, CATEGORY_OVERRIDES_KEY, setCustomCategories,
   addCustomCategory, renameCustomCategory, removeCustomCategory, seedMissingCategories,
   normalizeCategoryOverrides, resolveRowCategory,
+  checkExpenseAmount, moneyOrCredit, SUPPLIER_CREDIT_KEY,
 } from '../utils/expense-categories.js';
+import { adsSyncHtml } from '../utils/money-truth.js';
 import {
   RECURRENCE_TYPES, parseUtcDate, isoFromMs, expandExpenseOccurrences,
   firstOccurrence, nextOccurrence, deriveStatus, describeRecurrence, isRecurring,
@@ -468,7 +470,7 @@ function ensurePnl() {
     const f = new Date(`${to}T00:00:00Z`);
     f.setUTCDate(f.getUTCDate() - days);
     _pnlPromise = AdminAPI.getAdminAnalyticsPnL({ from: f.toISOString().slice(0, 10), to })
-      .then(p => { _pnl = p; return p; })
+      .then(p => { _pnl = p; const h = _container?.querySelector('#exp-ads-note'); if (h) h.innerHTML = adsSyncHtml(p); return p; })
       .catch(e => { warn('ensurePnl', e); return null; });
   }
   return _pnlPromise;
@@ -579,6 +581,8 @@ function renderShell() {
         </div>
       </div>
       <div id="exp-legacy-note"></div>
+      <div id="exp-dup-notice"></div>
+      <div id="exp-ads-note"></div>
       <div class="admin-tabs exp-tabs" id="exp-tabs" role="tablist" aria-label="Expenses sections">
         ${TABS.map(t => `
           <button class="admin-tab${t.id === _activeTab ? ' active' : ''}"
@@ -595,6 +599,36 @@ function renderShell() {
     if (!btn || btn.dataset.tab === _activeTab) return;
     switchTab(btn.dataset.tab);
   });
+}
+
+/** The backend's possible_duplicate warnings on a save response (none when the key is absent). */
+function duplicateWarningsOf(saved) {
+  const w = saved?.warnings;
+  return Array.isArray(w) ? w.filter(x => x && x.type === 'possible_duplicate' && Array.isArray(x.expense_ids)) : [];
+}
+
+/** Non-blocking: lists the possible duplicates, each id a link that opens that expense. Replaces any earlier notice. */
+function showDuplicateNotice(warnings) {
+  const host = _container?.querySelector('#exp-dup-notice');
+  if (!host) return;
+  if (!warnings || !warnings.length) { host.innerHTML = ''; return; }
+  host.innerHTML = warnings.map(w => {
+    const links = w.expense_ids.map((id, i) => {
+      const r = _rows.find(x => String(x.id) === String(id));
+      const label = r ? `${r.name || categoryLabel(r.category)} · ${fmtDate(r.expense_date)}` : `expense ${String(id).slice(0, 8)}`;
+      return `<button type="button" class="exp-linklike" data-dup-id="${escA(id)}">${esc(label)}</button>`;
+    }).join(', ');
+    return `<div class="exp-notice" role="status">Possible duplicate: ${esc(w.payee || 'same payee')}, ${esc(moneyOrCredit(w.amount, money))} on ${esc((w.dates || []).join(', ') || 'nearby dates')}. Check ${links}. <button type="button" class="exp-linklike" data-dup-dismiss>Dismiss</button></div>`;
+  }).join('');
+  if (!host.dataset.wired) {
+    host.dataset.wired = '1';
+    host.addEventListener('click', (e) => {
+      if (e.target.closest('[data-dup-dismiss]')) { host.innerHTML = ''; return; }
+      const b = e.target.closest('[data-dup-id]');
+      const row = b && _rows.find(x => String(x.id) === String(b.dataset.dupId));
+      if (row) openDetail(row);
+    });
+  }
 }
 
 function updateLegacyNote() {
@@ -744,7 +778,7 @@ function openDetail(row) {
     ['Name', esc(row.name || '—')],
     ['Category', `${esc(cat.label)} ${row.kind === 'order_linked' ? '<span class="exp-tag exp-tag--linked">order-linked</span>' : ''}`],
     ['Payee', esc(row.payee || '—')],
-    ['Amount', esc(money(row.amount))],
+    ['Amount', esc(moneyOrCredit(row.amount, money))],
     ['GST', row.gst_claimable ? 'Claimable NZ GST (netted from profit)' : 'No GST credit'],
     ['Expense date', esc(fmtDate(row.expense_date))],
     ['Due date', row.due_date ? esc(fmtDate(row.due_date)) : '—'],
@@ -1181,7 +1215,7 @@ function editorBody(m) {
       <div id="e-linked-note" class="exp-linked-note" style="display:none">${icon('lock', 12, 12)} This is an order-linked cost — it's already counted in per-order profit, so it won't be added to operating expenses. Kept here for cash-flow visibility.</div>
 
       <div class="exp-form__grid2">
-        <div class="exp-field"><label>Amount (NZD) <span class="req">*</span>${gstSub(GST_INCL)}</label><input class="admin-input" type="number" step="0.01" min="0" id="e-amount" value="${escA(m.amount)}" placeholder="0.00"><span class="exp-hint" id="e-exgst-hint"></span></div>
+        <div class="exp-field"><label>Amount (NZD) <span class="req">*</span>${gstSub(GST_INCL)}</label><input class="admin-input" type="number" step="0.01" min="0.01" id="e-amount" value="${escA(m.amount)}" placeholder="0.00"><span class="exp-hint" id="e-exgst-hint"></span></div>
         <div class="exp-field exp-field--check"><label class="exp-check"><input type="checkbox" id="e-gst" ${gstChecked ? 'checked' : ''}> Claim NZ GST input credit</label><span class="exp-hint">Off for foreign SaaS / GST-free spend.</span></div>
       </div>
 
@@ -1262,6 +1296,10 @@ function bindEditor(d, model, isNew, guard = { dirty: false }) {
     $('#e-linked-note').style.display = linked ? '' : 'none';
     // Reset GST default when the category changes and the user hasn't overridden.
     if (cat && $('#e-gst').dataset.touched !== '1') $('#e-gst').checked = gstDefaultFor(cat);
+    // Negative amounts only for a supplier credit (backend rule); everything else stays > 0.
+    const credit = cat === SUPPLIER_CREDIT_KEY;
+    const amtEl = $('#e-amount');
+    if (amtEl) { amtEl.min = credit ? '-1000000' : '0.01'; amtEl.max = credit ? '-0.01' : '1000000'; amtEl.placeholder = credit ? '-0.00' : '0.00'; }
   };
   const syncEndMode = () => {
     const mode = $('#e-endmode').value;
@@ -1331,12 +1369,27 @@ function bindEditor(d, model, isNew, guard = { dirty: false }) {
     const el = $('#e-exgst-hint');
     if (!el) return;
     const amt = parseFloat($('#e-amount')?.value);
-    if (!Number.isFinite(amt) || amt <= 0) { el.textContent = ''; return; }
+    if (!Number.isFinite(amt) || amt <= 0) { el.textContent = Number.isFinite(amt) && amt < 0 ? 'A credit: reduces your costs.' : ''; return; }
     el.textContent = $('#e-gst')?.checked
       ? `${money(pnlCost(amt, true))} ex-GST hits profit · ${money(amt - pnlCost(amt, true))} GST reclaimed`
       : `No GST credit — full ${money(amt)} hits profit`;
   };
   $('#e-amount')?.addEventListener('input', syncExGst);
+
+  // Payee defaults: on blur, prefill category + GST from the newest expense with this payee, but
+  // only fields the user has not set. Failure = silent no-prefill (it is a convenience).
+  $('#e-payee')?.addEventListener('blur', async () => {
+    const payee = $('#e-payee').value.trim();
+    if (!payee || $('#e-category').value) return;
+    const d = await AdminAPI.expenses.payeeDefaults(payee);
+    if (!d || d.category == null || $('#e-category').value) return;   // re-check: the user may have chosen meanwhile
+    const sel = $('#e-category');
+    sel.value = d.category;
+    if (sel.value !== d.category) { sel.value = ''; return; }   // not an option here
+    sel.dispatchEvent(new Event('change'));
+    const gst = $('#e-gst');
+    if (d.gst_claimable != null && gst && gst.dataset.touched !== '1') { gst.checked = !!d.gst_claimable; syncExGst(); }
+  });
 
   $('#e-gst')?.addEventListener('change', () => { $('#e-gst').dataset.touched = '1'; syncExGst(); });
   $('#e-endmode')?.addEventListener('change', syncEndMode);
@@ -1593,9 +1646,10 @@ function bindEditor(d, model, isNew, guard = { dirty: false }) {
     const customKey = backendAcceptsCategory(built.category) ? null : built.category;
     const payload = customKey ? { ...built, category: 'other' } : built;
     try {
-      let created = null;
-      if (isNew) created = await AdminAPI.expenses.create(payload);
-      else await AdminAPI.expenses.update(model.id, payload);
+      // POST 201 / PUT 200 answer { expense, warnings }; an idempotent replay has no `warnings` key.
+      const saved = isNew ? await AdminAPI.expenses.create(payload) : await AdminAPI.expenses.update(model.id, payload);
+      const created = isNew ? saved : null;
+      const dupWarnings = duplicateWarningsOf(saved);
       if (token !== _editorToken && !_alive) return;
       const savedId = isNew ? (created?.expense?.id ?? created?.id ?? null) : model.id;
       if (customKey && savedId == null) {
@@ -1609,6 +1663,7 @@ function bindEditor(d, model, isNew, guard = { dirty: false }) {
       guard.dirty = false; // saved — the close below must not prompt
       Drawer.close();
       await loadData();
+      showDuplicateNotice(dupWarnings);
     } catch (e2) {
       saveBtn.disabled = false; saveBtn.textContent = isNew ? 'Save expense' : 'Save changes';
       showSaveError($, e2, isNew);
@@ -1723,8 +1778,8 @@ function collectPayload(root, { snap = true } = {}) {
 function validatePayload(p, root) {
   if (!p.name) return 'Please enter a name.';
   if (!p.category) return 'Please choose a category.';
-  if (!Number.isFinite(p.amount) || p.amount <= 0) return 'Amount must be greater than zero.';
-  if (p.amount > 1_000_000) return 'Amount looks too large — please check.';
+  const amountErr = checkExpenseAmount(p.amount, p.category);
+  if (amountErr) return amountErr;
   if (!p.expense_date) return 'Please set the expense / start date.';
   const start = parseUtcDate(p.expense_date);
   if (p.due_date && parseUtcDate(p.due_date) < start) return 'Due date cannot be before the expense date.';

@@ -96,3 +96,13 @@ test('Refund Rate tooltip names the count basis the backend uses', () => {
   assert.match(src, /refundRatePct\(d\.refunds, f\.orders\.value\)/);
   assert.doesNotMatch(src, /cur\.refund_rate/);
 });
+
+test('traffic-by-source footnotes: offshore count only when the key is a number; attribution note always', () => {
+  const dc = fs.readFileSync(path.resolve(__dirname, '..', 'inkcartridges', 'js', 'admin', 'utils', 'dash-charts.js'), 'utf8');
+  assert.match(dc, /offshore bounce views excluded/);
+  assert.match(dc, /Google Ads visits now count as Paid, not Organic, so Organic is lower than before\./);
+  assert.match(dc, /typeof n === 'number' && Number\.isFinite\(n\)/);
+  for (const f of ['dashboard.js', 'trends.js']) {
+    assert.match(fs.readFileSync(path.resolve(__dirname, '..', 'inkcartridges', 'js', 'admin', 'pages', f), 'utf8'), /trafficSourceNotes\(d\.trafficSource\)/, f);
+  }
+});

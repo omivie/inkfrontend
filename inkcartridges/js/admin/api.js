@@ -385,6 +385,10 @@ function analyticsQuery(filterParams, extra = {}) {
 //   - Spec-doc metric-keyed shape ({ revenue: {current, previous}, … } plus
 //     flat scalars like new_customers) is folded into current/previous.
 //   - Anything unrecognised → null, so callers can try the next source.
+const ADS_SYNC_KEYS = ['ads_spend_through', 'ads_spend_stale', 'warnings'];
+function carryAdsSync(from, to) {
+  for (const k of ADS_SYNC_KEYS) if (from[k] !== undefined) to[k] = from[k];
+}
 function normalizeKpiSummary(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
   if (data.current && typeof data.current === 'object') return data;
@@ -414,6 +418,8 @@ function normalizeKpiSummary(data) {
     // Since the 2026-11-25 deploy `revenue` is NET of processed refunds; these say by how
     // much. The fallback branch must not drop them or the netting becomes invisible.
     'refunds', 'refunds_ex_gst',
+    // Google Ads spend (backend 2026-11-30): `ads_spend: {current, previous}` in this shape.
+    'ads_spend',
   ];
   const current = {};
   const previous = {};
@@ -444,6 +450,9 @@ function normalizeKpiSummary(data) {
   }
   const out = { current, previous };
   if (data.fallback) out.fallback = true;
+  // Ads-sync state sits at the TOP level of every profit payload; rebuilding {current, previous}
+  // must not drop it (money-truth.js adsSyncHtml reads it).
+  carryAdsSync(data, out);
   return out;
 }
 
@@ -486,9 +495,18 @@ function normalizeDashboardSummary(data) {
       ? { count: null, rows: [], error: (a && a.error) || 'unavailable' }
       : { count, rows: Array.isArray(a.rows) ? a.rows : [], error: null };
   }
+  // Top-level, not per window. null = the backend's query failed or the key is absent: shown as a
+  // dash, never as 0 overdue.
+  const od = data.overdue_unpaid_invoices;
+  const overdue = od && typeof od === 'object'
+    ? { count: dsumNum(od.count), amount_incl_gst: dsumNum(od.amount_incl_gst) } : null;
+  const ads = {};
+  carryAdsSync(data, ads);
   return {
+    ...ads,
     date_range: data.date_range || null,
     previous_range: data.previous_range || null,
+    overdue_unpaid_invoices: overdue && overdue.count != null && overdue.amount_incl_gst != null ? overdue : null,
     current: win(data.current),
     previous: win(data.previous),
     series: Array.isArray(data.series) ? data.series : null,
@@ -1277,6 +1295,16 @@ const AdminAPI = {
     const res = noteAnalyticsHealth('dashboard-summary',
       await analyticsHttpGetNamed(`/api/admin/analytics/dashboard-summary?${q}`, signal));
     return res.ok ? normalizeDashboardSummary(res.data) : null;
+  },
+
+  // GET /api/analytics/cart-summary?period=Nd (requireAdmin; the backend reads ONLY `period`, as
+  // "<days>d"). Returns its `data` (carries `suggestion_clicks`) or null on any failure.
+  async getCartSummary(days, signal) {
+    try {
+      const n = Math.max(1, Math.min(Math.round(Number(days)) || 30, 730));
+      const resp = await window.API.get(`/api/analytics/cart-summary?period=${n}d`, signal ? { signal } : {});
+      return resp && resp.ok !== false ? (resp.data ?? null) : null;
+    } catch (e) { if (e?.name !== 'AbortError') adminApiWarn('cart-summary', e); return null; }
   },
 
   async getRevenueSeries(filterParams, signal) {
@@ -5523,6 +5551,15 @@ const AdminAPI = {
         if (this._notFound(resp) || !resp || resp.ok === false) return null; // page derives client-side
         return resp.data ?? null;
       } catch (e) { adminApiWarn('expenses/summary', e); return null; }
+    },
+    // Owner only. { category|null, gst_claimable|null } from the newest expense with this payee.
+    // A convenience: ANY failure is null (no prefill), never an error the owner sees.
+    async payeeDefaults(payee) {
+      try {
+        const resp = await window.API.get(`/api/admin/expenses/payee-defaults${this._q({ payee })}`);
+        if (!resp || resp.ok === false || !resp.data) return null;
+        return { category: resp.data.category ?? null, gst_claimable: resp.data.gst_claimable ?? null };
+      } catch (e) { adminApiWarn('expenses/payee-defaults', e); return null; }
     },
     async categories() {
       try {

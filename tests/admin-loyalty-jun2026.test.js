@@ -108,3 +108,10 @@ test('the loyalty endpoint contract is wired in admin/api.js', () => {
   assert.match(API_SRC, /\{\s*points,\s*reason,\s*type\s*\}/,
     'adjust must send { points, reason, type }');
 });
+
+test('adjust modal caps points at the backend limit of 5000 (input max + collectAdjust)', () => {
+  const SRC = JS('admin/pages/customers.js');
+  assert.match(SRC, /min="1" max="5000" step="1" id="lp-points"/);
+  assert.match(SRC, /MAX_ADJUST_POINTS = 5000/);
+  assert.match(SRC, /raw > MAX_ADJUST_POINTS/);
+});
