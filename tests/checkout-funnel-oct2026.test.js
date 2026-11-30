@@ -178,6 +178,18 @@ test('§8.3 a coupon or points change never swaps an address-priced fee for the 
 
 // ═══ item 6 (cart half) — points to be earned ═════════════════════════════════
 
+test('item 6: every loadCart arm that adopts a server summary also adopts its loyalty (guest page load)', () => {
+    // Live 1 Dec 2026: GET /api/cart answered a guest with loyalty {earn_on_this_order: 98}
+    // but a fresh /cart load left Cart.loyalty null, so the points line and chip never showed.
+    const body = stripComments(extractMethod(read('js/cart.js'), 'loadCart').body);
+    const adopts = body.match(/this\._adoptServerSummary\((\w+)\.summary\)/g) || [];
+    assert.ok(adopts.length >= 2, 'loadCart adopts a server summary in the guest and refresh arms');
+    for (const a of adopts) {
+        const v = a.match(/\((\w+)\./)[1];
+        assert.match(body, new RegExp(`this\\.loyalty = ${v}\\.loyalty;`), `${v}.loyalty adopted alongside ${v}.summary`);
+    }
+});
+
 test('item 6: "Points to be earned" reads loyalty.earn_on_this_order; absent is hidden, never 0', () => {
     const { els, document } = fakeDom(['cart-points-earn', 'cart-points-earn-value']);
     const run = (loyalty, count = 1) => method('js/cart.js', 'renderPointsEarn', { loyalty, getItemCount: () => count }, { document })();

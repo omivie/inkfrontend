@@ -1808,6 +1808,7 @@ const Cart = {
                                 this._adoptServerSummary(parsed.summary);
                                 this.appliedCoupon = parsed.couponCode;
                                 this.discountAmount = parsed.discountAmount;
+                                this.loyalty = parsed.loyalty;
                                 this.saveToLocalStorage();
                                 this.updateUI();
                             } else if (localItemCount > 0) {
@@ -1837,6 +1838,7 @@ const Cart = {
                                         if (refreshed.items.length > 0) {
                                             this.items = refreshed.items;
                                             this._adoptServerSummary(refreshed.summary);
+                                            this.loyalty = refreshed.loyalty;
                                             this.saveToLocalStorage();
                                             this.updateUI();
                                         }
