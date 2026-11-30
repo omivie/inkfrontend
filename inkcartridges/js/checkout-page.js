@@ -2877,7 +2877,7 @@
             if (mode !== 'return') return;
             showToast('Completing your PayPal payment\u2026', 'info');
             const result = await PaymentPage.resumePayPalReturn(params.get('token'));
-            if (result && result.status === 'refused') PaymentPage.showError(result.text);
+            if (result && result.status === 'refused') PaymentPage.showError(result.text, result.actions, 'paypal');
         },
 
 

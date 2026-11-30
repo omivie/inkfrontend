@@ -40,6 +40,38 @@ since `.claude/` is gitignored and absent in a fresh clone — that ERR-126+ app
 describing the same incident.
 
 ---
+## ERR-414 — Super-admin MFA refusals would have bounced the owner to /account as "not an admin" — **FIXED (frontend, dormant until ADMIN_MFA_MODE leaves `log`)** (2026-11-30)
+
+**Context.** Backend handoff 30 Nov §4: any `/api/admin/*` route can answer a super_admin with 403 `MFA_REQUIRED` (verified TOTP factor, session not aal2) or `MFA_ENROLLMENT_REQUIRED` (strict mode, no factor). The owner turns enforcement on only after the FE handles both.
+
+**What was wrong.** `AdminAccess.classify` mapped every 403 to `refused`, and `AdminAuth.init` sends `refused` to `/account`. `requireAdmin` guards `/api/admin/verify` too, so the moment enforcement went on, both super_admins would have been bounced off the Admin Centre at boot with the "you are not an admin" path, and every mid-session call would have shown a bare 403.
+
+**Fix.** `API._fetchWithAuth` (js/api.js) is the ONE place: on 403 with either code, when `window.AdminMfa` exists (admin only, never an anonymous read), it awaits `AdminMfa.stepUp` (js/admin/mfa.js: listFactors → challengeAndVerify; enrolment = `enroll totp`, QR + key, verify) and retries the refused request ONCE with the aal2 token. Safe for writes: requireAdmin refuses before any handler runs. The prompt is a native `<dialog>`, NOT `components/modal.js` — `Modal.open()` closes whatever modal is open, so a 403 on an expense or invoice save would have thrown the unsaved form away. Concurrent 403s share one prompt. `classify` → new state `mfa` (checked before the 403 branch); `init` throws reason `mfa` before the redirect; boot renders "Verify it's you" in place. Never signs out.
+
+**Verified.** `tests/admin-auth-outage-vs-refusal-aug2026.test.js` (+3). NOT exercised live: enforcement is off (`log`), so no MFA 403 has been seen. Before the owner flips the mode, enrol one super_admin on the Preview and run both flows by hand.
+
+---
+## ERR-413 — New orders had no first-visit channel, staff carts counted as customers, and suggestion clicks were never sent — **FIXED (frontend)** (2026-11-30)
+
+**Context.** Backend handoff 30 Nov 3h, 3d, 3c.
+
+**What was wrong.** (1) `API.createOrder` used `post()`, which carries no `X-Session-Id`, so the backend could find an order's first visit only for Google Ads clicks; every other new order's channel stayed blank. (2) `CartAnalytics.sendToBackend` sent no `Authorization`, so the backend could not tell a signed-in staff member's cart from a customer's. (3) `suggestion_click` was never sent: the free-shipping add-ons, pack swaps and PDP alternatives carried only `data-track="cta_click"`, which goes to the traffic tracker, so the admin `suggestion_clicks` counts could never rise.
+
+**Fix.** (1) `createOrder` = `request(..., identify: true)`, the same as addToCart. Preflight measured: `X-Session-Id`/`X-Visitor-Id` are on the API allow-list for www and localhost:3000. (2) Signed in ⇒ `Authorization: Bearer` + `keepalive`; the token is read without loading supabase (capped 1.2 s wait on `Auth.readyPromise`, twin of traffic-tracker `getAccessToken`). (3) Renderers mark the element with `data-suggest-surface` + `data-sku`; ONE capture-phase listener in cart-analytics.js sends `{event_type:'suggestion_click', metadata:{surface, sku≤64}}`; an unknown surface is not sent (backend Joi would 400).
+
+**Verified.** `tests/cart-analytics-session-identity-sep2026.test.js` (+4). No order was placed to measure (1) live; the backend checks the channel on the first order after go-live.
+
+---
+## ERR-412 — Every failed PayPal capture showed the generic "Payment capture failed" line, and a retried capture on a processing order read as a failure — **FIXED (frontend)** (2026-11-30)
+
+**Context.** Backend handoff 30 Nov 3g: capture-paypal gained 409 `PAYPAL_CAPTURED_ORDER_NOT_OPEN` (money taken, order closed — the team refunds by hand), a 500 "Payment received but the order status could not be confirmed", and a retried capture now answers 200 "Payment already captured" with the order's CURRENT status.
+
+**What was wrong.** `onApprove` showed `captureResponse.error?.message` — but the API envelope's `error` is a STRING, so that read was always undefined and every failure, including "your money was taken, contact us", got "Payment capture failed. Please contact support." Both paths also accepted only `status === 'paid'`, so a retried capture on an order already `processing`/`shipped` said the payment failed.
+
+**Fix.** ONE reader, `PaymentPage.captureOutcome`, used by the popup (`onApprove`) and the redirect return (`resumePayPalReturn`): any revenue status (paid/processing/shipped/delivered/completed) = paid; NOT_OPEN = backend message verbatim + Contact us; 5xx = check your orders; never a retry. New `contact` action in `showError`.
+
+**Verified.** `tests/checkout-coupon-refusals-nov2026.test.js` (+2). Not exercised live (no PayPal order placed).
+---
 ## ERR-411 — A returned item on an invoice counted as a pure loss, and the Orders Profit column ignored invoice credits entirely — **FIXED (frontend), store credit ledger pending** (2026-11-30)
 
 **Symptom (owner, 30 Nov).** The Orders Profit column for November added up to ~$1,278; the dashboard said −$811.53 net.

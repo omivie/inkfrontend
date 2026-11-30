@@ -153,6 +153,7 @@ function summaryHtml(res) {
         <div class="admin-card__title">Sessions by channel <small>${esc(int(s.totalSessions))} total</small></div>
         <div class="admin-traffic-bars">${rows}</div>
         ${mismatch}${internal}
+        <div class="acq-note">Google Ads visits now count as Paid, not Organic, so Organic is lower than before.</div>
     </div>`;
 }
 

@@ -181,3 +181,7 @@ test('the static HTML never pre-renders a tracking card (it is JS-rendered)', ()
     assert.ok(!/tracking_number/.test(html), `${name}: must not embed a literal tracking_number`);
   }
 });
+
+test('D5: a thrown RATE_LIMITED (429) shows a rate-limit message, not "check your connection"', () => {
+  assert.match(CTRL_SRC, /err && err\.code === 'RATE_LIMITED'[\s\S]{0,200}Too many lookups/);
+});

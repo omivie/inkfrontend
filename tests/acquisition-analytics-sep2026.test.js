@@ -526,3 +526,8 @@ test('§7c a row with an unknown landing_path is kept, not dropped', async () =>
   assert.equal(out[0].landing_path, '(unknown)');
   assert.equal(out[0].entry_sessions, 9);
 });
+
+test('channel tiles carry the Google-Ads-is-Paid attribution note', () => {
+  const s = fs.readFileSync(path.resolve(__dirname, '..', 'inkcartridges', 'js', 'admin', 'pages', 'acquisition.js'), 'utf8');
+  assert.match(s, /Google Ads visits now count as Paid, not Organic, so Organic is lower than before\./);
+});

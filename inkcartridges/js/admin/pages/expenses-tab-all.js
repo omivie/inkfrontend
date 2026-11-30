@@ -20,7 +20,7 @@ import { icon, esc } from '../app.js';
 import { DataTable } from '../components/table.js';
 import { Modal } from '../components/modal.js';
 import { Toast } from '../components/toast.js';
-import { categoryLabel, operatingCategories, orderLinkedCategories, notExpenseCategories } from '../utils/expense-categories.js';
+import { categoryLabel, moneyOrCredit, operatingCategories, orderLinkedCategories, notExpenseCategories } from '../utils/expense-categories.js';
 import { describeRecurrence, parseUtcDate } from '../utils/expense-recurrence.js';
 import { pnlCost, gstCredit } from '../utils/expense-math.js';
 import { GST_INCL, GST_CLAIM, GST_AMOUNT } from '../utils/gst-basis.js';
@@ -59,7 +59,7 @@ function buildColumns(ctx) {
     { key: 'date', label: BASIS_LABEL[basis] || 'Date', sortable: true, render: (r) => esc(fmtDate(basisDateOf(r, basis) || r.expense_date)) },
     { key: 'name', label: 'Expense', sortable: true, render: (r) => `<div class="exp-cell-name"><strong>${esc(r.name || categoryLabel(r.category))}</strong>${r.payee ? `<span class="cell-muted">${esc(r.payee)}</span>` : ''}</div>` },
     { key: 'category', label: 'Category', sortable: true, render: (r) => `${esc(categoryLabel(r.category))} ${r.kind === 'order_linked' ? `<span class="exp-tag exp-tag--linked" title="Already counted in per-order costs — excluded from operating expenses">order-linked</span>` : ''}` },
-    { key: 'amount', label: 'Amount', align: 'right', sortable: true, gst: GST_INCL, render: (r) => `<span class="cell-mono" title="GST-inclusive">${esc(money(r.amount))}</span>` },
+    { key: 'amount', label: 'Amount', align: 'right', sortable: true, gst: GST_INCL, render: (r) => `<span class="cell-mono" title="GST-inclusive">${esc(moneyOrCredit(r.amount, money))}</span>` },
     { key: 'gst', label: 'GST', align: 'center', render: (r) => r.gst_claimable ? `<span class="cell-muted" title="Claimable NZ GST — netted from profit">incl</span>` : `<span class="cell-muted" title="No GST credit">—</span>` },
     { key: 'status', label: 'Status', render: (r) => statusBadge(r._status) },
     { key: 'due_date', label: 'Due', sortable: true, render: (r) => r.due_date ? esc(fmtDate(r.due_date)) : '<span class="cell-muted">—</span>' },

@@ -26,6 +26,7 @@ import { ANALYTICS_TABS, ANALYTICS_TAB_IDS, ANALYTICS_DEFAULT_TAB, analyticsTabL
 // Why an analytics panel is blank, by name (ERR-247). Bare '../api.js' — a
 // `?v=` token here would load a SECOND copy of the module (see app.js).
 import { analyticsHealthSnapshot, describeAnalyticsFailure } from '../api.js';
+import { adsSyncHtml } from '../utils/money-truth.js';
 
 const formatPrice = (v) => window.formatPrice ? window.formatPrice(v) : `$${Number(v).toFixed(2)}`;
 const MISSING = '\u2014';
@@ -93,16 +94,18 @@ async function loadAnalytics() {
   const params = FilterState.getParams();
   const signal = FilterState.getAbortSignal();
 
-  const [kpisResult, revSeriesResult, brandResult] = await Promise.allSettled([
+  const [kpisResult, revSeriesResult, brandResult, cartResult] = await Promise.allSettled([
     AdminAPI.getDashboardKPIs(params, signal),
     AdminAPI.getRevenueSeries(params, signal),
     AdminAPI.getBrandBreakdown(params, 'revenue', signal),
+    AdminAPI.getCartSummary(FilterState.rangeDays(), signal),
   ]);
 
   _data = {
     kpis:      kpisResult?.value      ?? null,
     revSeries: revSeriesResult?.value ?? null,
     brandData: brandResult?.value     ?? null,
+    cartSummary: cartResult?.value    ?? null,
   };
 
   render();
@@ -206,11 +209,14 @@ async function renderTabContent() {
   switch (_activeTab) {
     case 'revenue': {
       el.innerHTML = `
-        <div class="admin-kpi-grid admin-kpi-grid--3 admin-mb-lg">
+        ${adsSyncHtml(kpis)}
+        <div class="admin-kpi-grid admin-kpi-grid--4 admin-mb-lg">
           ${kpiCard({ label: 'Revenue',       value: cur.revenue   != null ? formatPrice(cur.revenue) : null, raw: cur.revenue,   prevRaw: prev.revenue, sub: cur.refunds ? `after ${formatPrice(cur.refunds)} refunds` : undefined })}
           ${kpiCard({ label: 'AOV',           value: cur.aov       != null ? formatPrice(cur.aov)     : null, raw: cur.aov,       prevRaw: prev.aov })}
           ${kpiCard({ label: 'Rev Volatility',value: cur.volatility!= null ? formatPrice(cur.volatility): null, sub: '\u03C3 daily revenue' })}
+          ${kpiCard({ label: 'Ads spend',     value: cur.ads_spend != null ? formatPrice(cur.ads_spend) : null, missingTip: 'The backend did not report ads spend for this range.', sub: 'Google Ads, in operating expenses' })}
         </div>
+        ${cartSuggestionsCard(_data.cartSummary)}
         <div class="admin-card admin-mb-lg">
           <div class="admin-card__title">Revenue Series <small>${FilterState.get('period')} · after refunds</small></div>
           <div class="admin-chart-box"><canvas id="chart-revenue-detail"></canvas></div>
@@ -235,6 +241,24 @@ async function renderTabContent() {
 }
 
 // ---- Section renderers ----
+
+// Cart suggestion clicks (backend 2026-11-30). A missing count is "not available", never 0.
+function cartSuggestionsCard(cart) {
+  const clicks = cart && typeof cart.suggestion_clicks === 'object' ? cart.suggestion_clicks : null;
+  const row = (label, key) => {
+    const v = clicks && Number.isFinite(Number(clicks[key])) && clicks[key] !== null ? Number(clicks[key]) : null;
+    return `<div class="admin-kpi"><div class="admin-kpi__label">${esc(label)}</div>${v != null ? `<div class="admin-kpi__value">${esc(v.toLocaleString('en-NZ'))}</div>` : missing('Not available')}</div>`;
+  };
+  return `<div class="admin-card admin-mb-lg">
+    <div class="admin-card__title">Cart suggestion clicks${cart?.period ? ` <small>last ${esc(String(cart.period).replace(/d$/, ''))} days</small>` : ''}</div>
+    <div class="admin-kpi-grid admin-kpi-grid--3">
+      ${row('Free-shipping add-ons', 'free_shipping_unlock')}
+      ${row('Pack swaps', 'pack_suggestion')}
+      ${row('Out-of-stock alternatives', 'oos_alternative')}
+    </div>
+    <p class="admin-text-muted" style="margin:8px 0 0">Staff, bot and test carts are excluded, so numbers are lower than before.</p>
+  </div>`;
+}
 
 function renderBrandTable(data) {
   if (!data?.brands?.length) {

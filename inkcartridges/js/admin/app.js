@@ -1,7 +1,7 @@
 /**
  * Admin SPA — Entry point, router, shell
  */
-const APP_VERSION = '2026.11.30-invoice-returns';
+const APP_VERSION = '2026.12.01-handoff-30nov';
 
 // STATIC IMPORTS CARRY NO `?v=` TOKEN — do not add one (ERR-124).
 //
@@ -22,6 +22,7 @@ const APP_VERSION = '2026.11.30-invoice-returns';
 //
 // Pinned by tests/asset-cache-tokens.test.js §4.
 import { AdminAuth } from './auth.js';
+import './mfa.js'; // window.AdminMfa — API._fetchWithAuth's MFA step-up (handoff 30 Nov §4)
 import { FilterState } from './filters.js';
 import { AdminAPI } from './api.js';
 // The Analytics hub's tab list, shared with pages/analytics.js so the sidebar's
@@ -898,7 +899,25 @@ async function boot() {
     // on the page they are still looking at rather than a silent bounce to
     // /account that reads as "you have lost your admin rights" (ERR-188).
     if (e && e.reason === 'unreachable') renderBackendUnavailable(e);
+    if (e && e.reason === 'mfa') renderMfaNeeded(e);
   }
+}
+
+/** Boot verify got MFA_REQUIRED / MFA_ENROLLMENT_REQUIRED and the prompt was cancelled. */
+function renderMfaNeeded(err) {
+  const loading = document.getElementById('app-loading');
+  if (!loading) return;
+  const msg = (err && err.access && err.access.message) || 'Two-step verification is required for this account.';
+  loading.classList.remove('fade-out');
+  loading.innerHTML = `
+    <div class="admin-stub">
+      <div class="admin-stub__title">Verify it’s you</div>
+      <div class="admin-stub__text" style="margin-bottom:16px">${esc(msg)} Your admin access is unchanged.</div>
+      <button class="admin-btn admin-btn--primary" id="admin-retry-boot" type="button">Enter code</button>
+    </div>
+  `;
+  const retry = document.getElementById('admin-retry-boot');
+  if (retry) retry.addEventListener('click', () => window.location.reload());
 }
 
 /**

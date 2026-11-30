@@ -1777,7 +1777,7 @@
          *   'remove' → Remove coupon   'retry' → Try again (card only: a
          *   wallet sheet or the PayPal popup cannot be reopened from a click
          *   here, so those flows say "press it again" in the text instead)
-         *   'orders' → link to /account/orders
+         *   'orders' → link to /account/orders   'contact' → link to /contact
          */
         showError(message, actions, flow) {
             const errorEl = document.getElementById('card-errors');
@@ -1785,8 +1785,9 @@
                 delete errorEl.dataset.error;
                 const list = (Array.isArray(actions) ? actions : [])
                     .filter((a) => this.REFUSAL_ACTIONS[a] && (a !== 'retry' || flow === 'card'));
-                const buttons = list.map((a) => a === 'orders'
-                    ? `<a href="/account/orders" class="card-errors__action" data-refusal-action="orders">${esc(this.REFUSAL_ACTIONS[a])}</a>`
+                const links = { orders: '/account/orders', contact: '/contact' };
+                const buttons = list.map((a) => links[a]
+                    ? `<a href="${links[a]}" class="card-errors__action" data-refusal-action="${a}">${esc(this.REFUSAL_ACTIONS[a])}</a>`
                     : `<button type="button" class="card-errors__action" data-refusal-action="${a}">${esc(this.REFUSAL_ACTIONS[a])}</button>`).join('');
                 // esc() provided by utils.js
                 errorEl.innerHTML = `
@@ -1813,7 +1814,7 @@
          * button that fixes it, and nothing here ever retries by itself.
          * Switch on error.code, never on the message. The backend's
          * error.message is shown word for word when it sent one. */
-        REFUSAL_ACTIONS: { remove: 'Remove coupon', retry: 'Try again', orders: 'Check your orders' },
+        REFUSAL_ACTIONS: { remove: 'Remove coupon', retry: 'Try again', orders: 'Check your orders', contact: 'Contact us' },
         DUPLICATE_COOLDOWN_MS: 5000,
         _coupon503s: 0,
         _duplicateRequests: 0,
@@ -1858,6 +1859,33 @@
                 return make(`An earlier payment for this cart is still being processed${num}. Wait a minute, then check your orders before trying again.`, ['orders']);
             }
             return null;
+        },
+
+        /**
+         * ONE reader for POST /api/orders/:n/capture-paypal (handoff 30 Nov 3g),
+         * shared by the popup (onApprove) and the redirect return. Never retries.
+         *   → { paid: true } | { paid: false, message, actions }
+         * - 200 with a revenue status = paid. A retried capture on a paid order
+         *   now answers 200 "Payment already captured" with the order's CURRENT
+         *   status (paid/processing/shipped/delivered/completed), not only 'paid'.
+         * - 409 PAYPAL_CAPTURED_ORDER_NOT_OPEN: money taken, order closed. Backend
+         *   message verbatim + Contact us; never a success page (team refunds).
+         * - 5xx: "Payment received but the order status could not be confirmed" —
+         *   send them to their orders, do not capture again.
+         * The API envelope's `error` is a STRING (api.js) — `.error.message` was
+         * always undefined, so every failure used to show the generic line.
+         */
+        CAPTURE_PAID_STATUSES: ['paid', 'processing', 'shipped', 'delivered', 'completed'],
+        captureOutcome(res) {
+            if (res && res.ok && res.data && this.CAPTURE_PAID_STATUSES.includes(res.data.status)) return { paid: true };
+            const said = (res && typeof res.error === 'string' && res.error.trim()) || '';
+            if (res && res.code === 'PAYPAL_CAPTURED_ORDER_NOT_OPEN') {
+                return { paid: false, message: said || 'Your PayPal payment went through, but this order was closed before it completed. Please contact us with your order number so we can sort it out.', actions: ['contact'] };
+            }
+            if (res && Number(res.status) >= 500) {
+                return { paid: false, message: said || 'Payment received but the order status could not be confirmed. Check your orders before trying again.', actions: ['orders'] };
+            }
+            return { paid: false, message: (said || 'We couldn\u2019t confirm your PayPal payment.') + ' If PayPal shows the payment as taken, do not pay again: check your email for the order confirmation, or call us on 027 474 0115.', actions: ['contact'] };
         },
 
         /** Keep Pay disabled for `ms`, then let the shopper try once more. */
@@ -2112,12 +2140,13 @@
             }
             let res = null;
             try { res = await API.capturePaypal(pending.order_number, token); } catch (e) { res = { ok: false, error: e && e.message }; }
-            if (res && res.ok && res.data && res.data.status === 'paid') {
+            const outcome = this.captureOutcome(res);
+            if (outcome.paid) {
                 this.cartItems = (typeof Cart !== 'undefined' && Array.isArray(Cart.items)) ? Cart.items : this.cartItems;
                 await this._finishPayPalPaid(pending.order_number);
                 return { status: 'navigated' };
             }
-            return { status: 'refused', text: 'We couldn\u2019t confirm your PayPal payment. ' + callUs };
+            return { status: 'refused', text: outcome.message, actions: outcome.actions };
         },
 
         /**
@@ -2272,10 +2301,11 @@
                         const captureResponse = await API.capturePaypal(orderNumber, data.orderID);
                         DebugLog.log('[PayPal] Capture response:', JSON.stringify(captureResponse, null, 2));
 
-                        if (captureResponse.ok && captureResponse.data?.status === 'paid') {
+                        const outcome = self.captureOutcome(captureResponse);
+                        if (outcome.paid) {
                             await self._finishPayPalPaid(orderNumber);
                         } else {
-                            self.showError(captureResponse.error?.message || 'Payment capture failed. Please contact support.');
+                            self.showError(outcome.message, outcome.actions, 'paypal');
                         }
                     } catch (error) {
                         DebugLog.error('PayPal capture error:', error);

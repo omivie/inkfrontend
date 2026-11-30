@@ -182,3 +182,13 @@ test('a recurring series stores its FIRST occurrence as the start date (backend 
   const rec = read(path.join(ADMIN, 'utils', 'expense-recurrence.js'));
   assert.match(rec, /export function firstOccurrence/);
 });
+
+test('expense save surfaces possible_duplicate warnings; payee blur prefills only when unset (backend 2026-11-30)', () => {
+  const page = read(path.join(ADMIN, 'pages', 'expenses.js'));
+  assert.match(page, /x\.type === 'possible_duplicate'/);
+  assert.match(page, /showDuplicateNotice\(dupWarnings\)/);
+  assert.match(page, /data-dup-id=/);
+  assert.match(apiJs, /expenses\/payee-defaults/);
+  assert.match(page, /\$\('#e-payee'\)\?\.addEventListener\('blur'/);
+  assert.match(page, /dataset\.touched !== '1'/);
+});

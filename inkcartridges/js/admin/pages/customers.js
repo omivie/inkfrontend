@@ -343,7 +343,7 @@ function adjustForm(balance, rate) {
       </div>
       <div class="admin-form-group">
         <label>Points *</label>
-        <input class="admin-input" type="number" min="1" step="1" id="lp-points" placeholder="e.g. 500">
+        <input class="admin-input" type="number" min="1" max="5000" step="1" id="lp-points" placeholder="e.g. 500">
       </div>
     </div>
     <div class="admin-form-group">
@@ -355,11 +355,12 @@ function adjustForm(balance, rate) {
 
 // Validate + build the signed adjustment payload. Returns null (and toasts) on
 // invalid input. Backend also re-validates (INSUFFICIENT_BALANCE etc.).
+const MAX_ADJUST_POINTS = 5000; // backend cap per adjustment (+/-)
 function collectAdjust(body, balance) {
   const dir = body.querySelector('#lp-dir').value;
   const raw = parseInt(body.querySelector('#lp-points').value, 10);
   const reason = body.querySelector('#lp-reason').value.trim();
-  if (!Number.isInteger(raw) || raw <= 0) { Toast.warning('Enter a whole number of points greater than zero'); return null; }
+  if (!Number.isInteger(raw) || raw <= 0 || raw > MAX_ADJUST_POINTS) { Toast.warning(`Enter a whole number of points from 1 to ${MAX_ADJUST_POINTS.toLocaleString('en-NZ')}`); return null; }
   if (!reason) { Toast.warning('A reason is required'); return null; }
   const points = dir === 'remove' ? -raw : raw;
   if (points < 0 && Math.abs(points) > balance) {

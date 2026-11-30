@@ -49,7 +49,7 @@ test.beforeEach(() => { sandbox.setCustomCategories([]); });
 test('built-ins are exactly the 3 order-linked categories + the "other" fallback + gst_payment', () => {
   // gst_payment (owner 2026-11-25): paying IRD the GST we collected is not an expense.
   const keys = JSON.parse(JSON.stringify(sandbox.EXPENSE_CATEGORIES.map(c => c.key))).sort();
-  assert.deepEqual(keys, ['customer_shipping', 'gst_payment', 'inventory', 'merchant_fees', 'other']);
+  assert.deepEqual(keys, ['customer_shipping', 'gst_payment', 'inventory', 'merchant_fees', 'other', 'supplier_credit']);
 });
 
 test('every built-in has key, label, a valid kind, and gstDefault', () => {
@@ -86,7 +86,7 @@ test('the retired defaults hold the 15 old operating categories, none overlappin
 
 test('reserved keys = built-ins + non-identity legacy keys, and nothing else', () => {
   const reserved = JSON.parse(JSON.stringify(sandbox.RESERVED_CATEGORY_KEYS)).sort();
-  assert.deepEqual(reserved, ['cogs', 'customer_shipping', 'gst_payment', 'inventory', 'merchant_fees', 'other', 'platform', 'salaries', 'shipping']);
+  assert.deepEqual(reserved, ['cogs', 'customer_shipping', 'gst_payment', 'inventory', 'merchant_fees', 'other', 'platform', 'salaries', 'shipping', 'supplier_credit']);
 });
 
 test('gst_payment: not an expense, accepted by the backend (no backendPending), label matches backend', () => {
@@ -199,7 +199,7 @@ test('legacy operating keys resolve to the owner\'s category when it exists, els
 test('operatingCategories = owner\'s list + Other last; order-linked list is fixed', () => {
   sandbox.setCustomCategories([{ key: 'fuel', label: 'Fuel' }, { key: 'lunch', label: 'Lunch' }]);
   const ops = JSON.parse(JSON.stringify(sandbox.operatingCategories()));
-  assert.deepEqual(ops.map(c => c.key), ['fuel', 'lunch', 'other']);
+  assert.deepEqual(ops.map(c => c.key), ['fuel', 'lunch', 'other', 'supplier_credit']);
   for (const c of ops) assert.equal(c.kind, 'operating');
   assert.equal(sandbox.orderLinkedCategories().length, 3);
 });
@@ -322,4 +322,19 @@ test('an override whose category was deleted collapses to "other" at normalize t
   assert.equal(sandbox.normalizeCategory(raw), 'other', 'unknown override key falls back safely');
   sandbox.setCustomCategories([{ key: 'ghost_category', label: 'Ghost' }]);
   assert.equal(sandbox.normalizeCategory(raw), 'ghost_category', 'and resolves once the category exists');
+});
+
+// supplier_credit (backend 2026-11-30): the ONE negative-amount category
+test('supplier_credit: built-in operating category; negative only for it, non-zero, max 1,000,000', () => {
+  assert.equal(sandbox.categoryByKey('supplier_credit').kind, 'operating');
+  assert.equal(sandbox.categoryLabel('supplier_credit'), 'Supplier credit');
+  const ck = sandbox.checkExpenseAmount;
+  assert.equal(ck(-50, 'supplier_credit'), null);
+  assert.match(ck(50, 'supplier_credit'), /negative/);
+  assert.match(ck(-50, 'other'), /greater than zero/);
+  assert.equal(ck(50, 'other'), null);
+  assert.match(ck(0, 'other'), /zero/);
+  assert.match(ck(-1000001, 'supplier_credit'), /too large/);
+  assert.equal(sandbox.moneyOrCredit(-5, (n) => '$' + n.toFixed(2)), 'Credit $5.00');
+  assert.equal(sandbox.moneyOrCredit(5, (n) => '$' + n.toFixed(2)), '$5.00');
 });

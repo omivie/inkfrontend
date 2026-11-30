@@ -319,3 +319,34 @@ test('the recognised roles are exactly owner and admin, and super_admin maps to 
     assert.equal(AdminAccess.normalizeRole('admin'), 'admin');
     assert.equal(AdminAccess.normalizeRole('order_manager'), null);
 });
+
+/* ── Super-admin MFA (backend handoff 30 Nov 2026 §4) ───────────────────── */
+
+test('classify: MFA codes are their own state, never a refusal (no redirect, no sign-out)', () => {
+    for (const code of ['MFA_REQUIRED', 'MFA_ENROLLMENT_REQUIRED']) {
+        const out = AdminAccess.classify({ ok: false, code, error: 'Verify your authenticator code' });
+        assert.equal(out.state, 'mfa', code);
+    }
+    assert.equal(AdminAccess.classify({ ok: false, code: 'FORBIDDEN' }).state, 'refused', 'FORBIDDEN unchanged');
+});
+
+test('AdminAuth.init throws reason mfa BEFORE the /account redirect; boot renders it in place', () => {
+    const mfa = AUTH_SRC.indexOf("outcome.state === 'mfa'");
+    const redirect = AUTH_SRC.indexOf("window.location.href = '/account'");
+    assert.ok(mfa > 0 && mfa < redirect);
+    assert.match(APP_SRC, /e\.reason === 'mfa'\) renderMfaNeeded\(e\)/);
+    assert.match(APP_SRC, /import '\.\/mfa\.js'/);
+});
+
+test('API._fetchWithAuth: ONE step-up on 403 MFA codes, retried once, never on anonymous reads', () => {
+    const api = fs.readFileSync(path.join(JS, 'api.js'), 'utf8');
+    assert.match(api, /response\.status === 403 && !opts\.mfaStepped && !opts\.anonymous/);
+    assert.match(api, /mfaStepped: true/);
+    const mfa = fs.readFileSync(path.join(JS, 'admin', 'mfa.js'), 'utf8');
+    assert.match(mfa, /window\.AdminMfa = AdminMfa/);
+    assert.match(mfa, /createElement\('dialog'\)/, 'native dialog — Modal.open() would close an unsaved form');
+    assert.doesNotMatch(mfa, /from '\.\/components\/modal\.js'/);
+    assert.doesNotMatch(mfa, /signOut/);
+    assert.match(mfa, /challengeAndVerify/);
+    assert.match(mfa, /enroll\(\{ factorType: 'totp' \}\)/);
+});

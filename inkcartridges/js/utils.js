@@ -3485,6 +3485,7 @@ const AdminAccess = {
      *                    grants nothing, or a role this build doesn't recognise)
      *   'signed-out'   — 401: the session is gone or expired; re-authenticate
      *   'unreachable'  — NO ANSWER. Never render this as a refusal.
+     *   'mfa'          — super_admin must verify (or enrol) TOTP; NOT a refusal
      *
      * @returns {{state:string, role:(string|null), status:number,
      *            requestId:(string|null), message:string}}
@@ -3525,6 +3526,11 @@ const AdminAccess = {
         }
 
         if (resp.ok === false) {
+            // Super-admin MFA (handoff 30 Nov §4): "verify your code", NOT "you are
+            // not an admin". Checked before the 403 branch so it can never redirect.
+            if (code === 'MFA_REQUIRED' || code === 'MFA_ENROLLMENT_REQUIRED') {
+                return out('mfa', { status: status || 403, requestId, message });
+            }
             if (code === 'FORBIDDEN' || status === 403) {
                 return out('refused', { status: status || 403, requestId, message });
             }

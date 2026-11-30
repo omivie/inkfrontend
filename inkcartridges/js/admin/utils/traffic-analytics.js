@@ -457,6 +457,19 @@ export function generateInsights({ summary, series, deltas } = {}) {
     .map(({ _i, ...ins }) => ins);
 }
 
+/**
+ * "N offshore bounce views excluded" (backend 2026-11-30) from a traffic payload that carries the
+ * count top-level or under `meta`. A missing / non-numeric key returns '' (no footnote, never
+ * "0 excluded"); a real 0 is a measurement and is shown.
+ */
+export function offshoreExcludedNote(...payloads) {
+  for (const p of payloads) {
+    const n = p && (p.offshore_bounce_views_excluded ?? (p.meta && p.meta.offshore_bounce_views_excluded));
+    if (typeof n === 'number' && Number.isFinite(n)) return `${n.toLocaleString('en-NZ')} offshore bounce views excluded`;
+  }
+  return '';
+}
+
 // Allow the test harness (which strips `export`) to reach these without ESM.
 // In the browser this is a harmless no-op assignment to the module scope.
 /* c8 ignore next */
