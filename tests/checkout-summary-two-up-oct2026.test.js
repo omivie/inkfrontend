@@ -54,7 +54,7 @@ test('"Edit cart" is the header bag link label, not a summary link', () => {
 test('quote dialog inputs carry placeholder="Optional", greyed', () => {
     const JS = read('inkcartridges/js/cart-quote-pdf.js');
     assert.match(JS, /HEADER_FIELDS\.map\([\s\S]*?<input[^>]*placeholder="Optional"/);
-    assert.match(CSS, /\.quote-pdf__dialog \.form-input::placeholder\s*\{[^}]*color:\s*#9ca3af/);
+    assert.match(CSS, /\.quote-pdf__dialog \.form-input::placeholder\s*\{[^}]*color:\s*#6b7280/);
     assert.doesNotMatch(CSS, /\.quote-pdf__dialog \.form-input:focus::placeholder/);
 });
 

@@ -70,7 +70,7 @@
   --border-strong: rgba(0,0,0,0.13);
   --text: #111827;
   --text-secondary: #4b5563;
-  --text-muted: #9ca3af;
+  --text-muted: #6b7280;
   --overlay: rgba(0,0,0,0.35);
   --dot: rgba(0,0,0,0.015);
   --input-bg: #ffffff;
@@ -154,7 +154,7 @@
   transition: opacity 0.3s var(--ease);
 }
 .admin-loading.fade-out { opacity: 0; pointer-events: none; }
-.admin-loading p { color: var(--text-muted); font-size: 13px; letter-spacing: 0.04em; }
+.admin-loading p { color: var(--text-secondary); font-size: 13px; letter-spacing: 0.04em; }
 .admin-loading__spinner {
   width: 32px; height: 32px;
   border: 2.5px solid var(--border-strong);
@@ -693,11 +693,12 @@
 .admin-table .cell-center { text-align: center; }
 .admin-table .copy-name-btn {
   background: none; border: none; cursor: pointer; padding: 4px 6px; margin-right: 6px;
-  color: var(--text-muted); opacity: 0; transition: opacity .15s; vertical-align: middle; border-radius: 4px;
+  color: var(--text-muted); transition: opacity .15s; vertical-align: middle; border-radius: 4px;
   flex-shrink: 0;
 }
+@media (hover: hover) { .admin-table .copy-name-btn { opacity: 0; } }
 .admin-table .copy-name-btn:hover { color: var(--primary); background: var(--surface-hover); }
-.admin-table tr:hover .copy-name-btn { opacity: 1; }
+.admin-table tr:hover .copy-name-btn, .admin-table .copy-name-btn:focus-visible { opacity: 1; }
 .admin-table .cell-muted { color: var(--text-muted); }
 .admin-table .cell-nowrap { white-space: nowrap; }
 
@@ -1070,7 +1071,7 @@
 .admin-modal {
   background: var(--surface-raised); border: 1px solid var(--border-strong);
   border-radius: var(--radius-xl); box-shadow: var(--shadow-xl);
-  width: 100%; max-width: 480px; max-height: 80vh;
+  width: 100%; max-width: 480px; max-height: 80vh; max-height: 80dvh;
   display: flex; flex-direction: column;
   transform: scale(0.95) translateY(8px);
   transition: transform 0.25s var(--ease-spring);
@@ -1086,6 +1087,12 @@
   width: 28px; height: 28px; background: none; border: none;
   color: var(--text-muted); border-radius: var(--radius-sm); cursor: pointer;
 }
+@media (pointer: coarse) { .admin-modal__close { width: 44px; height: 44px; } }
+/* UI audit Dec 2026: sidebar rows were 27-36px tall on touch screens */
+@media (pointer: coarse) {
+  .admin-nav-item, .admin-nav-group__toggle, .admin-sidebar__brand { min-height: 44px; }
+  .admin-sidebar__back-btn { width: 44px; height: 44px; }
+}
 .admin-modal__close:hover { background: var(--surface-hover); color: var(--text); }
 .admin-modal__body { padding: 16px 24px; overflow-y: auto; }
 .admin-modal__footer {
@@ -1096,6 +1103,7 @@
 .admin-toasts {
   position: fixed; bottom: 20px; right: 20px; z-index: 9500;
   display: flex; flex-direction: column-reverse; gap: 8px; max-width: 380px;
+  max-width: min(380px, calc(100vw - 24px));
 }
 .admin-toast {
   background: var(--surface-raised); border: 1px solid var(--border-strong);
@@ -1491,6 +1499,7 @@
   padding: 48px 24px; text-align: center;
 }
 .admin-empty__icon { width: 48px; height: 48px; color: var(--text-muted); margin-bottom: 16px; opacity: 0.5; }
+.admin-empty--error .admin-empty__title { color: var(--danger); }
 .admin-empty__title { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
 .admin-empty__text { font-size: 13px; color: var(--text-muted); max-width: 320px; }
 
@@ -1865,7 +1874,7 @@
   background: var(--danger); color: #fff;
   border: none; cursor: pointer;
   display: flex; align-items: center; justify-content: center;
-  opacity: 0; transition: all 0.2s var(--ease);
+  transition: all 0.2s var(--ease);
   backdrop-filter: blur(4px);
   box-shadow: 0 1px 4px rgba(0,0,0,0.25);
 }
@@ -1873,7 +1882,10 @@
 .admin-product-gallery__delete:hover {
   background: #dc2626; transform: scale(1.1);
 }
-.admin-product-gallery__item:hover .admin-product-gallery__delete { opacity: 1; }
+@media (hover: hover) { .admin-product-gallery__delete { opacity: 0; } }
+.admin-product-gallery__item:hover .admin-product-gallery__delete,
+.admin-product-gallery__item:focus-within .admin-product-gallery__delete,
+.admin-product-gallery__delete:focus-visible { opacity: 1; }
 .admin-product-gallery__item--broken {
   display: flex; align-items: center; justify-content: center;
   background: var(--surface-hover); color: var(--text-muted); font-size: 11px;
@@ -2129,6 +2141,7 @@
   font-size: 12px; font-weight: 600;
 }
 .admin-pc-rename:focus { outline: none; }
+.admin-pc-rename:focus-visible { border-color: var(--primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 35%, transparent); }
 .admin-pc-act {
   padding: 4px 9px; border-radius: 6px; cursor: pointer;
   border: 1px solid var(--border); background: var(--surface, var(--input-bg));
@@ -2507,7 +2520,8 @@ button.admin-active-dot--clickable:hover::after { opacity: 1; }
 .admin-bulk-bar {
   position: fixed; bottom: 0; left: 0; right: 0; z-index: 1000;
   display: flex; align-items: center; justify-content: space-between;
-  padding: 12px 24px;
+  flex-wrap: wrap; gap: 8px;
+  padding: 12px 24px calc(12px + env(safe-area-inset-bottom, 0px));
   background: var(--surface-2, var(--card-bg, #1e1e2e));
   border-top: 1px solid var(--border);
   box-shadow: 0 -4px 20px rgba(0,0,0,0.25);
@@ -3620,7 +3634,7 @@ button.admin-active-dot--clickable:hover::after { opacity: 1; }
 .admin-insight--watch .admin-insight__tag { background: rgba(244,196,48,.18); color: #a8801a; }
 .admin-insight--win { border-left-color: var(--success, #34D399); }
 .admin-insight--win .admin-insight__tag { background: rgba(52,197,94,.14); color: var(--success, #16a34a); }
-.admin-insight--info { border-left-color: var(--text-muted, #9ca3af); }
+.admin-insight--info { border-left-color: var(--text-muted, #6b7280); }
 .admin-insight--info .admin-insight__tag { background: rgba(0,0,0,.06); color: var(--text-muted); }
 @media (max-width: 768px) {
   .admin-insights { grid-template-columns: 1fr; }
@@ -4475,10 +4489,12 @@ button.admin-active-dot--clickable:hover::after { opacity: 1; }
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  opacity: 0;
   transition: opacity 0.15s var(--ease), background 0.15s var(--ease), transform 0.15s var(--ease);
 }
-.audit-card__img:hover .audit-card__delete {
+@media (hover: hover) { .audit-card__delete { opacity: 0; } }
+.audit-card__img:hover .audit-card__delete,
+.audit-card__img:focus-within .audit-card__delete,
+.audit-card__delete:focus-visible {
   opacity: 1;
 }
 .audit-card__delete:hover {
@@ -7581,3 +7597,41 @@ button.admin-kpi--how:hover .admin-kpi__label { text-decoration: underline; }
 .dash-how-amt { text-align: right; white-space: nowrap; }
 .dash-how-src { font-size: 11px; color: var(--text-muted); white-space: nowrap; }
 .dash-how-total { text-align: right; font-size: 15px; }
+
+/* UI audit Dec 2026: admin controls on touch screens (phone sweep found filter
+   buttons, pills and chips 18-24px tall, small buttons 28px, tabs 38px).
+   Touch only; the desktop admin is unchanged. .admin-main lifts specificity
+   over the base rules and the page-injected styles (.pc-chip); the period
+   filter bar sits above .admin-main and scrolls sideways on phones (its own
+   overflow-x), so wider buttons there cannot widen the page. Checkboxes get
+   the WCAG 2.5.8 24px minimum; 44px would break the table rows. The toggle
+   switch (0x0) and paid-cell overlay (100%) inputs keep their own sizes. */
+@media (pointer: coarse) {
+  .admin-filters .admin-filter-btn,
+  .admin-main .admin-filter-btn,
+  .admin-main .admin-pill { min-width: 44px; min-height: 44px; }
+  .admin-main .admin-btn--small,
+  .admin-main .admin-btn--xs,
+  .admin-main .admin-analytics-tab,
+  .admin-main .filter-chip,
+  .admin-main .exp-linklike,
+  .admin-main .inv-sent,
+  .admin-main .admin-tab,
+  .admin-main .pc-chip,
+  .admin-main .pricing-chip--btn,
+  .admin-main .cc2-overview-card__link,
+  .admin-main .planner-mini-cal__expand-btn,
+  .admin-filters .admin-filter-reset,
+  .admin-main .admin-alert-card__item,
+  .admin-main .admin-alert-card__toggle,
+  .admin-main .admin-segmented__btn { min-height: 44px; }
+  .admin-main a.admin-mini-card__sub { display: inline-block; min-width: 44px; padding: 15px 0; margin: -15px 0; }
+  .admin-main .admin-btn--sm,
+  .admin-main .admin-pagination__btn,
+  .admin-main .admin-table .copy-name-btn,
+  .admin-main .import-lock-btn,
+  .admin-main .gia-icon-btn,
+  .admin-main .planner-iconbtn,
+  .admin-main .planner-col__add { min-width: 44px; min-height: 44px; }
+  .admin-main input[type="checkbox"]:not(.admin-toggle input, .inv-paid input) { width: 24px; height: 24px; }
+}

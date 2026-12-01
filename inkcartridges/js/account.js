@@ -1201,6 +1201,30 @@ const AccountPage = {
     },
 
     /**
+     * Failed fetch is not an empty list: show an alert with Retry in place of
+     * the empty state. Callers RETURN right after, before any empty renderer.
+     */
+    showLoadError(emptyState, what, retry) {
+        emptyState.hidden = true;
+        let box = emptyState.previousElementSibling;
+        if (!box || !box.classList.contains('account-load-error')) {
+            box = document.createElement('div');
+            box.className = 'account-empty account-load-error';
+            box.setAttribute('role', 'alert');
+            emptyState.parentNode.insertBefore(box, emptyState);
+        }
+        box.hidden = false;
+        box.innerHTML = `<p>We couldn't load your ${what}. Check your connection and try again.</p>` +
+            '<button type="button" class="btn btn--primary account-load-error__retry">Retry</button>';
+        box.querySelector('button').addEventListener('click', () => { box.hidden = true; retry(); });
+    },
+
+    clearLoadError(emptyState) {
+        const box = emptyState.previousElementSibling;
+        if (box && box.classList.contains('account-load-error')) box.hidden = true;
+    },
+
+    /**
      * Load recent orders for dashboard (from API + local storage fallback)
      */
     async loadRecentOrders() {
@@ -1215,13 +1239,18 @@ const AccountPage = {
         // Try to load from API first
         try {
             const response = await API.getOrders({ limit: 3 });
+            if (!response.ok) throw new Error('orders request failed');
             const apiOrders = response.data?.orders || (Array.isArray(response.data) ? response.data : []);
             if (response.ok && apiOrders.length > 0) {
                 allOrders = apiOrders;
             }
         } catch (error) {
             DebugLog.error('Failed to load orders from API:', error);
+            if (tableWrapper) tableWrapper.hidden = true;
+            this.showLoadError(emptyState, 'orders', () => this.loadRecentOrders());
+            return;
         }
+        this.clearLoadError(emptyState);
 
         // Sort by date and take top 3
         allOrders.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
@@ -1322,6 +1351,8 @@ const AccountPage = {
 
         try {
             const response = await API.getAddresses();
+            if (!response.ok) throw new Error('addresses request failed');
+            this.clearLoadError(emptyState);
 
             const addresses = Array.isArray(response.data) ? response.data : (response.data?.addresses || []);
             if (response.ok && addresses.length > 0) {
@@ -1337,7 +1368,7 @@ const AccountPage = {
         } catch (error) {
             DebugLog.error('Failed to load addresses:', error);
             if (addressCard) addressCard.hidden = true;
-            emptyState.hidden = false;
+            this.showLoadError(emptyState, 'address', () => this.loadDefaultAddress());
         }
     },
 
@@ -1370,6 +1401,8 @@ const AccountPage = {
             // Load from API (server-first)
             let printers = [];
             const response = await API.getUserPrinters();
+            if (!response.ok) throw new Error('printers request failed');
+            this.clearLoadError(emptyState);
             if (response.ok && response.data) {
                 printers = Array.isArray(response.data) ? response.data : (response.data.printers || []);
             }
@@ -1390,7 +1423,7 @@ const AccountPage = {
         } catch (error) {
             DebugLog.error('Failed to load printers:', error);
             if (printersPreview) printersPreview.hidden = true;
-            emptyState.hidden = false;
+            this.showLoadError(emptyState, 'printers', () => this.loadSavedPrinters());
         }
     },
 
@@ -1481,13 +1514,18 @@ const AccountPage = {
         // Try to load from API first
         try {
             const response = await API.getOrders({ limit: 50 });
+            if (!response.ok) throw new Error('orders request failed');
             const apiOrders = response.data?.orders || (Array.isArray(response.data) ? response.data : []);
             if (response.ok && apiOrders.length > 0) {
                 allOrders = apiOrders;
             }
         } catch (error) {
             DebugLog.error('Failed to load orders from API:', error);
+            if (tableWrapper) tableWrapper.hidden = true;
+            this.showLoadError(emptyState, 'orders', () => this.loadOrders());
+            return;
         }
+        this.clearLoadError(emptyState);
 
         // Sort by date (newest first)
         allOrders.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
@@ -1514,6 +1552,8 @@ const AccountPage = {
 
         try {
             const response = await API.getAddresses();
+            if (!response.ok) throw new Error('addresses request failed');
+            this.clearLoadError(emptyState);
             this.addresses = Array.isArray(response.data) ? response.data : (response.data?.addresses || []);
 
             if (response.ok && this.addresses.length > 0) {
@@ -1537,7 +1577,7 @@ const AccountPage = {
         } catch (error) {
             DebugLog.error('Failed to load addresses:', error);
             grid.hidden = true;
-            emptyState.hidden = false;
+            this.showLoadError(emptyState, 'addresses', () => this.loadAddresses());
         }
 
         // Setup add new address button
@@ -2052,6 +2092,8 @@ const AccountPage = {
             // Load from API (server-first)
             let printers = [];
             const response = await API.getUserPrinters();
+            if (!response.ok) throw new Error('printers request failed');
+            this.clearLoadError(emptyState);
             if (response.ok && response.data) {
                 printers = Array.isArray(response.data) ? response.data : (response.data.printers || []);
             }
@@ -2071,7 +2113,8 @@ const AccountPage = {
         } catch (error) {
             DebugLog.error('Failed to load printers:', error);
             grid.hidden = true;
-            emptyState.hidden = false;
+            this.showLoadError(emptyState, 'printers', () => this.loadPrinters());
+            return;
         }
     },
 

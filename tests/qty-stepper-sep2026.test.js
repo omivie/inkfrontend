@@ -389,7 +389,7 @@ test('touch sizing reaches 44px on the CONTROLS, not just their wrapper', () => 
     // A 44px wrapper with a 1px border each side yields 42px children, and 42px
     // is not 44px. Measured in a browser at 375px before this was corrected.
     assert.match(COMPONENTS,
-        /@media \(pointer: coarse\) \{[\s\S]*?\.product-card__qty-btn \{ width: 44px; min-height: 44px; \}/,
+        /@media \(pointer: coarse\) \{[\s\S]*?\.product-card__qty-btn \{ width: 44px; min-height: 44px; flex: 0 0 44px; \}/,
         'WCAG 2.5.5 — the stepper BUTTONS need 44x44 where the pointer is coarse');
 });
 

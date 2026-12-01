@@ -902,6 +902,10 @@ section.checkout-page .payment-authorization {
     transition: color 0.15s;
 }
 
+.delivery-type-option:has(input:checked) .delivery-type-option__desc {
+    color: var(--steel-700);
+}
+
 .delivery-type-option:has(input:checked) .delivery-type-option__icon {
     color: var(--color-primary, #267FB5);
 }

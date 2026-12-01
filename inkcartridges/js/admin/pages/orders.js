@@ -1505,7 +1505,7 @@ async function loadOrders() {
   const data = await AdminAPI.getOrders(filters, _page, 20);
   if (!_table) return;
   if (!data) {
-    _table.setData([], null);
+    _table.setError('Could not load orders.', () => loadOrders());
     return;
   }
   const rows = Array.isArray(data) ? data : (data.orders || data.data || []);

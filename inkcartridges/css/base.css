@@ -164,7 +164,7 @@
     --color-text: var(--steel-700);
     --color-text-heading: var(--steel-900);
     --color-text-light: var(--steel-600);
-    --color-text-muted: var(--steel-400);
+    --color-text-muted: var(--steel-500);
     --color-text-inverse: var(--white-primary);
 
     /* Background colours */
@@ -606,6 +606,11 @@ hr {
     border-radius: var(--radius-md);
     font-weight: var(--font-weight-medium);
     transition: top var(--transition-fast);
+}
+
+.skip-link:hover,
+.skip-link:focus {
+    color: var(--color-text-inverse);
 }
 
 .skip-link:focus {

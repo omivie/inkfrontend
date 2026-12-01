@@ -538,6 +538,7 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
     left: -196px; /* Offset to align with Series dropdown (180px width + 16px gap) */
     right: auto;
+    max-width: calc(100vw - 32px);
 }
 
 .ink-finder .custom-select__trigger {
@@ -1932,8 +1933,8 @@
     position: absolute;
     top: 8px;
     right: 8px;
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
     border: 0;
     border-radius: 50%;
     background: rgba(0, 0, 0, 0.6);
@@ -2007,6 +2008,7 @@
 
 
 .product-info__title {
+    overflow-wrap: anywhere;
     font-family: var(--font-family-heading);
     font-size: var(--font-size-xl);
     font-weight: var(--font-weight-extrabold);
@@ -2016,7 +2018,7 @@
 
 .product-info__sku {
     font-family: var(--font-family-mono);
-    color: var(--steel-400);
+    color: var(--steel-500);
     font-size: var(--font-size-sm);
     margin-bottom: var(--spacing-sm);
 }
@@ -3352,6 +3354,8 @@ body.filter-sort-open { overflow: hidden; }
 }
 
 .cart-item__name {
+    overflow-wrap: anywhere;
+    min-width: 0;
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-semibold);
     margin-bottom: 2px;
@@ -4807,6 +4811,8 @@ body.filter-sort-open { overflow: hidden; }
 }
 
 .checkout-summary__item-name {
+    overflow-wrap: anywhere;
+    min-width: 0;
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-medium);
     margin-bottom: var(--spacing-1);
@@ -5569,6 +5575,7 @@ a.account-review-card__product:focus-visible {
     width: 100%;
     max-width: 920px;
     max-height: 88vh;
+    max-height: 88dvh;
     overflow-y: auto;
     border-radius: 20px;
     box-shadow:
@@ -5602,8 +5609,8 @@ a.account-review-card__product:focus-visible {
     top: 1.25rem;
     right: 1.25rem;
     z-index: 2;
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -6214,7 +6221,8 @@ a.account-review-card__product:focus-visible {
     font-size: 15px;
     font-weight: var(--font-weight-semibold);
     text-align: center;
-    color: var(--steel-500);
+    min-height: 44px;
+    color: var(--steel-600);
     transition: background-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast);
 }
 .auth-tabs__tab:hover { color: var(--steel-800); }
@@ -6362,7 +6370,7 @@ a.account-review-card__product:focus-visible {
     align-items: center;
     gap: var(--spacing-md);
     margin-bottom: 14px;
-    color: var(--steel-400);
+    color: var(--steel-500);
     font-size: 13px;
 }
 
@@ -8740,6 +8748,15 @@ a.account-review-card__product:focus-visible {
         scroll-margin-top: calc(var(--header-h, 56px) + 16px);
     }
 }
+/* Anchor/focus targets must clear the pinned header below 1100px. */
+@media (max-width: 1099.98px) {
+    #ink-finder-heading,
+    #products-grid,
+    #track-result,
+    #buy-again {
+        scroll-margin-top: calc(var(--header-h, 56px) + 12px);
+    }
+}
 
 /* ERR-327 jump buttons, one per section head row, on the right:
    cyan "Click here for genuine …" beside the Compatible heading (Genuine
@@ -9070,6 +9087,8 @@ body.page-shop {
 }
 
 .product-card__title {
+    overflow-wrap: anywhere;
+    min-width: 0;
     font-size: var(--font-size-xs);
     font-weight: var(--font-weight-medium);
     color: var(--color-text);
@@ -11231,6 +11250,7 @@ body.page-shop {
     line-height: 1.5;
 }
 .footer-brand__disambiguation {
+    color: var(--steel-400); /* dark footer surface: muted token (steel-500) would lower contrast */
     font-size: 0.82rem;
     margin-top: 8px;
 }
@@ -14322,6 +14342,9 @@ html[data-landing="toner"] .drilldown-title__landing--toner { display: inline; }
     cursor: pointer;
     white-space: nowrap;
 }
+@media (pointer: coarse) {
+    .drilldown-header__chip { min-height: 44px; }
+}
 .drilldown-header__chip:hover,
 .drilldown-header__chip:focus-visible {
     background-color: var(--cyan-primary);
@@ -14522,4 +14545,80 @@ html[data-landing="toner"] .drilldown-title__landing--toner { display: inline; }
 @media (min-width: 768px) and (pointer: fine) {
     .shop-page .drilldown-breadcrumb { padding-top: 0; padding-bottom: 0; }
     .shop-page .drilldown-breadcrumb__link { min-height: 28px; padding-top: 2px; padding-bottom: 2px; }
+}
+
+/* ==========================================================================
+   TOUCH TARGETS — Dec 2026 viewport sweep (44x44, WCAG 2.5.5). Sizing only:
+   no colour, copy or desktop-layout change. Where a control sits in a tight
+   line, padding grows the HIT box and an equal negative margin keeps the line
+   box, so nothing moves. Pinned by tests/ui-audit-*-dec2026.test.js.
+   ========================================================================== */
+@media (pointer: coarse), (max-width: 768px) {
+    /* PDP: "What's the difference?" (was 127x38) and "See our reviews on Google"
+       (178x20, a flex item of the column .product-promise). Checkout: the
+       call link under Pay (81x38). */
+    .product-info__badge-help,
+    .pay-reassurance a {
+        display: inline-block;
+        padding: 13px 0;
+        margin-top: -13px;
+        margin-bottom: -13px;
+    }
+    .product-promise__reviews {
+        display: inline-flex;
+        align-items: center;
+        padding: 13px 0;
+        margin: -13px 0;
+    }
+    /* /rewards: a standalone action beside the button, not a link in a sentence. */
+    .value-page__link {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+    }
+    /* /account/orders: the order-number link is a flex item of the stacked row. */
+    .orders-table td a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        margin: -8px 0;
+    }
+    /* /account/loyalty */
+    .loyalty-info-btn { min-height: 44px; }
+    /* /account/addresses, /account/printers */
+    .address-card__btn,
+    .printer-card__btn { min-height: 44px; }
+    .address-card__btn--edit,
+    .address-card__btn--delete,
+    .printer-card__btn--edit,
+    .printer-card__btn--delete { min-width: 44px; }
+    /* /account/settings: the label is the hit area for the 13px native box. */
+    label.checkbox {
+        display: flex;
+        align-items: center;
+        min-height: 44px;
+    }
+}
+@media (pointer: coarse), (max-width: 1099.98px) {
+    /* Brands mega (relocated into the drawer below 1100px): the shortest link
+       text ("Ink") was 42 wide; a logo link collapses to its image width, and to
+       zero before a lazy logo loads, which left its centre on the wrapper. */
+    .brands-mega__card-link,
+    .brands-mega__logo-link {
+        min-width: 44px;
+        min-height: 44px;
+        justify-content: center;
+        text-align: center;
+    }
+    .brands-mega__card-link {
+        display: inline-flex;
+        align-items: center;
+    }
+}
+@media (max-width: 767.98px) {
+    /* Phone header mark: 40px image, 44px hit box, same layout footprint. */
+    .header-lead__logo {
+        padding: 2px;
+        margin: -2px;
+    }
 }

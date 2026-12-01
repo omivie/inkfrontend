@@ -32,6 +32,13 @@
     text-decoration: none;
 }
 .cart-page__header .cart-actions__continue:hover { text-decoration: underline; }
+@media (pointer: coarse), (max-width: 768px) {
+    .cart-page__header .cart-actions__continue { min-height: 44px; }
+    /* The Google badge (our #google-reviews-badge box, bottom-right) sat over the
+       right 100px of the lifted checkout bar between 481 and 768px; it is already
+       hidden at 480 and below, and the cart-drawer rule does the same. */
+    body:has(.cart-sticky-bar.is-visible) #google-reviews-badge { display: none !important; }
+}
 
 @media (min-width: 1025px) {
     .cart-layout { grid-template-columns: 1fr 340px; gap: 48px; }
@@ -804,6 +811,7 @@ section.checkout-page .delivery-type-option__content {
 }
 section.checkout-page .delivery-type-option__name { font-weight: 400; color: #000; }
 section.checkout-page .delivery-type-option__desc { grid-column: 1; font-size: 13px; color: var(--shop-muted); }
+section.checkout-page .delivery-type-option:has(input:checked) .delivery-type-option__desc { color: var(--steel-700); }
 section.checkout-page .delivery-type-option__price { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-weight: 600; color: #000; }
 
 section.checkout-page .checkout-order-notes__heading { font-size: 16px; font-weight: 600; margin: 0 0 12px; }
@@ -853,6 +861,11 @@ section.checkout-page .checkout-policies {
     padding-top: 18px;
     border-top: 1px solid var(--shop-line);
     font-size: 14px;
+}
+/* Touch: the policy links under Pay were 21px tall (Dec 2026 sweep). */
+@media (pointer: coarse), (max-width: 768px) {
+    section.checkout-page .checkout-policies { row-gap: 0; }
+    section.checkout-page .checkout-policies a { display: inline-flex; align-items: center; min-height: 44px; }
 }
 
 /* Express row: Shopify's small grey title and OR. */
@@ -935,6 +948,10 @@ section.checkout-page .checkout-summary .quote-pdf > .btn {
     background: #fff;
     font-size: 14px;
     font-weight: 500;
+}
+/* Touch: this rule outranks the shared 44px .quote-pdf__button (Dec 2026 sweep: 343x40). */
+@media (pointer: coarse), (max-width: 768px) {
+    section.checkout-page .checkout-summary .quote-pdf > .btn { min-height: 44px; }
 }
 
 section.checkout-page .phone-input-group .phone-country-code { padding: 0 4px 0 12px; }
@@ -1037,7 +1054,7 @@ body:has(section.checkout-page) .site-main { padding-bottom: 0; margin-bottom: 0
 :is(.cart-page, section.checkout-page) .quote-pdf__dialog .form-group { margin-top: 12px; }
 /* Grey "Optional" in every empty box, gone once the shopper types (owner 2026-10-16, ERR-348).
    Not hidden on :focus — showModal() focuses Company on open, which would blank it at once. */
-:is(.cart-page, section.checkout-page) .quote-pdf__dialog .form-input::placeholder { color: #9ca3af; opacity: 1; }
+:is(.cart-page, section.checkout-page) .quote-pdf__dialog .form-input::placeholder { color: #6b7280; opacity: 1; }
 :is(.cart-page, section.checkout-page) .quote-pdf__dialog .form-label { display: block; margin: 0 0 4px; font-size: 13px; font-weight: 500; color: var(--color-text, #333); text-transform: none; letter-spacing: normal; }
 /* 16px: iOS zooms the page on focus of anything smaller. */
 :is(.cart-page, section.checkout-page) .quote-pdf__dialog .form-input { width: 100%; min-height: 44px; border-radius: 10px; font-size: 16px; }

@@ -162,7 +162,7 @@ test('checkout.html reads like Shopify: open sections in order, one Pay now, pol
     const formEnd = html.indexOf('</form>', html.indexOf('id="checkout-form"'));
     const pay = html.indexOf('id="payment-form"');
     assert.ok(formEnd > 0 && pay > formEnd, 'forms cannot nest');
-    const order = ['>Contact</legend>', '>Delivery</legend>', '>Shipping method</h3>', 'id="payment-heading">Payment</h2>'].map((t) => html.indexOf(t));
+    const order = ['>Contact</legend>', '>Delivery</legend>', '>Shipping method</h2>', 'id="payment-heading">Payment</h2>'].map((t) => html.indexOf(t));
     assert.ok(order.every((i, n) => i > 0 && (n === 0 || i > order[n - 1])), 'Contact, Delivery, Shipping method, Payment');
     assert.match(html, /id="pay-now-btn" class="pay-button" disabled>\s*<span id="pay-button-text">Pay now<\/span>/);
     assert.doesNotMatch(html, /continue-to-payment-btn|checkout-section__num|class="checkout-progress|payment-pending|payment-stale-note/);

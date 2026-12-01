@@ -70,7 +70,7 @@ async function loadCustomers() {
   const filters = { search: _search, sort: _sort, order: _sortDir };
   const data = await AdminAPI.getCustomers(filters, _page, 20);
   if (!_table) return; // destroyed during await
-  if (!data) { _table.setData([], null); return; }
+  if (!data) { _table.setError('Could not load customers.', () => loadCustomers()); return; }
   const rows = Array.isArray(data) ? data : (data.customers || data.data || []);
   const pagination = data.pagination || { total: data.total || rows.length, page: _page, limit: 20 };
   _table.setData(rows, pagination);

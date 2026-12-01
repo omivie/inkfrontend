@@ -890,7 +890,7 @@ async function loadProducts() {
   warnLostToBackend();
   const data = await AdminAPI.getProducts(backendProductFilters(), _page, LIMIT);
   if (!_table) return;
-  if (!data) { _table.setData([], null); return; }
+  if (!data) { _table.setError('Could not load products.', () => loadProducts()); return; }
   const rows = Array.isArray(data) ? data : (data.products || data.data || []);
   warnIfSourcingFieldsMissing(rows);
   _table.setData(rows, paginationFrom(data, rows, LIMIT));

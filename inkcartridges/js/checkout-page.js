@@ -50,6 +50,10 @@
         // Initialize checkout page
         async init() {
             this._normaliseDeliveryType();
+            // Mobile order-summary disclosure (ERR-224). Wired before the awaits
+            // below: the toggle is static HTML, so it was a dead button until
+            // the cart, shipping and auth calls finished (Dec 2026 sweep).
+            this.setupSummaryDisclosure();
 
             await this.loadCart();
             await this.checkGuestCheckoutFlag();
@@ -71,8 +75,6 @@
             // Sent back from /payment by "Change email" (item 15 backstop).
             this.focusEmailFromHash();
 
-            // Mobile order-summary disclosure (ERR-224).
-            this.setupSummaryDisclosure();
             this.pinSummary();
 
             // Check email verification status

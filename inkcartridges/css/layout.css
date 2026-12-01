@@ -746,7 +746,7 @@
 }
 
 .search-form--nav .search-form__input::placeholder {
-    color: var(--steel-400);
+    color: var(--steel-500);
 }
 
 .search-form--nav .search-form__button {
@@ -977,6 +977,7 @@
         width: auto;
         min-height: 0;
         border-bottom: none;
+        color: var(--color-text-inverse); /* desktop brand-blue bar: steel-200 was ~3.6:1 */
         white-space: nowrap;
         /* Fluid inline padding: ~10px at 1100 easing to 16px on wide screens,
            so the row fits comfortably right at the breakpoint. */
@@ -2629,6 +2630,18 @@ summary.footer-column__heading::-webkit-details-marker {
     .value-strip__list { padding: 7px 0; }
     .value-strip__item a { display: inline-block; padding: 7px 0; margin: -7px 0; }
 }
+/* Touch: the strip is already 44px tall (its close button), so the links take
+   the full height instead of the 7px-padded 31px box. */
+@media (pointer: coarse), (max-width: 768px) {
+    .value-strip__list { padding: 0; }
+    .value-strip__item a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        padding: 0;
+        margin: 0;
+    }
+}
 .value-strip__item a:hover,
 .value-strip__item a:focus-visible { text-decoration: underline; }
 .value-strip__close {
@@ -2642,6 +2655,10 @@ summary.footer-column__heading::-webkit-details-marker {
     font-size: 1.25rem;
     line-height: 1;
     cursor: pointer;
+}
+/* Touch only: 44px close; desktop keeps the 32px strip. */
+@media (pointer: coarse), (max-width: 768px) {
+    .value-strip__close { width: 44px; height: 44px; }
 }
 .value-strip__short { display: none; }
 @media (max-width: 767.98px) {

@@ -47,6 +47,22 @@ class DataTable {
     this._render();
   }
 
+  /** Opt-in failed-load state. setData() clears it. onRetry is optional. */
+  setError(message, onRetry) {
+    this.data = [];
+    this.pagination = null;
+    this.container.innerHTML = `
+      <div class="admin-card">
+        <div class="admin-empty admin-empty--error" role="alert">
+          <div class="admin-empty__title">${esc(message || 'Failed to load data')}</div>
+          ${onRetry ? '<button type="button" class="admin-btn admin-btn--sm dt-retry">Retry</button>' : ''}
+        </div>
+      </div>
+    `;
+    const btn = this.container.querySelector('.dt-retry');
+    if (btn && onRetry) btn.addEventListener('click', onRetry);
+  }
+
   /**
    * Swap the visible column set and repaint. Used by the per-admin column
    * picker so toggling a column never re-fetches data — it just re-renders

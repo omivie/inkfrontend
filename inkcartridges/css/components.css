@@ -201,8 +201,11 @@
 
 .btn--outline:hover {
     border-color: var(--color-primary);
-    color: var(--color-primary);
+    color: var(--color-primary-dark); /* brand blue on --color-primary-bg was 3.5:1 */
     background-color: var(--color-primary-bg);
+}
+[data-theme="dark"] .btn--outline:hover {
+    color: var(--color-primary);
 }
 
 /* Button Sizes */
@@ -254,6 +257,10 @@
     padding: var(--spacing-xs) var(--spacing-sm);
     font-size: var(--font-size-sm);
     min-height: 36px;
+}
+@media (max-width: 768px) {
+    .btn--small,
+    .btn--sm { min-height: 44px; }
 }
 
 /* Button with Icon */
@@ -764,6 +771,8 @@
 }
 
 .product-card__title {
+    overflow-wrap: anywhere;
+    min-width: 0;
     font-size: var(--font-size-base);
     font-weight: var(--font-weight-semibold);
     line-height: var(--line-height-tight);
@@ -782,7 +791,7 @@
 .product-card__sku {
     font-family: var(--font-family-mono);
     font-size: var(--font-size-xs);
-    color: var(--steel-400);
+    color: var(--steel-500);
     margin: 0;
 }
 
@@ -1159,7 +1168,9 @@
     /* min-height on the BUTTONS, not just the wrapper: a 44px wrapper with a
        1px border on each side yields 42px children, and 42px is not 44px.
        Measured, because the difference is invisible in the CSS. */
-    .product-card__qty-btn { width: 44px; min-height: 44px; }
+    /* flex-shrink 0: in the stacked row the input's intrinsic width (flex-basis
+       auto) used to squeeze the buttons to 39-43px on 136px cards at 768. */
+    .product-card__qty-btn { width: 44px; min-height: 44px; flex: 0 0 44px; }
     .product-card__qty-input { width: 34px; min-height: 44px; font-size: var(--font-size-sm); }
 
     @container pcard (max-width: 260px) {
@@ -1174,6 +1185,7 @@
         .product-card__buy .product-card__qty-input {
             flex: 1 1 auto;
             width: auto;
+            min-width: 0;
         }
         .product-card__buy .product-card__add-btn,
         .product-card__buy .product-card__cart-btn,
@@ -1402,6 +1414,9 @@ a.product-card__contact-btn {
     border: 1px solid var(--cyan-primary);
     cursor: pointer;
     transition: background-color 0.2s ease, color 0.2s ease;
+}
+@media (pointer: coarse) {
+    .active-filters__chip { min-height: 44px; }
 }
 
 .active-filters__chip:hover {
@@ -1795,6 +1810,8 @@ html.cart-drawer-open, html.cart-drawer-open body { overflow: hidden; }
     gap: 12px;
 }
 .cart-drawer__name {
+    overflow-wrap: anywhere;
+    min-width: 0;
     display: -webkit-box;
     -webkit-line-clamp: 4;
     -webkit-box-orient: vertical;
@@ -1825,10 +1842,10 @@ a.cart-drawer__name:hover { text-decoration: underline; }
     align-items: center;
     border: 1px solid var(--color-border);
     border-radius: 6px;
-    height: 40px;
+    height: 44px;
 }
 .cart-drawer__qty button {
-    width: 36px;
+    width: 44px;
     height: 100%;
     border: 0;
     background: none;
@@ -1846,7 +1863,7 @@ a.cart-drawer__name:hover { text-decoration: underline; }
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    min-height: 40px;
+    min-height: 44px;
     border: 0;
     background: none;
     padding: 0;
@@ -1890,7 +1907,7 @@ a.cart-drawer__name:hover { text-decoration: underline; }
 .cart-drawer .cart-drawer__loyalty { flex: 0 0 auto; margin: 0 20px 8px; }
 
 .cart-drawer__foot {
-    padding: 16px 20px 20px;
+    padding: 16px 20px calc(20px + var(--safe-bottom, 0px));
     border-top: 1px solid var(--color-border-light);
     background: var(--color-background);
     display: flex;
@@ -2683,6 +2700,9 @@ a.cart-drawer__name:hover { text-decoration: underline; }
     box-shadow: var(--shadow-xl);
     padding: var(--spacing-6);
     max-width: min(400px, calc(100vw - 32px));
+    max-height: 90vh;
+    max-height: 90dvh;
+    overflow: auto;
     width: 100%;
     text-align: center;
     animation: modalSlideIn 0.2s ease-out;
@@ -2783,6 +2803,7 @@ a.cart-drawer__name:hover { text-decoration: underline; }
     max-width: 500px;
     width: 100%;
     max-height: 90vh;
+    max-height: 90dvh;
     overflow: hidden;
     animation: modalFadeIn 0.2s ease-out;
 }
@@ -2794,6 +2815,7 @@ a.cart-drawer__name:hover { text-decoration: underline; }
 .modal__body {
     padding: var(--spacing-6);
     max-height: 60vh;
+    max-height: 60dvh;
     overflow-y: auto;
 }
 
@@ -3516,8 +3538,8 @@ a.cart-drawer__name:hover { text-decoration: underline; }
 }
 
 .selected-printer__clear {
-    width: 28px;
-    height: 28px;
+    width: 44px;
+    height: 44px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -4716,7 +4738,7 @@ a.drilldown-box.drilldown-box--ribbon,
     color: var(--color-primary, #0b5cad);
     text-decoration: underline;
     cursor: pointer;
-    min-height: 24px;
+    min-height: 44px;
 }
 /* Payment backstop: the refused-email message beside Pay, with its way back. */
 .card-errors__change-email {
