@@ -166,9 +166,10 @@ test('P0: backend 429 ⇒ 503 + Retry-After + no-store + noindex, never the 200 
     assert.equal(res.headers.get('x-prerender-client'), 'forwarded');
 });
 
-test('P0: a backend 404 still falls through; a 500 is still 503', async () => {
+test('P0: a backend 404 on a printer is a real 404 (Soft 404 fix); a 500 is still 503', async () => {
     const r404 = await run('/shop?brand=hp&printer_slug=zz-not-a-printer', { answer: () => new Response('no', { status: 404 }) });
-    assert.equal(r404.res, undefined, '404 = an answer, the SPA renders not-found');
+    assert.equal(r404.res.status, 404, '404 on a printer = a real 404, not the indexable SPA shell');
+    assert.equal(r404.res.headers.get('x-robots-tag'), 'noindex');
     const r500 = await run('/ink-cartridges', { answer: () => new Response('boom', { status: 500 }) });
     assert.equal(r500.res.status, 503);
     assert.equal(r500.res.headers.get('x-prerender-client'), 'shared');

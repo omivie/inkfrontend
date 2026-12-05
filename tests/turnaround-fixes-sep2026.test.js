@@ -120,9 +120,10 @@ test('§1 a backend 5xx and a network error both answer 503', async () => {
     assert503(res, 'network error on a PDP');
 });
 
-test('§1 a 404 is an ANSWER, not an outage — still falls through to the SPA', async () => {
+test('§1 a 404 is an ANSWER, not an outage — a printer 404 is a real 404 + noindex (Soft 404 fix)', async () => {
     const { res } = await runMw(PRINTER_URL, () => new Response('nope', { status: 404 }));
-    assert.equal(res, undefined);
+    assert.equal(res.status, 404);
+    assert.equal(res.headers.get('x-robots-tag'), 'noindex');
 });
 
 test('§1 negative controls: a 200 still renders as 200; a human never reaches the prerender', async () => {

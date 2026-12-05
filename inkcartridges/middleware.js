@@ -372,12 +372,17 @@ export default async function middleware(request) {
     }
 
     // A backend 5xx is an outage, not an answer: tell the crawler to come back
-    // (ERR-296). A 4xx is an answer — a printer or product that does not exist —
-    // and still falls through to the SPA, which renders its own not-found state.
-    // EXCEPT 429 (ERR-400): the prerender limit is a temporary refusal, not a
-    // missing page. Serving the shell with a 200 there is a Soft 404 — measured
-    // 2026-11-26 by the backend: requests 31–40 of a Googlebot burst got the shell.
+    // (ERR-296). EXCEPT 429 (ERR-400): the prerender limit is a temporary
+    // refusal, not a missing page. Serving the shell with a 200 there is a Soft
+    // 404 — measured 2026-11-26 by the backend: requests 31–40 of a Googlebot
+    // burst got the shell.
+    // A 404 on a PRODUCT or PRINTER prerender is an answer — no such entity (the
+    // backend answers its own errors with 500). Falling through served the
+    // indexable SPA shell with a 200: a Soft 404 that Search Console fails. The
+    // crawler gets a real 404 + noindex instead. Other 4xx, and a 404 on a
+    // brand/category/shop/home prerender, still fall through to the SPA shell.
     if (response.status >= 500 || response.status === 429) return prerenderUnavailable(clientMode);
+    if (response.status === 404 && isEntityPrerender(prerenderPath)) return notFoundResponse(clientMode);
     if (!response.ok) return;
 
     // Headers are BUILT, never copied from upstream. The backend's prerender
@@ -452,6 +457,33 @@ async function slugHop({ path, sku }, requestUrl) {
   } catch {
     return null;
   }
+}
+
+/** A prerender path that names ONE product or printer (a 404 there means "no such page"). */
+function isEntityPrerender(prerenderPath) {
+  return prerenderPath.startsWith('/api/prerender/product/')
+    || prerenderPath.startsWith('/api/prerender/product-by-slug/')
+    || prerenderPath.startsWith('/api/prerender/printer/');
+}
+
+/** Real 404 for a crawler on a product/printer that does not exist. Static body, nothing echoed. */
+function notFoundResponse(clientMode) {
+  const body = '<!doctype html><html lang="en-NZ"><head><meta charset="utf-8">'
+    + '<meta name="viewport" content="width=device-width, initial-scale=1">'
+    + '<meta name="robots" content="noindex">'
+    + '<title>Page not found | InkCartridges.co.nz</title></head><body>'
+    + '<h1>Page not found</h1><p>We could not find the page you were looking for.</p>'
+    + '<p><a href="/">Home</a> | <a href="/shop">Shop</a></p></body></html>';
+  return new Response(body, {
+    status: 404,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'public, max-age=0, must-revalidate',
+      'X-Robots-Tag': 'noindex',
+      'X-Prerender-Not-Found': 'true',
+      'X-Prerender-Client': clientMode,
+    },
+  });
 }
 
 /**
