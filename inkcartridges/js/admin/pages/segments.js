@@ -263,6 +263,7 @@ export default {
   },
 
   destroy() {
+    Modal.close(); // drops the campaign modal so its progress poll (checks line.isConnected) stops
     if (_table) _table.destroy?.();
     _table = null;
     _container = null;
