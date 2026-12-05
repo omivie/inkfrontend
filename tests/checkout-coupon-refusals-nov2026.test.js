@@ -266,6 +266,6 @@ test('3g captureOutcome: revenue status = paid; NOT_OPEN = verbatim + contact; 5
 
 test('3g both capture paths use captureOutcome; the dead `.error?.message` read is gone', () => {
     const code = PAY_SRC;
-    assert.equal((code.match(/captureOutcome\(/g) || []).length, 4, 'definition + onApprove + resumePayPalReturn + _settlePayPalAfterClose');
+    assert.equal((code.match(/captureOutcome\(/g) || []).length, 5, 'definition + onApprove + resumePayPalReturn + _settlePayPalAfterClose + _paypalPaidInstead');
     assert.doesNotMatch(code, /captureResponse\.error\?\.message/);
 });

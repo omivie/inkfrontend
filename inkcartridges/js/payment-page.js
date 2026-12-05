@@ -1348,6 +1348,11 @@
             // cart and the next order (order 2026100602: 3 cartridges bought,
             // 9 charged). POST /api/orders prices the request body; nothing
             // builds the order from the server cart. Never re-add a sync here.
+
+            // A PayPal payment started in this browser may have gone through
+            // after the page said it had not. Never charge a card on top of it.
+            if (await this._paypalPaidInstead()) return { status: 'navigated' };
+
             const orderResponse = await this._createOrderSpendingToken(await this._orderPayload('stripe', idempotencyLabel));
 
             // Handle duplicate/idempotent replay
@@ -2112,9 +2117,55 @@
         _rememberPayPalOrder(orderNumber, paypalOrderId) {
             this._pendingPayPalOrderNumber = orderNumber;
             this._pendingPayPalOrderId = paypalOrderId || null;
-            const entry = JSON.stringify({ order_number: orderNumber, paypal_order_id: paypalOrderId || null });
+            this._pendingPayPalAt = Date.now();
+            const entry = JSON.stringify({ order_number: orderNumber, paypal_order_id: paypalOrderId || null, at: this._pendingPayPalAt });
             try { sessionStorage.setItem(this.PAYPAL_PENDING_KEY, entry); } catch (_) { /* storage blocked: the popup path still has it in memory */ }
             try { localStorage.setItem(this.PAYPAL_PENDING_KEY, entry); } catch (_) { /* same */ }
+        },
+
+        /** Drop every copy of the pending PayPal order. */
+        _forgetPayPalOrder() {
+            this._pendingPayPalOrderNumber = null;
+            this._pendingPayPalOrderId = null;
+            try { sessionStorage.removeItem(this.PAYPAL_PENDING_KEY); } catch (_) { /* ignore */ }
+            try { localStorage.removeItem(this.PAYPAL_PENDING_KEY); } catch (_) { /* ignore */ }
+        },
+
+        /** Only a PayPal order this recent is asked about before a card payment. */
+        PAYPAL_RECHECK_MAX_AGE_MS: 60 * 60 * 1000,
+
+        /**
+         * Before a card, wallet or second PayPal payment starts: did a PayPal payment begun in
+         * this browser go through after all? The page can say "cancelled" while
+         * the buyer is still approving in a PayPal window, and the backend
+         * completes an approved PayPal order on its own. A card charged now
+         * would take the money twice. So ask once, at the last moment:
+         *   paid                → the confirmation page; resolves true
+         *   PAYPAL_NOT_CAPTURED → nothing was taken; resolves false, carry on
+         *   anything else       → unknown: say so once (throws); the next press
+         *                         goes ahead, because the order is then forgotten
+         * Only an order from the last hour is asked about. After that the
+         * backend has completed or cancelled it and the buyer has the email.
+         */
+        async _paypalPaidInstead() {
+            let pending = (this._pendingPayPalOrderNumber && this._pendingPayPalOrderId)
+                ? { order_number: this._pendingPayPalOrderNumber, paypal_order_id: this._pendingPayPalOrderId, at: this._pendingPayPalAt }
+                : null;
+            if (!pending) { try { pending = JSON.parse(localStorage.getItem(this.PAYPAL_PENDING_KEY) || 'null'); } catch (_) { pending = null; } }
+            if (!pending || !pending.order_number || !pending.paypal_order_id) return false;
+            if (!(Date.now() - Number(pending.at) <= this.PAYPAL_RECHECK_MAX_AGE_MS)) return false;
+
+            let res = null;
+            try { res = await API.capturePaypal(pending.order_number, pending.paypal_order_id); } catch (e) { res = { ok: false, error: e && e.message }; }
+            const outcome = this.captureOutcome(res);
+            if (outcome.paid) { await this._finishPayPalPaid(pending.order_number); return true; }
+            this._forgetPayPalOrder();
+            if (outcome.notCaptured) return false;
+            const closed = res && res.code === 'PAYPAL_CAPTURED_ORDER_NOT_OPEN';
+            const err = new Error(closed ? outcome.message
+                : 'You started a PayPal payment a little earlier and we could not confirm whether it went through. If PayPal shows it as paid, do not pay again: check your email for the order confirmation, or call us on 027 474 0115. If it was not paid, press the payment button again.');
+            err.actions = closed ? outcome.actions : [];
+            throw err;
         },
 
         /**
@@ -2172,10 +2223,11 @@
          */
         async resumePayPalReturn(token) {
             // PayPal only sends a buyer here after they approved, and the backend
-            // completes an approved order on its own (PayPal's approval webhook,
-            // 5 Dec 2026). So an unmatched return is "wait for the email", and
-            // above all not an invitation to pay a second time.
-            const unmatched = 'This window could not match your PayPal payment to an order. If you approved the payment in PayPal, we complete the order for you and email the confirmation within a few minutes, so do not pay again. No email after 10 minutes? Call us on 027 474 0115.';
+            // completes an approved order on its own about ten minutes later
+            // (PayPal's approval webhook, 5 Dec 2026). So an unmatched return is
+            // "wait for the email", and above all not an invitation to pay a
+            // second time.
+            const unmatched = 'This window could not match your PayPal payment to an order. If you approved the payment in PayPal, we complete the order for you and email the confirmation within 15 minutes, so do not pay again. No email after 30 minutes? Call us on 027 474 0115.';
             const matches = (p) => !!(p && p.order_number && p.paypal_order_id === token);
             const readPending = (storage) => { try { return JSON.parse(storage.getItem(this.PAYPAL_PENDING_KEY) || 'null'); } catch (_) { return null; } };
             let pending = token ? readPending(sessionStorage) : null;
@@ -2243,6 +2295,18 @@
                 },
 
                 createOrder: async () => {
+                    // An earlier PayPal payment from this browser may have gone
+                    // through after the page said it had not: never start a
+                    // second one on top of it (same question as the card path).
+                    try {
+                        if (await self._paypalPaidInstead()) throw new Error('PayPal payment already completed');
+                    } catch (e) {
+                        // Paid: already on its way to the confirmation page.
+                        // Unknown: say so. Either way the SDK's onError stays quiet.
+                        if (e && e.message !== 'PayPal payment already completed') self.showError(e.message, e.actions, 'paypal');
+                        self._refusalShown = true;
+                        throw e;
+                    }
                     // A click that fails before it has an order must not make
                     // onError ask about the PREVIOUS click's PayPal order.
                     self._pendingPayPalOrderId = null;

@@ -14,7 +14,12 @@
  *
  * Backend half (5 Dec 2026): the capture route answers PAYPAL_NOT_CAPTURED
  * when PayPal holds no payment, and PayPal's approval webhook completes an
- * approved order without the page.
+ * approved order without the page, about ten minutes after the approval.
+ *
+ * That makes ONE more thing necessary here: a buyer told "cancelled" who then
+ * pays by card must not be charged twice if the PayPal approval landed after
+ * all. So a card or wallet payment first asks about the PayPal order this
+ * browser started (_paypalPaidInstead).
  */
 'use strict';
 const test = require('node:test');
@@ -143,7 +148,80 @@ test('an unmatched return says what happens next and never invites a second paym
     const out = await P.resumePayPalReturn('PP-1');
     assert.equal(out.status, 'refused');
     assert.deepEqual(calls.capture, []);
-    assert.match(out.text, /email the confirmation within a few minutes, so do not pay again/);
+    assert.match(out.text, /email the confirmation within 15 minutes, so do not pay again/);
     assert.match(out.text, /027 474 0115/);
     assert.doesNotMatch(out.text, /try again|different payment method/i);
+});
+
+// ─── Before a card payment: ask about the PayPal order first ────────────────
+
+function cardPress(capture) {
+    const env = loadPay(capture);
+    env.created = 0;
+    env.P._orderPayload = async () => ({ payment_method: 'stripe' });
+    env.P._createOrderSpendingToken = async () => { env.created++; return { ok: true, data: { order_number: 'CARD-1', client_secret: 'cs', total_amount: 35.98 } }; };
+    return env;
+}
+
+test('card press after a PayPal "cancel" whose approval landed: PayPal is completed, NO card order is created', async () => {
+    const { P, calls, ctx, ...env } = cardPress(() => ({ ok: true, data: { status: 'paid' } }));
+    P._rememberPayPalOrder('2026120202', 'PP-1');
+    const out = await P.createStripeOrder('stripe');
+    assert.deepEqual({ ...out }, { status: 'navigated' });
+    assert.deepEqual(calls.capture, [['2026120202', 'PP-1']]);
+    assert.equal(ctx.window.location.href, '/order-confirmation?order=2026120202');
+    assert.equal(env.local.store.paypalPending, undefined);
+});
+
+test('card press after a real PayPal cancel: asked once, then the card order goes ahead and PayPal is forgotten', async () => {
+    const env = cardPress(() => NOT_CAPTURED);
+    const { P, calls, local } = env;
+    P._rememberPayPalOrder('2026120202', 'PP-1');
+    const out = await P.createStripeOrder('stripe');
+    assert.equal(out.status, 'confirm');
+    assert.equal(env.created, 1);
+    assert.equal(calls.capture.length, 1);
+    assert.equal(local.store.paypalPending, undefined);
+    await P.createStripeOrder('stripe');
+    assert.equal(calls.capture.length, 1, 'a second press does not ask again');
+});
+
+test('card press when the backend cannot say: one warning and no card order; the next press goes ahead', async () => {
+    const env = cardPress(() => ({ ok: false, status: 500, code: 'INTERNAL_ERROR', error: 'Failed to capture PayPal payment' }));
+    const { P } = env;
+    P._rememberPayPalOrder('2026120202', 'PP-1');
+    await assert.rejects(() => P.createStripeOrder('stripe'), /do not pay again[\s\S]*press the payment button again/);
+    assert.equal(env.created, 0, 'no card order while a PayPal payment may have gone through');
+    const out = await P.createStripeOrder('stripe');
+    assert.equal(out.status, 'confirm');
+    assert.equal(env.created, 1);
+});
+
+test('card press: a PayPal order from another window is found in localStorage; an old one is not asked about', async () => {
+    let env = cardPress(() => ({ ok: true, data: { status: 'paid' } }));
+    env.local.setItem('paypalPending', JSON.stringify({ order_number: '2026120202', paypal_order_id: 'PP-1', at: Date.now() - 5 * 60 * 1000 }));
+    assert.equal((await env.P.createStripeOrder('stripe')).status, 'navigated');
+
+    env = cardPress(() => { throw new Error('must not be called'); });
+    env.local.setItem('paypalPending', JSON.stringify({ order_number: '2026120202', paypal_order_id: 'PP-1', at: Date.now() - 61 * 60 * 1000 }));
+    assert.equal((await env.P.createStripeOrder('stripe')).status, 'confirm');
+    assert.deepEqual(env.calls.capture, []);
+
+    env = cardPress(() => { throw new Error('must not be called'); });
+    assert.equal((await env.P.createStripeOrder('stripe')).status, 'confirm', 'no PayPal order at all: no question asked');
+});
+
+test('a second PayPal click asks too, before its order request, and keeps the SDK\'s onError quiet', () => {
+    const create = PAY_SRC.slice(PAY_SRC.indexOf('createOrder: async () => {'), PAY_SRC.indexOf('onApprove: async'));
+    const ask = create.indexOf('if (await self._paypalPaidInstead())');
+    assert.ok(ask > 0 && ask < create.indexOf('self._pendingPayPalOrderId = null;'), 'asked while the earlier PayPal order is still known');
+    assert.ok(ask < create.indexOf('_createOrderSpendingToken('), 'asked before POST /api/orders');
+    assert.match(create.slice(ask, ask + 700), /self\._refusalShown = true;\s*throw e;/);
+});
+
+test('every Stripe order goes through the PayPal question, before the order request', () => {
+    const fn = PAY_SRC.slice(PAY_SRC.indexOf('        async createStripeOrder(idempotencyLabel) {'), PAY_SRC.indexOf('        async createStripeOrder(idempotencyLabel) {') + 1600);
+    const ask = fn.indexOf("if (await this._paypalPaidInstead()) return { status: 'navigated' };");
+    assert.ok(ask > 0 && ask < fn.indexOf('this._createOrderSpendingToken('), 'asked before POST /api/orders');
+    assert.equal((PAY_SRC.match(/this\._createOrderSpendingToken\(await this\._orderPayload\('stripe'/g) || []).length, 1, 'one Stripe order call site');
 });
