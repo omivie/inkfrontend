@@ -126,6 +126,21 @@ test('§1c the wildcard genuinely covers the measured host', () => {
         'a bare https://google.co.nz does not match www.google.co.nz');
 });
 
+test('§1d connect-src reaches the Ads tag\'s consent-mode ping host (5 Dec 2026)', () => {
+    // Blocked on EVERY page, two console errors each (live sweep, 5 Dec 2026):
+    //   Connecting to 'https://pagead2.googlesyndication.com/ccm/collect?…
+    //   tid=AW-18032498762&en=page_view…&gcs=G100…' violates … "connect-src …"
+    // It is the cookieless ping the Ads tag sends while ads are denied, the
+    // one the privacy text already tells visitors about. Same class as §1: a
+    // Google host no existing token matches (`*.google.com` is not
+    // `*.googlesyndication.com`). The exact host, not a wildcard: this is the
+    // only googlesyndication endpoint the tag uses here.
+    const c = directive('connect-src');
+    assert.ok(c.includes('https://pagead2.googlesyndication.com'),
+        'the Ads consent-mode ping is blocked on every page without this');
+    assert.ok(!c.some((t) => /\*\.googlesyndication\.com/.test(t)), 'no wildcard: ad-serving hosts stay out');
+});
+
 // ═══════════════════════════════════════════════════════════════════════════
 // 2. Why this could not be seen locally, or from source
 // ═══════════════════════════════════════════════════════════════════════════
