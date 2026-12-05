@@ -77,7 +77,6 @@
     const SKELETON_DELAY_MS = 150;
     const RECENT_KEY = 'recentSearches';
     const RECENT_MAX = 5;
-    const PLACEHOLDER_IMG = '/assets/images/placeholder-product.svg';
 
     // Trending printer chips. Sourced from GET /api/printers/trending, which ranks
     // by recent search-match + printer-page pageview signal (last 30 days). The
@@ -126,29 +125,75 @@
             ? Security.escapeAttr(s == null ? '' : String(s))
             : esc(s);
     }
-    function priceNZD(n) {
-        if (typeof formatPrice === 'function') return formatPrice(n);
-        const v = Number(n);
-        if (!isFinite(v)) return '';
-        try { return new Intl.NumberFormat('en-NZ', { style: 'currency', currency: 'NZD' }).format(v); }
-        catch (_) { return '$' + v.toFixed(2); }
+    // Term highlighting per spec §1.2. PURE: returns [{ text, hit }] pieces that
+    // re-join to `text`. Nothing is HTML here, so entities (&amp; &quot; &#39;)
+    // cannot be matched and nothing needs escaping — the DOM applier below
+    // builds <mark> nodes with textContent. One space or hyphen is allowed where
+    // a token steps between a letter and a digit, so "tn2450" marks "TN-2450" /
+    // "TN 2450". ONLY there: allowed between any two characters, "hp" would
+    // mark the "h P" in "High Performance".
+    function highlightSegments(text, query) {
+        const s = String(text == null ? '' : text);
+        const whole = [{ text: s, hit: false }];
+        try {
+            const seen = new Set();
+            const tokens = String(query || '').trim().split(/[\s\-/]+/)
+                .filter(t => t.length >= 2)
+                .filter(t => { const k = t.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; })
+                .sort((a, b) => b.length - a.length)
+                .slice(0, 6);
+            if (!tokens.length || !s) return whole;
+            const isLetter = c => /[a-z]/i.test(c);
+            const isDigit = c => /[0-9]/.test(c);
+            const alt = tokens
+                .map(t => {
+                    // A hit starts a word or a code step, never mid-word or
+                    // mid-number: "lc" must not mark the tail of "XLC".
+                    const lead = isLetter(t[0]) ? '(?<![a-z])' : isDigit(t[0]) ? '(?<![0-9])' : '';
+                    return lead + Array.from(t).map((c, i, all) => {
+                        const next = all[i + 1] || '';
+                        const codeStep = (isLetter(c) && isDigit(next)) || (isDigit(c) && isLetter(next));
+                        return c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + (codeStep ? '[\\s-]?' : '');
+                    }).join('');
+                })
+                .join('|');
+            const parts = s.split(new RegExp(`(${alt})`, 'i'));
+            // split with ONE capture group: odd indices are the matches. Hits
+            // that touch are ONE mark — two padded marks made "LC3319" read
+            // as "LC 3319", and the code is the thing a shopper is checking.
+            const segs = [];
+            parts.forEach((t, i) => {
+                if (t === '') return;
+                const hit = i % 2 === 1;
+                const last = segs[segs.length - 1];
+                if (hit && last && last.hit) last.text += t;
+                else segs.push({ text: t, hit });
+            });
+            return segs;
+        } catch (_) {
+            return whole;
+        }
     }
 
-    // Term highlighting per spec §1.2 — wrap each whitespace-separated token
-    // in <mark>. Caller is responsible for escaping `text` first; the regex
-    // tokens are escaped inline so query text can never break out as HTML.
-    function highlightTokens(escapedHtml, query) {
-        if (!query) return escapedHtml;
-        const tokens = String(query).trim().split(/[\s\-/]+/).filter(Boolean);
-        if (!tokens.length) return escapedHtml;
-        let html = escapedHtml;
-        for (const t of tokens) {
-            const safe = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            try {
-                html = html.replace(new RegExp(`(${safe})`, 'gi'), '<mark class="smart-ac__mark">$1</mark>');
-            } catch (_) { /* malformed regex — skip this token */ }
-        }
-        return html;
+    // Applies highlightSegments to every TEXT NODE under `el`, so nested markup
+    // in a title survives. No innerHTML.
+    function highlightElement(el, query) {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        const nodes = [];
+        while (walker.nextNode()) nodes.push(walker.currentNode);
+        nodes.forEach(node => {
+            const segs = highlightSegments(node.nodeValue, query);
+            if (!segs.some(seg => seg.hit)) return;
+            const frag = document.createDocumentFragment();
+            segs.forEach(seg => {
+                if (!seg.hit) { frag.appendChild(document.createTextNode(seg.text)); return; }
+                const m = document.createElement('mark');
+                m.className = 'smart-ac__mark';
+                m.textContent = seg.text;
+                frag.appendChild(m);
+            });
+            node.parentNode.replaceChild(frag, node);
+        });
     }
 
     function getRecent() {
@@ -236,7 +281,7 @@
     const _queryCache = new Map();
 
     function cacheKey(query) {
-        return `${String(query).trim().toLowerCase()}::${LIMIT}`;
+        return `${String(query).trim().toLowerCase().split(/\s+/).join(' ')}::${LIMIT}`;
     }
 
     /** A cached answer, or null. Expired and absent are the same answer here. */
@@ -368,11 +413,17 @@
             // Regional alias (ERR-294 §F, ERR-296): "canon pg540" has no rows of
             // its own; the note says why and where the NZ code is.
             alias_suggestion: data.alias_suggestion || null,
+            // Zero-result rescue rails (by-printer: "7740" -> HP OfficeJet Pro 7740).
+            recovery: data.recovery || null,
+            // The backend's main search failed and these rows came from its
+            // fallbacks alone: a partial answer, shown but never remembered.
+            degraded: data.degraded === true,
         };
         // Only a real answer gets remembered. Every failure above threw before
         // reaching this line, so a 429 or a dropped connection is retried on the
         // next keystroke rather than cached as an empty shelf.
         // A failed inactive check is not remembered: the next keystroke retries it.
+        if (answer.degraded) return answer; // partial answer: shown, never remembered
         if (inactiveCheck !== 'failed') cacheSet(query, answer);
         return cacheGet(query) || answer;
     }
@@ -390,6 +441,9 @@
             debounceTimer: null,
             skeletonTimer: null,
             abort: null,
+            lastQuery: null,
+            shownQuery: null,
+            clearBtn: null,
             results: [],
             highlightIndex: -1,
             isOpen: false,
@@ -551,6 +605,11 @@
             // A new session starts on Compatible. Deliberately NOT reset in
             // onInput/runSearch — see state.activeSource.
             state.activeSource = null;
+            // Pending work must not land on a closed panel.
+            clearTimeout(state.debounceTimer);
+            clearTimeout(state.skeletonTimer);
+            if (state.abort) state.abort.abort();
+            state.lastQuery = null;
         }
 
         /* Below this width the two sources are a segmented control over ONE
@@ -653,6 +712,7 @@
 
         function renderEmpty() {
             state.mode = 'empty';
+            state.list.removeAttribute('aria-busy');
             state.results = [];
             state.renderedAll = [];
             state.renderedBySource = { compatible: [], genuine: [] };
@@ -703,6 +763,8 @@
             state.renderedBySource = { compatible: [], genuine: [] };
             state.activeSource = null;
             state.list.setAttribute('role', 'listbox');
+            state.list.setAttribute('aria-busy', 'true');
+            setLive('Searching…');
             let cards = '';
             // SIX, not twelve: three rows of the two-column list. Twelve
             // placeholders made the loading list taller than the screen on a
@@ -752,6 +814,7 @@
                 rawDidYouMean, list, state.input.value.trim()
             ) ? rawDidYouMean : null;
             state.mode = list.length ? 'results' : 'no-results';
+            state.list.removeAttribute('aria-busy');
             state.results = list;
             state.highlightIndex = -1;
             state.list.setAttribute('role', 'listbox');
@@ -789,6 +852,31 @@
                         </div>`;
                     setLive(alias.note.trim());
                     return;
+                }
+                // Zero-result rescue: the backend names printers the query may
+                // have meant. Only entries buildPrinterUrl can link are shown.
+                const rails = data && data.recovery && Array.isArray(data.recovery.rails) ? data.recovery.rails : [];
+                const rail = rails.find(r => r && r.kind === 'by-printer');
+                if (rail) {
+                    const entries = [{ name: rail.query, slug: rail.slug, brand_slug: rail.brand_slug, count: rail.count }]
+                        .concat(Array.isArray(rail.alternatives) ? rail.alternatives : [])
+                        .map(en => ({ en, href: en && en.name ? buildPrinterUrl(en) : null }))
+                        .filter(x => x.href)
+                        .slice(0, 4);
+                    if (entries.length) {
+                        const items = entries.map(({ en, href }) => {
+                            const n = Number(en.count);
+                            const cnt = Number.isFinite(n) && n > 0 ? ` (${n} product${n === 1 ? '' : 's'})` : '';
+                            return `<li><a href="${escAttr(href)}">${esc(en.name)}${cnt} →</a></li>`;
+                        }).join('');
+                        state.list.innerHTML = `
+                            <div class="smart-ac__no-results smart-ac__recovery">
+                                No products match "${q}". Is it one of these printers?
+                                <ul class="smart-ac__recovery-list">${items}</ul>
+                            </div>`;
+                        setLive(`No products match. ${entries.length} matching printer${entries.length === 1 ? '' : 's'} suggested.`);
+                        return;
+                    }
                 }
                 const dymHTML = didYouMean
                     ? ` Did you mean <button type="button" class="smart-ac__dym" data-dym="${escAttr(didYouMean)}">${esc(didYouMean)}</button>?`
@@ -1044,7 +1132,7 @@
             // dropdown-local change.
             if (q) {
                 state.list.querySelectorAll('.smart-ac__grid .product-card__title').forEach(el => {
-                    el.innerHTML = highlightTokens(el.innerHTML, q);
+                    highlightElement(el, q);
                 });
             }
 
@@ -1143,6 +1231,7 @@
 
         function renderError(err) {
             state.mode = 'error';
+            state.list.removeAttribute('aria-busy');
             const isRateLimited = err && (err.status === 429 || err.code === 'RATE_LIMITED');
             const msg = isRateLimited
                 ? `You're searching too quickly, slow down a sec.`
@@ -1153,6 +1242,19 @@
             if (typeof ClientBeacon !== 'undefined') ClientBeacon.error('search-dropdown');
         }
 
+        // Shown exactly when the input has text. `right` clears the submit button,
+        // whose width differs between the plain and nav forms.
+        function syncClear() {
+            if (!state.clearBtn) return;
+            const has = state.input.value.length > 0;
+            state.clearBtn.hidden = !has;
+            state.form.classList.toggle('search-form--has-value', has);
+            if (has) {
+                const submit = state.form.querySelector('.search-form__button');
+                state.clearBtn.style.right = (submit ? submit.offsetWidth : 0) + 'px';
+            }
+        }
+
         function setLive(msg) {
             if (state.live) state.live.textContent = msg;
         }
@@ -1161,6 +1263,9 @@
             if (state.abort) state.abort.abort();
             state.abort = new AbortController();
             const signal = state.abort.signal;
+            // Nothing is "shown" for this query until its answer renders — see
+            // the focus handler, which re-asks when the two differ.
+            state.shownQuery = null;
 
             clearTimeout(state.skeletonTimer);
             state.skeletonTimer = setTimeout(() => {
@@ -1172,6 +1277,7 @@
                 clearTimeout(state.skeletonTimer);
                 if (signal.aborted) return;
                 renderResults(data);
+                state.shownQuery = query;
             } catch (err) {
                 clearTimeout(state.skeletonTimer);
                 if (err && err.name === 'AbortError') return;
@@ -1180,8 +1286,12 @@
             }
         }
 
-        function onInput() {
+        function onInput(e) {
+            if (e && e.isComposing) return; // IME mid-composition; compositionend re-enters
             const query = state.input.value.trim();
+            // Same query, panel already showing its answer: nothing to redo.
+            if (state.isOpen && query === state.lastQuery && state.mode !== 'error') return;
+            state.lastQuery = query;
             clearTimeout(state.debounceTimer);
             if (state.abort) state.abort.abort();
             clearTimeout(state.skeletonTimer);
@@ -1222,6 +1332,10 @@
                     // else: let form submit handler in main.js run
                     break;
                 case 'Escape':
+                    // Escape LEAVES search: main.js collapses the header's
+                    // expanded search on the same key and blurs the box, so a
+                    // dropdown that kept focus would sit in a collapsed bar.
+                    // Clearing the text is the X button's job.
                     e.preventDefault();
                     close();
                     state.input.blur();
@@ -1303,11 +1417,25 @@
 
         function bind() {
             state.input.addEventListener('input', onInput);
+            state.input.addEventListener('input', syncClear);
+            state.input.addEventListener('compositionend', () => onInput());
+            state.clearBtn.addEventListener('click', () => {
+                state.input.value = '';
+                clearTimeout(state.debounceTimer);
+                clearTimeout(state.skeletonTimer);
+                if (state.abort) state.abort.abort();
+                state.input.focus();
+                state.input.dispatchEvent(new Event('input', { bubbles: true }));
+            });
             state.input.addEventListener('keydown', onKeyDown);
             state.input.addEventListener('focus', () => {
                 const q = state.input.value.trim();
                 open();
                 if (q.length < MIN_QUERY_LENGTH) renderEmpty();
+                // close() cancels a pending search, so the panel may hold the
+                // answer to an OLDER query (or a skeleton). Re-ask unless what
+                // is on screen is the answer to what is in the box.
+                else if (state.shownQuery !== q) onInput();
             });
 
             state.list.addEventListener('mousedown', (e) => {
@@ -1426,15 +1554,27 @@
 
             const wrap = document.createElement('div');
             wrap.className = 'smart-ac-dropdown';
-            wrap.id = listboxId;
             wrap.innerHTML = `
-                <div class="smart-ac__list" role="listbox" aria-label="Search suggestions"></div>
+                <div class="smart-ac__list" id="${listboxId}" role="listbox" aria-label="Search suggestions"></div>
                 <div class="smart-ac__live" aria-live="polite" aria-atomic="true"></div>
             `;
             state.form.appendChild(wrap);
             state.dropdown = wrap;
             state.list = wrap.querySelector('.smart-ac__list');
             state.live = wrap.querySelector('.smart-ac__live');
+
+            const clearBtn = document.createElement('button');
+            clearBtn.type = 'button';
+            clearBtn.className = 'search-form__clear';
+            clearBtn.setAttribute('aria-label', 'Clear search');
+            clearBtn.hidden = true;
+            clearBtn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+            // Right after the input (tab order: input, clear, submit). The
+            // fallback is for DOM stubs without ChildNode.after.
+            if (typeof state.input.after === 'function') state.input.after(clearBtn);
+            else state.form.appendChild(clearBtn);
+            state.clearBtn = clearBtn;
+            syncClear();
 
             state.input.setAttribute('role', 'combobox');
             state.input.setAttribute('aria-expanded', 'false');

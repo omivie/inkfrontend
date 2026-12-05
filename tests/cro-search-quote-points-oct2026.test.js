@@ -66,7 +66,8 @@ test('§1 the dropdown query goes out AS TYPED — no FE rewriting on top of the
     // Every .replace( in search.js is HTML escaping or match highlighting —
     // none touches the query. A new one fails here and has to justify itself.
     const replaces = code.match(/\.replace\(/g) || [];
-    assert.equal(replaces.length, 3, 'search.js .replace( count changed — is the query being rewritten? (handoff: send what the shopper typed)');
+    // Highlighting now segments with split(); the remaining calls are HTML/regex escaping; still nothing touches the query.
+    assert.equal(replaces.length, 2, 'search.js .replace( count changed — is the query being rewritten? (handoff: send what the shopper typed)');
     assert.doesNotMatch(code, /query\s*=\s*query\.(replace|toLowerCase)/);
     assert.doesNotMatch(code, /(604|xl)\b.*\.replace/i);
     const api = stripComments(read('js/api.js'));

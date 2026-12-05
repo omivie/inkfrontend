@@ -1422,3 +1422,86 @@ mark.smart-ac__mark {
         display: none;
     }
 }
+
+/* --- Clear (X) button (Dec 2026) ------------------------------------------
+   Sits inside the form, left of the submit button. JS sets `right` to the
+   submit button's width and toggles .search-form--has-value on the form. */
+.search-form__input::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+    display: none;
+}
+.search-form__clear {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    right: 0;
+    margin-right: 4px;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: 50%;
+    color: var(--color-text-muted);
+    cursor: pointer;
+}
+.search-form__clear[hidden] {
+    display: none;
+}
+.search-form__clear:hover,
+.search-form__clear:focus-visible {
+    color: var(--color-text);
+}
+.search-form__clear:focus-visible {
+    outline: 2px solid var(--cyan-primary);
+    outline-offset: 1px;
+}
+.search-form.search-form--has-value .search-form__input {
+    padding-right: 40px;
+}
+
+/* --- Zero-result printer recovery ----------------------------------------- */
+.smart-ac__recovery-list {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+.smart-ac__recovery-list a {
+    color: var(--cyan-primary);
+    font-weight: 600;
+    text-decoration: none;
+}
+.smart-ac__recovery-list a:hover {
+    text-decoration: underline;
+}
+
+@media (max-width: 699px) {
+    .search-form__clear {
+        width: var(--tap-min);
+        height: var(--tap-min);
+    }
+    .search-form.search-form--has-value .search-form__input {
+        padding-right: calc(var(--tap-min) + 4px);
+    }
+    .smart-ac__recovery-list a {
+        display: inline-flex;
+        align-items: center;
+        min-height: var(--tap-min);
+    }
+    .smart-ac__chip,
+    .smart-ac__clear-recent,
+    .smart-ac__dym,
+    .smart-ac__view-all {
+        min-height: var(--tap-min);
+        display: inline-flex;
+        align-items: center;
+    }
+}
