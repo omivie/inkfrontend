@@ -2156,6 +2156,20 @@
 .cart-item__price-mobile .cart-item__exgst { display: inline; margin-left: 4px; }
 .product-info__exgst[hidden], .cart-item__exgst[hidden] { display: none; }
 
+/* "Fleet price" label beside the unit price: small, muted, same scale as the ex-GST line. */
+.cart-item__fleet-price {
+    display: inline-block;
+    margin-left: 4px;
+    padding: 1px 6px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--color-text-light);
+    background-color: var(--color-background-alt);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    white-space: nowrap;
+}
+
 .product-info__gst {
     font-size: var(--font-size-sm);
     color: var(--color-text-light);
@@ -5544,6 +5558,32 @@ a.account-review-card__product:focus-visible {
 .printer-card__name {
     display: block;
     font-weight: var(--font-weight-medium);
+}
+
+/* Fleet fields inside the saved-printer card (a flex column in components.css). */
+.printer-card__fleet {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--spacing-2);
+    padding: var(--spacing-3) var(--spacing-4);
+    border-top: 1px solid var(--color-border);
+}
+.printer-card__fleet label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1 1 120px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--color-text-light);
+}
+.printer-card__fleet .form-input { width: 100%; min-height: 40px; padding: 6px 10px; font-size: 0.875rem; }
+.printer-card__fleet .printer-card__btn { min-height: 40px; padding: 0 16px; background: var(--color-primary-text); color: var(--white-primary); }
+@media (max-width: 480px) {
+    .printer-card__fleet { flex-direction: column; align-items: stretch; }
+    .printer-card__fleet label { flex: 0 0 auto; }
+    .printer-card__fleet .printer-card__btn { min-height: 44px; }
 }
 
 
@@ -9725,6 +9765,19 @@ body.page-shop {
 .product-value-lines p { margin: 0; }
 .product-value-lines__call a { font-weight: 700; color: var(--cyan-dark); white-space: nowrap; }
 
+/* Business fleet block: a quiet divided block, no louder than the lines above it. */
+.product-value-lines__fleet {
+    display: grid;
+    gap: 4px;
+    margin-top: 6px;
+    padding-top: 10px;
+    border-top: 1px solid var(--color-border);
+    font-size: var(--font-size-sm, 0.875rem);
+    color: var(--color-text);
+}
+.product-value-lines__fleet strong { color: var(--color-text-heading); }
+.product-value-lines__fleet a { color: var(--color-primary-text); text-decoration: underline; text-underline-offset: 2px; }
+
 /* Reward points in the PRICE row (FE master checklist item 6, 6 Oct). The
    price <dd> is a wrapping flex row, so the line sits beside the price when
    it fits and wraps under it when it does not — never below Add. */
@@ -9757,6 +9810,18 @@ body.page-shop {
 @media (max-width: 480px) {
     .compat-alt__item { flex-wrap: wrap; }
     .compat-alt__actions { width: 100%; justify-content: flex-end; }
+}
+
+/* Margin offer under a cart line: the cart list is a block of grid rows, so this
+   sits as a plain block sibling; tinted and indented to read as attached to the line above. */
+.cart-margin-offer {
+    padding: var(--spacing-3) var(--spacing-md);
+    padding-left: calc(var(--spacing-md) + 24px);
+    background-color: var(--color-background-alt);
+    border-bottom: 1px solid var(--color-border-light);
+}
+@media (max-width: 768px) {
+    .cart-margin-offer { padding-left: var(--spacing-md); }
 }
 
 .product-info__printer-proof,
@@ -13166,6 +13231,18 @@ body.page-shop {
 }
 
 .business-section__more { margin-top: var(--spacing-3, 0.75rem); }
+
+/* Fleet section */
+#fleet-section ul { margin: 0 0 var(--spacing-3, 0.75rem); padding-left: 1.25rem; list-style: disc; }
+#fleet-section li { margin-bottom: 4px; }
+#fleet-section h3 { margin: var(--spacing-6, 1.5rem) 0 var(--spacing-2, 0.5rem); font-size: var(--font-size-base); }
+#fleet-section p:has(#fleet-referral-link) { display: flex; gap: var(--spacing-2, 0.5rem); align-items: stretch; }
+#fleet-referral-link { flex: 1; min-width: 0; }
+#fleet-referral-copy { flex: 0 0 auto; }
+@media (max-width: 480px) {
+    #fleet-section p:has(#fleet-referral-link) { flex-direction: column; }
+    #fleet-reorder-btn, #fleet-referral-copy { min-height: 44px; }
+}
 
 .business-graph {
     width: 100%;

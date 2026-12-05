@@ -105,3 +105,10 @@ test('referral capture: regex, storage key, claim handling', () => {
     assert.equal((js.match(/this\.claimReferral\(\)/g) || []).length, 1);
     assert.match(js, /card\.hidden = false;\s*this\.claimReferral\(\);/);
 });
+
+test('style hooks: the five fleet elements have rules in pages.css', () => {
+    const css = read('css/pages.css');
+    for (const sel of ['.printer-card__fleet', '#fleet-section', '.product-value-lines__fleet', '.cart-margin-offer', '.cart-item__fleet-price']) {
+        assert.ok(css.includes(sel), `pages.css lacks ${sel}`);
+    }
+});
