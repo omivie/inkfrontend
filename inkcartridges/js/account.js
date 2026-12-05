@@ -123,6 +123,7 @@ const AccountPage = {
         } else if (path.includes('/account/printers')) {
             await this.loadPrinters();
             this.setupPrinterModalHandlers();
+            await this.handleAddParam();
         } else if (path.includes('/account/personal-details')) {
             // Personal details page — handled by its own inline script
         } else if (path.includes('/account/reviews')) {
@@ -2127,13 +2128,65 @@ const AccountPage = {
                 const action = btn.dataset.action;
                 const id = btn.dataset.id;
 
-                if (action === 'edit') {
+                if (action === 'save-fleet') {
+                    this.saveFleetFields(btn);
+                } else if (action === 'edit') {
                     this.showAddPrinterSection(id);
                 } else if (action === 'delete') {
                     this.confirmDeletePrinter(id);
                 }
             });
         });
+    },
+
+    /** PUT unit_count / monthly_pages for one saved printer (monthly_pages '' -> null clears it). */
+    async saveFleetFields(btn) {
+        const box = btn.closest('.printer-card__fleet');
+        const count = Number(box.querySelector('[data-field="unit_count"]').value);
+        const rawPages = box.querySelector('[data-field="monthly_pages"]').value.trim();
+        const pages = rawPages === '' ? null : Number(rawPages);
+        if (!Number.isInteger(count) || count < 1 || count > 9999) {
+            this.showToast('Enter a whole number from 1 to 9999', 'error');
+            return;
+        }
+        if (pages !== null && (!Number.isInteger(pages) || pages < 1 || pages > 5000000)) {
+            this.showToast('Pages per month must be a whole number from 1 to 5,000,000', 'error');
+            return;
+        }
+        btn.disabled = true;
+        try {
+            this._assertOk(await API.updateUserPrinter(btn.dataset.id, { unit_count: count, monthly_pages: pages }));
+            this.showToast('Printer updated', 'success');
+        } catch (error) {
+            DebugLog.error('Failed to update printer fleet fields:', error);
+            this.showToast(error.message || 'Failed to update printer', 'error');
+        } finally {
+            btn.disabled = false;
+        }
+    },
+
+    /**
+     * ?add=<printer slug> (from a printer page): after the visitor confirms, add
+     * that printer once; the param is dropped either way. Signed-out visitors never get here: init() redirects to sign-in
+     * with the page query intact (Auth.loginUrl).
+     */
+    async handleAddParam() {
+        const url = new URL(window.location.href);
+        const slug = url.searchParams.get('add');
+        if (slug === null) return;
+        url.searchParams.delete('add');
+        try { window.history.replaceState({}, '', url.pathname + url.search + url.hash); } catch (_) { /* best-effort */ }
+        if (!/^[a-z0-9][a-z0-9._-]{0,150}$/i.test(slug)) return;
+        // A link must not change the account by itself: the visitor confirms the add.
+        if (!window.confirm('Add this printer to your printers?')) return;
+        try {
+            this._assertOk(await API.addUserPrinter({ slug }));
+            await this.loadPrinters();
+            this.showToast('Printer added', 'success');
+        } catch (error) {
+            DebugLog.error('Failed to add printer from link:', error);
+            this.showToast(error.message || 'Could not add this printer', 'error');
+        }
     },
 
     /**
@@ -2178,6 +2231,15 @@ const AccountPage = {
                 <div class="printer-card__body">
                     ${brand ? `<span class="printer-card__brand">${Security.escapeHtml(brand)}</span>` : ''}
                     <h3 class="printer-card__model">${Security.escapeHtml(model)}</h3>
+                </div>
+                <div class="printer-card__fleet" data-fleet-for="${escapedId}">
+                    <label>How many of this printer?
+                        <input type="number" class="form-input" data-field="unit_count" min="1" max="9999" step="1" value="${Security.escapeAttr(Number.isInteger(printer.unit_count) ? printer.unit_count : 1)}">
+                    </label>
+                    <label>Pages per month (optional)
+                        <input type="number" class="form-input" data-field="monthly_pages" min="1" max="5000000" step="1" value="${Security.escapeAttr(Number.isInteger(printer.monthly_pages) ? printer.monthly_pages : '')}">
+                    </label>
+                    <button type="button" class="printer-card__btn" data-action="save-fleet" data-id="${escapedId}">Save</button>
                 </div>
                 <div class="printer-card__actions">
                     <a href="${Security.escapeAttr(searchUrl)}" class="printer-card__btn printer-card__btn--find">

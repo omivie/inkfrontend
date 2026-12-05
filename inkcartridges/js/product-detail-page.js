@@ -1899,6 +1899,18 @@
                 lines.push(`<p class="product-value-lines__call">Questions? Call <a href="tel:${Security.escapeAttr(tel)}">${Security.escapeHtml(phone)}</a>`
                     + (year ? ` · NZ company since ${year}` : '') + `</p>`);
             }
+            // Business fleet block: every sentence comes from value-props
+            // `business_fleet` (headline/detail); only the link label is ours.
+            const bf = vp.ok && vp.data ? vp.data.business_fleet : null;
+            const bfDetail = bf && typeof bf.detail === 'string' ? bf.detail.trim() : '';
+            if (bfDetail) {
+                const bfHead = typeof bf.headline === 'string' ? bf.headline.trim() : '';
+                const bfPath = typeof bf.cta_path === 'string' && /^\/(?!\/)/.test(bf.cta_path) ? bf.cta_path : '/business';
+                lines.push('<div class="product-value-lines__fleet">'
+                    + (bfHead ? `<p><strong>${Security.escapeHtml(bfHead)}</strong></p>` : '')
+                    + `<p>${Security.escapeHtml(bfDetail)}</p>`
+                    + `<p><a href="${Security.escapeAttr(bfPath)}">Set up a business account</a></p></div>`);
+            }
             el.innerHTML = lines.join('');
             el.hidden = lines.length === 0;
             this.syncPointsLine();

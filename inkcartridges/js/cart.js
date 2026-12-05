@@ -1622,6 +1622,8 @@ const Cart = {
                 // line despite the contract existing.
                 contract_price: item.contract_price != null ? item.contract_price : null,
                 price_source: item.price_source || null,
+                // Fleet pricing flag (same whitelist trap as price_source).
+                fleet_price_applied: item.fleet_price_applied === true,
                 // PER-LINE VOLUME FIGURES (backend 2026-09-21, ERR-286). Same
                 // whitelist trap as the ladder above. The server prices the line
                 // for the quantity it HOLDS, so the quantity is stamped beside
@@ -1745,7 +1747,68 @@ const Cart = {
             cart_saved_until: responseData.cart_saved_until || null
         };
 
+        // Margin offers: top-level array, often empty; rendered under the matching line.
+        self.marginOffers = Array.isArray(responseData.margin_offers) ? responseData.margin_offers : [];
+
         return { items, summary, couponCode, discountAmount, loyalty, coupon: self.serverCoupon, meta: self.serverCartMeta };
+    },
+
+    /**
+     * Margin offers: `[{ for_sku, quantity, offer }]`, `offer` shaped like one
+     * `compatible_alternatives[]` row on the product page (same fields and the
+     * same legally reviewed wording: name, price, page yield, capacity; no
+     * savings or comparison text). One row under the matching cart line.
+     */
+    renderMarginOffers: function(container) {
+        const self = this;
+        container.querySelectorAll('.cart-margin-offer').forEach(function(el) { el.remove(); });
+        (Array.isArray(self.marginOffers) ? self.marginOffers : []).forEach(function(mo) {
+            const a = mo && mo.offer;
+            if (!a || typeof a.sku !== 'string' || !a.sku || typeof a.id !== 'string' || !a.id
+                || !Number.isFinite(Number(a.retail_price)) || Number(a.retail_price) <= 0) return;
+            const lines = container.querySelectorAll('.cart-item');
+            let line = null;
+            lines.forEach(function(el) { if (!line && el.getAttribute('data-sku') === mo.for_sku) line = el; });
+            if (!line) return;
+            const name = (typeof ProductName !== 'undefined' ? ProductName.clean(a) : a.name) || a.sku;
+            const py = typeof a.page_yield === 'number' ? String(a.page_yield) : (typeof a.page_yield === 'string' ? a.page_yield.trim() : '');
+            const yieldText = /^\d[\d,]*$/.test(py) ? py + ' pages' : (/^up to \d[\d,]*$/i.test(py) ? py.charAt(0).toUpperCase() + py.slice(1) + ' pages' : '');
+            const tier = a.same_capacity === false && typeof a.yield_tier === 'string' ? a.yield_tier.trim().toUpperCase() : '';
+            const facts = [yieldText, tier ? (tier === 'STD' ? 'Standard' : tier) + ' capacity' : ''].filter(Boolean)
+                .map(function(t) { return '<span class="compat-alt__fact">' + Security.escapeHtml(t) + '</span>'; }).join('');
+            const qty = Math.max(1, Math.floor(Number(mo.quantity)) || 1);
+            const action = a.in_stock === false
+                ? '<span class="compat-alt__oos">Out of stock</span>'
+                : '<button type="button" class="btn btn--secondary compat-alt__add" data-margin-offer-add data-id="' + Security.escapeAttr(a.id) + '" data-sku="' + Security.escapeAttr(a.sku) + '" data-slug="' + Security.escapeAttr(a.slug || '') + '" data-name="' + Security.escapeAttr(name) + '" data-price="' + Security.escapeAttr(String(Number(a.retail_price))) + '" data-quantity="' + qty + '" aria-label="Add ' + Security.escapeAttr(name) + ' to cart">Add to cart</button>';
+            const row = document.createElement('div');
+            row.className = 'cart-margin-offer compat-alt__item';
+            row.innerHTML = '<span class="compat-alt__copy"><span class="compat-alt__name">' + Security.escapeHtml(name) + '</span>'
+                + '<span class="compat-alt__price">' + Security.escapeHtml(formatPrice(Number(a.retail_price))) + '</span>'
+                + (facts ? '<span class="compat-alt__facts">' + facts + '</span>' : '') + '</span>'
+                + '<span class="compat-alt__actions">' + action + '</span>';
+            line.insertAdjacentElement('afterend', row);
+        });
+        if (container.dataset.marginOfferBound !== '1') {
+            container.dataset.marginOfferBound = '1';
+            container.addEventListener('click', function(e) {
+                const btn = e.target.closest && e.target.closest('[data-margin-offer-add]');
+                if (!btn || btn.disabled) return;
+                btn.disabled = true;
+                btn.textContent = 'Adding\u2026';
+                Promise.resolve(self.addItem({
+                    id: btn.dataset.id,
+                    name: btn.dataset.name || btn.dataset.sku,
+                    price: Number(btn.dataset.price) || 0,
+                    sku: btn.dataset.sku,
+                    image: '',
+                    quantity: Number(btn.dataset.quantity) || 1,
+                    product_source: 'compatible',
+                    slug: btn.dataset.slug || ''
+                })).then(function(result) {
+                    if (result && result.ok === false) { btn.disabled = false; btn.textContent = 'Add to cart'; }
+                }).catch(function() { btn.disabled = false; btn.textContent = 'Add to cart'; });
+            });
+        }
     },
 
     /**
@@ -3035,7 +3098,8 @@ const Cart = {
     unitPriceHtml: function(item) {
         const unit = this.unitPriceFor(item);
         const retail = Number(item.price);
-        const exgst = '<span class="cart-item__exgst" data-exgst="' + Security.escapeAttr(Number.isFinite(unit) ? String(unit) : '') + '" hidden></span>';
+        const exgst = '<span class="cart-item__exgst" data-exgst="' + Security.escapeAttr(Number.isFinite(unit) ? String(unit) : '') + '" hidden></span>'
+            + (item.fleet_price_applied === true ? ' <span class="cart-item__fleet-price">Fleet price</span>' : '');
         if (Number.isFinite(unit) && Number.isFinite(retail) && unit < retail) {
             return '<s class="cart-item__price-was">' + formatPrice(retail) + '</s> ' +
                 '<span class="cart-item__price-now">' + formatPrice(unit) + '</span> ' + exgst;
@@ -4757,6 +4821,7 @@ const Cart = {
                 this.decorateVolumeNudges(cartItems);
                 // Ex-GST under each unit price, business accounts only (ERR-296).
                 if (typeof decorateExGst === 'function') decorateExGst(cartItems);
+                this.renderMarginOffers(cartItems);
             }
 
             const subtotal = this.getSubtotal();

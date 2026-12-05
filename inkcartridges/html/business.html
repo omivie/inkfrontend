@@ -197,6 +197,7 @@
                     <p class="business-gate__msg">You don&rsquo;t need an account for price breaks. They apply to every order today.</p>
                     <div id="business-ladder" class="value-page__table-wrap" aria-live="polite"><p class="business-gate__msg">Loading the current price breaks&hellip;</p></div>
                     <p><a href="/bulk-pricing">How volume pricing works</a></p>
+                    <p><a href="/business/printers">Business printer supplies by model</a></p>
                 </section>
 
                 <section class="business-open__section business-apply" id="apply" aria-labelledby="business-apply-heading">
@@ -430,6 +431,18 @@
                             <p>We couldn't load your spend and savings history.</p>
                             <button type="button" class="btn btn--secondary" data-retry="performance">Retry</button>
                         </div>
+                    </section>
+
+                    <section class="business-section" id="fleet-section" aria-labelledby="fleet-heading" hidden>
+                        <h2 class="business-section__heading" id="fleet-heading">Your printer fleet</h2>
+                        <p class="business-gate__msg" id="fleet-summary"></p>
+                        <ul id="fleet-list"></ul>
+                        <p><a href="/account/printers">Edit printers</a></p>
+                        <p><button type="button" class="btn btn--secondary" id="fleet-reorder-btn">Add fleet supplies to cart</button></p>
+                        <p class="business-gate__msg" id="fleet-reorder-result" role="status" aria-live="polite"></p>
+                        <h3>Your referral link</h3>
+                        <p><input type="text" id="fleet-referral-link" class="form-input" readonly aria-label="Your referral link"> <button type="button" class="btn btn--secondary" id="fleet-referral-copy">Copy</button></p>
+                        <p class="business-gate__msg" id="fleet-referral-count"></p>
                     </section>
 
                     <section class="business-section" id="top-products-section" aria-labelledby="top-products-heading">

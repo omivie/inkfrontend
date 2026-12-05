@@ -207,6 +207,8 @@
 
             await this.waitForAuth();
 
+            this.captureReferral();
+
             const demo = await this.loadDemo();
 
             if (typeof Auth === 'undefined' || !Auth.isAuthenticated || !Auth.isAuthenticated()) {
@@ -767,8 +769,110 @@
                 this.loadSummary(),
                 this.loadSeries(),
                 this.loadTopProducts(),
+                this.loadFleet(),
                 this.loadRecentInvoices()
             ]);
+        },
+
+        // ── Referral capture (no UI) ────────────────────────────────────────
+
+        /** ?ref=<code> -> localStorage ink_b2b_ref (upper-cased). */
+        captureReferral() {
+            try {
+                const ref = new URLSearchParams(window.location.search).get('ref');
+                if (ref && /^[A-HJ-NP-Z2-9]{8}$/i.test(ref)) localStorage.setItem('ink_b2b_ref', ref.toUpperCase());
+            } catch (_) { /* storage blocked: nothing to capture into */ }
+        },
+
+        /**
+         * Claim once. 200 or 400 = final, drop the key; 401/429/network = keep it for a later visit.
+         * Called ONLY from loadFleet(), i.e. once the account is active: the backend creates the
+         * business account row at approval, so a claim at page load or at application time is
+         * refused (no account yet) and that refusal would throw the code away.
+         */
+        async claimReferral() {
+            if (this._claiming) return;
+            let code = null;
+            try { code = localStorage.getItem('ink_b2b_ref'); } catch (_) { return; }
+            if (!code) return;
+            this._claiming = true;
+            const drop = () => { try { localStorage.removeItem('ink_b2b_ref'); } catch (_) { /* ignore */ } };
+            try {
+                const res = await API.post('/api/business/referral/claim', { code });
+                if (res && res.ok) drop();
+                else if (res && res.code === 'INVALID_REFERRAL_CODE') drop();
+            } catch (e) {
+                if (e && (e.status === 400 || e.code === 'INVALID_REFERRAL_CODE')) drop();
+            } finally {
+                this._claiming = false;
+            }
+        },
+
+        // ── Printer fleet card ──────────────────────────────────────────────
+
+        async loadFleet() {
+            const card = $('fleet-section');
+            if (!card || this.demoOn()) return;
+            const res = await this.get('/api/business/fleet');
+            // B2B_REQUIRED (account not active) or any failure: hide the card.
+            if (!res.ok || !res.data) { card.hidden = true; return; }
+            const { printers = [], summary = {}, referral = {} } = res.data;
+            const list = $('fleet-list');
+            list.innerHTML = printers.length
+                ? printers.map((p) => {
+                    const pr = p.printer || {};
+                    const name = p.nickname || pr.full_name || pr.model_name || 'Printer';
+                    return `<li>${esc(name)} &times; ${esc(p.unit_count)}</li>`;
+                }).join('')
+                : '<li>No printers saved yet</li>';
+            const total = num(summary.unit_count);
+            $('fleet-summary').textContent = total === null ? '' : `Printers: ${num(summary.printer_count) ?? printers.length} (${total} units)`;
+            const link = $('fleet-referral-link');
+            link.value = referral.link || '';
+            $('fleet-referral-count').textContent = `Businesses referred: ${num(referral.referred_count) ?? 0}`;
+            link.closest('p').hidden = !referral.link;
+            card.hidden = false;
+            this.claimReferral();
+            if (!this._fleetWired) {
+                this._fleetWired = true;
+                $('fleet-reorder-btn').addEventListener('click', () => this.fleetReorder());
+                $('fleet-referral-copy').addEventListener('click', () => this.copyReferral());
+            }
+        },
+
+        /** Fills the cart only; never places an order. */
+        async fleetReorder() {
+            const btn = $('fleet-reorder-btn');
+            const out = $('fleet-reorder-result');
+            btn.disabled = true;
+            try {
+                const res = await API.post('/api/business/fleet/reorder', {});
+                if (!res || !res.ok) throw new Error('failed');
+                const d = res.data || {};
+                const added = Array.isArray(d.added) ? d.added.length : 0;
+                const skipped = Array.isArray(d.skipped) ? d.skipped.length : 0;
+                out.innerHTML = `${esc(added)} line${added === 1 ? '' : 's'} added to your cart` + (skipped ? `, ${esc(skipped)} skipped` : '') + '. <a href="/cart">View cart</a>';
+                if (typeof Cart !== 'undefined' && Cart.loadFromServer) { try { Cart.loadFromServer(); } catch (_) { /* header badge only */ } }
+            } catch (e) {
+                out.textContent = 'We could not add your fleet supplies just now. Please try again.';
+            } finally {
+                btn.disabled = false;
+            }
+        },
+
+        async copyReferral() {
+            const input = $('fleet-referral-link');
+            const btn = $('fleet-referral-copy');
+            let ok = false;
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(input.value); ok = true; }
+            } catch (_) { /* fall through to select + execCommand */ }
+            if (!ok) {
+                input.select();
+                try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+            }
+            btn.textContent = ok ? 'Copied' : 'Press Ctrl+C to copy';
+            setTimeout(() => { btn.textContent = 'Copy'; }, 2000);
         },
 
         reload(what) {

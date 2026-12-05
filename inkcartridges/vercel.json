@@ -226,6 +226,8 @@
     { "source": "/html/p/:sku", "destination": "https://api.inkcartridges.co.nz/html/p/:sku" },
     { "source": "/sitemap.xml", "destination": "https://api.inkcartridges.co.nz/sitemap.xml" },
     { "source": "/sitemap-:path.xml", "destination": "https://api.inkcartridges.co.nz/sitemap-:path.xml" },
+    { "source": "/business/printers", "destination": "https://api.inkcartridges.co.nz/business/printers" },
+    { "source": "/business/printers/:brand/:printer", "destination": "https://api.inkcartridges.co.nz/business/printers/:brand/:printer" },
     { "source": "/feeds/google-shopping.xml", "destination": "https://api.inkcartridges.co.nz/feeds/google-shopping.xml" },
     { "source": "/feeds/facebook-catalog.tsv", "destination": "https://api.inkcartridges.co.nz/feeds/facebook-catalog.tsv" },
     { "source": "/feeds/google-promotions.xml", "destination": "https://api.inkcartridges.co.nz/feeds/google-promotions.xml" },
