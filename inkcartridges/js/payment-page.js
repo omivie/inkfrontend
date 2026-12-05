@@ -1872,6 +1872,11 @@
          *   message verbatim + Contact us; never a success page (team refunds).
          * - 5xx: "Payment received but the order status could not be confirmed" —
          *   send them to their orders, do not capture again.
+         * - 409 PAYPAL_NOT_CAPTURED (backend 5 Dec 2026): PayPal holds no payment
+         *   for this order (never approved, approval expired, funding declined).
+         *   Nothing was taken, so no "payment received" wording and no warning
+         *   against paying again. `notCaptured` lets a caller that only asked
+         *   "did they approve?" show its own message instead.
          * The API envelope's `error` is a STRING (api.js) — `.error.message` was
          * always undefined, so every failure used to show the generic line.
          */
@@ -1881,6 +1886,9 @@
             const said = (res && typeof res.error === 'string' && res.error.trim()) || '';
             if (res && res.code === 'PAYPAL_CAPTURED_ORDER_NOT_OPEN') {
                 return { paid: false, message: said || 'Your PayPal payment went through, but this order was closed before it completed. Please contact us with your order number so we can sort it out.', actions: ['contact'] };
+            }
+            if (res && res.code === 'PAYPAL_NOT_CAPTURED') {
+                return { paid: false, notCaptured: true, message: said || 'PayPal did not complete this payment, so your order has not been paid. Try PayPal again or pay by card.', actions: [] };
             }
             if (res && Number(res.status) >= 500) {
                 return { paid: false, message: said || 'Payment received but the order status could not be confirmed. Check your orders before trying again.', actions: ['orders'] };
@@ -2094,14 +2102,44 @@
 
         /**
          * Keep the PayPal order for the capture step: in memory for the popup's
-         * onApprove, and in sessionStorage for a buyer PayPal sends back by
-         * REDIRECT (in-app browsers, the PayPal app) to /checkout/paypal-return.
+         * onApprove / onCancel / onError, and in storage for a buyer PayPal
+         * sends back by REDIRECT (in-app browsers, the PayPal app) to
+         * /checkout/paypal-return. sessionStorage is per window, and that
+         * return can land in ANOTHER window (the PayPal popup itself), so
+         * localStorage carries a copy too. Both are read only against PayPal's
+         * own token (resumePayPalReturn), never on their own.
          */
         _rememberPayPalOrder(orderNumber, paypalOrderId) {
             this._pendingPayPalOrderNumber = orderNumber;
-            try {
-                sessionStorage.setItem(this.PAYPAL_PENDING_KEY, JSON.stringify({ order_number: orderNumber, paypal_order_id: paypalOrderId || null }));
-            } catch (_) { /* storage blocked: the popup path still has it in memory */ }
+            this._pendingPayPalOrderId = paypalOrderId || null;
+            const entry = JSON.stringify({ order_number: orderNumber, paypal_order_id: paypalOrderId || null });
+            try { sessionStorage.setItem(this.PAYPAL_PENDING_KEY, entry); } catch (_) { /* storage blocked: the popup path still has it in memory */ }
+            try { localStorage.setItem(this.PAYPAL_PENDING_KEY, entry); } catch (_) { /* same */ }
+        },
+
+        /**
+         * The PayPal window closed WITHOUT telling this page the buyer approved
+         * (the SDK's onCancel / onError). That is not proof nothing was
+         * approved: on 2 Dec 2026 a buyer approved in PayPal, the window could
+         * not report back, the page said the payment failed and no order was
+         * completed. So ask the backend once before saying anything. It
+         * captures an approved payment (→ the confirmation page) and answers
+         * PAYPAL_NOT_CAPTURED when there was nothing to take (→ the ordinary
+         * message). Any other answer is unknown, so the buyer is told not to
+         * pay again (captureOutcome), never "cancelled, try again".
+         *   → 'paid' | 'shown'
+         */
+        async _settlePayPalAfterClose(ordinaryMessage) {
+            const orderNumber = this._pendingPayPalOrderNumber;
+            const paypalOrderId = this._pendingPayPalOrderId;
+            if (!orderNumber || !paypalOrderId) { this.showError(ordinaryMessage); return 'shown'; }
+            let res = null;
+            try { res = await API.capturePaypal(orderNumber, paypalOrderId); } catch (e) { res = { ok: false, error: e && e.message }; }
+            const outcome = this.captureOutcome(res);
+            if (outcome.paid) { await this._finishPayPalPaid(orderNumber); return 'paid'; }
+            if (outcome.notCaptured) this.showError(ordinaryMessage);
+            else this.showError(outcome.message, outcome.actions, 'paypal');
+            return 'shown';
         },
 
         /** A captured PayPal order: clear the cart and go to the confirmation page. */
@@ -2117,6 +2155,7 @@
             }
             localStorage.removeItem('inkcartridges_cart');
             try { sessionStorage.removeItem(this.PAYPAL_PENDING_KEY); } catch (_) { /* ignore */ }
+            try { localStorage.removeItem(this.PAYPAL_PENDING_KEY); } catch (_) { /* ignore */ }
             sessionStorage.setItem('lastOrder', JSON.stringify(this.buildOrderSnapshot(orderNumber, 'paypal')));
             sessionStorage.removeItem('checkoutData');
             window.location.href = `/order-confirmation?order=${encodeURIComponent(orderNumber)}`;
@@ -2132,11 +2171,18 @@
          *   → { status: 'navigated' } | { status: 'refused', text }
          */
         async resumePayPalReturn(token) {
-            const callUs = 'If PayPal shows the payment as taken, do not pay again: check your email for the order confirmation, or call us on 027 474 0115.';
-            let pending = null;
-            try { pending = JSON.parse(sessionStorage.getItem(this.PAYPAL_PENDING_KEY) || 'null'); } catch (_) { pending = null; }
-            if (!token || !pending || !pending.order_number || pending.paypal_order_id !== token) {
-                return { status: 'refused', text: 'We couldn\u2019t match this PayPal return to an order in this browser. ' + callUs };
+            // PayPal only sends a buyer here after they approved, and the backend
+            // completes an approved order on its own (PayPal's approval webhook,
+            // 5 Dec 2026). So an unmatched return is "wait for the email", and
+            // above all not an invitation to pay a second time.
+            const unmatched = 'This window could not match your PayPal payment to an order. If you approved the payment in PayPal, we complete the order for you and email the confirmation within a few minutes, so do not pay again. No email after 10 minutes? Call us on 027 474 0115.';
+            const matches = (p) => !!(p && p.order_number && p.paypal_order_id === token);
+            const readPending = (storage) => { try { return JSON.parse(storage.getItem(this.PAYPAL_PENDING_KEY) || 'null'); } catch (_) { return null; } };
+            let pending = token ? readPending(sessionStorage) : null;
+            // The return can land in a window that did not create the order.
+            if (token && !matches(pending)) { try { pending = readPending(localStorage); } catch (_) { pending = null; } }
+            if (!token || !matches(pending)) {
+                return { status: 'refused', text: unmatched };
             }
             let res = null;
             try { res = await API.capturePaypal(pending.order_number, token); } catch (e) { res = { ok: false, error: e && e.message }; }
@@ -2197,6 +2243,9 @@
                 },
 
                 createOrder: async () => {
+                    // A click that fails before it has an order must not make
+                    // onError ask about the PREVIOUS click's PayPal order.
+                    self._pendingPayPalOrderId = null;
                     DebugLog.log('[PayPal] createOrder called — building payload...');
                     // The ONE order body (ERR-376): PayPal used to hand-copy it,
                     // and the copy drifted from the card path (region always
@@ -2313,9 +2362,11 @@
                     }
                 },
 
+                // "Cancelled" and "error" are what the SDK could SEE, not what
+                // PayPal did: both ask the backend first (_settlePayPalAfterClose).
                 onCancel: () => {
                     DebugLog.log('[PayPal] Payment cancelled by user');
-                    self.showError('PayPal payment was cancelled. You can try again or use a different payment method.');
+                    return self._settlePayPalAfterClose('PayPal payment was cancelled. You can try again or use a different payment method.');
                 },
 
                 onError: (err) => {
@@ -2325,7 +2376,7 @@
                     if (err?.message === 'EMAIL_NOT_VERIFIED') return;
                     // An order refusal (ERR-410) already shows its message + Remove coupon.
                     if (self._refusalShown) { self._refusalShown = false; return; }
-                    self.showError('Something went wrong with PayPal. Please try again or use a different payment method.');
+                    return self._settlePayPalAfterClose('Something went wrong with PayPal. Please try again or use a different payment method.');
                 }
             }).render('#paypal-button-container').then(() => {
                 DebugLog.log('PayPal button initialized successfully');
