@@ -186,6 +186,15 @@
       ],
       "destination": "https://api.inkcartridges.co.nz/shop"
     },
+    {
+      "source": "/shop",
+      "has": [{ "type": "query", "key": "printer_slug" }],
+      "missing": [
+        { "type": "query", "key": "brand" },
+        { "type": "query", "key": "printer" }
+      ],
+      "destination": "https://api.inkcartridges.co.nz/shop"
+    },
 
     { "source": "/shop", "destination": "/html/shop" },
     { "source": "/ink-cartridges", "destination": "/html/shop" },
