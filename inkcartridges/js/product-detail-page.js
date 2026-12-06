@@ -2243,7 +2243,7 @@
             const productLabel = Security.escapeHtml(info.displayName || info.name || 'This Product');
             const html = `
                 <div class="ribbon-description ribbon-description--inline" id="ribbon-description">
-                    <div class="ribbon-description__content">${info.description_html}</div>
+                    <div class="ribbon-description__content">${Security.sanitizeHtml(info.description_html)}</div>
                 </div>`;
             const skuEl = document.getElementById('product-sku');
             if (skuEl) {

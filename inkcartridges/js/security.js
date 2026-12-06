@@ -76,6 +76,40 @@ const Security = {
     },
 
     /**
+     * Reduce untrusted HTML to a small formatting allow-list, for HTML that
+     * must render as HTML (product `description_html` on the PDP).
+     *
+     * Threat: Stored XSS — the admin app writes description_html straight to
+     * the products table through its Supabase client, past the backend
+     * sanitiser, and the PDP inserts it with insertAdjacentHTML.
+     *
+     * Parsed inertly (DOMParser: no script runs, no image loads). Kept:
+     * b strong i em u p div br ul ol li span h2 h3 h4, and <a> with an
+     * http/https/mailto href; every other attribute goes. Active elements go
+     * with their content; any other element is unwrapped and its text kept.
+     *
+     * @param {*} html - Untrusted HTML
+     * @returns {string} Safe HTML
+     */
+    sanitizeHtml(html) {
+        if (html == null) return '';
+        // DIV: the admin editor writes one per line; unwrapping it would run the lines together.
+        const allowed = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'A', 'P', 'DIV', 'BR', 'UL', 'OL', 'LI', 'SPAN', 'H2', 'H3', 'H4']);
+        const doc = new DOMParser().parseFromString(String(html), 'text/html');
+        doc.body.querySelectorAll('script, style, iframe, object, embed, link, meta, base, form, template, noscript, svg, math, textarea, select, title')
+            .forEach(el => el.remove());
+        // Deepest first, so unwrapping a parent never skips a child.
+        [...doc.body.querySelectorAll('*')].reverse().forEach(el => {
+            if (!allowed.has(el.tagName)) { el.replaceWith(...el.childNodes); return; }
+            for (const { name } of [...el.attributes]) {
+                if (!(el.tagName === 'A' && name === 'href')) el.removeAttribute(name);
+            }
+            if (el.tagName === 'A' && !/^(https?:|mailto:)/i.test(el.getAttribute('href') || '')) el.removeAttribute('href');
+        });
+        return doc.body.innerHTML;
+    },
+
+    /**
      * Validate a redirect URL to prevent open redirects.
      * Only allows same-origin paths (relative URLs starting with /).
      *
