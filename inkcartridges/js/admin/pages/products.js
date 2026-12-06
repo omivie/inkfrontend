@@ -4228,18 +4228,22 @@ async function exportProductsPDF() {
 
     // Load jsPDF dynamically — always attempt if window.jspdf is missing
     if (!window.jspdf || !window.jspdf.jsPDF) {
-      const loadScript = (url) => new Promise((resolve, reject) => {
+      const loadScript = (url, integrity) => new Promise((resolve, reject) => {
         // Remove any previously failed script with same src
         const existing = document.querySelector(`script[src="${url}"]`);
         if (existing) existing.remove();
         const s = document.createElement('script');
         s.src = url;
+        s.integrity = integrity; // SRI — same hashes as html/admin/index.html
+        s.crossOrigin = 'anonymous';
         s.onload = resolve;
         s.onerror = () => reject(new Error(`Failed to load: ${url}`));
         document.head.appendChild(s);
       });
-      await loadScript('https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js');
-      await loadScript('https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js');
+      await loadScript('https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js',
+        'sha384-en/ztfPSRkGfME4KIm05joYXynqzUgbsG5nMrj/xEFAHXkeZfO3yMK8QQ+mP7p1/');
+      await loadScript('https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js',
+        'sha384-Xl/CUCfJbzsngMp0CFxkmF0VW/8C160IsGujqeQlIhaGxKz2+JsIGORFqtCPeldF');
     }
 
     if (!window.jspdf || !window.jspdf.jsPDF) {

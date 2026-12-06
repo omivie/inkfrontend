@@ -51,6 +51,11 @@
 (function () {
     const JSPDF_URL = 'https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
     const AUTOTABLE_URL = 'https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js';
+    // SRI for the exact pinned files — same hashes as html/admin/index.html.
+    const SRI = {
+        [JSPDF_URL]: 'sha384-en/ztfPSRkGfME4KIm05joYXynqzUgbsG5nMrj/xEFAHXkeZfO3yMK8QQ+mP7p1/',
+        [AUTOTABLE_URL]: 'sha384-Xl/CUCfJbzsngMp0CFxkmF0VW/8C160IsGujqeQlIhaGxKz2+JsIGORFqtCPeldF',
+    };
 
     // Same versions the admin shell pins in html/admin/index.html, so there is
     // one jsPDF generation in play across the whole site.
@@ -98,6 +103,8 @@
             }
             const s = document.createElement('script');
             s.src = url;
+            s.integrity = SRI[url];
+            s.crossOrigin = 'anonymous';
             s.dataset.receiptLib = url;
             s.onload = () => { s.dataset.loaded = '1'; done(); };
             s.onerror = () => done(new Error('Failed to load ' + url));

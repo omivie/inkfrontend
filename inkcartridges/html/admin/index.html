@@ -52,8 +52,8 @@
     <!-- Single source of truth for company identity / GST / address — also seeds
          the Invoices page seller + bank-payment template (LegalConfig.invoice). -->
     <script defer src="/js/legal-config.js?v=49c6df5d"></script>
-    <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
-    <script defer src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js" integrity="sha384-en/ztfPSRkGfME4KIm05joYXynqzUgbsG5nMrj/xEFAHXkeZfO3yMK8QQ+mP7p1/" crossorigin="anonymous"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js" integrity="sha384-Xl/CUCfJbzsngMp0CFxkmF0VW/8C160IsGujqeQlIhaGxKz2+JsIGORFqtCPeldF" crossorigin="anonymous"></script>
     <!-- No ?v= query: page modules import this bare as `../app.js`, so a versioned entry
          URL would load a 2nd module instance and double-boot. One bare URL = one instance. -->
     <script type="module" src="/js/admin/app.js?v=ba08e5a4"></script>

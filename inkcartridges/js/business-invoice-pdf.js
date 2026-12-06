@@ -32,6 +32,11 @@
     // generation sitewide. cdn.jsdelivr.net is the only CDN in the CSP allowlist.
     const JSPDF_URL = 'https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
     const AUTOTABLE_URL = 'https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js';
+    // SRI for the exact pinned files — same hashes as html/admin/index.html.
+    const SRI = {
+        [JSPDF_URL]: 'sha384-en/ztfPSRkGfME4KIm05joYXynqzUgbsG5nMrj/xEFAHXkeZfO3yMK8QQ+mP7p1/',
+        [AUTOTABLE_URL]: 'sha384-Xl/CUCfJbzsngMp0CFxkmF0VW/8C160IsGujqeQlIhaGxKz2+JsIGORFqtCPeldF',
+    };
     const LOAD_TIMEOUT_MS = 12000;
 
     let _libPromise = null;
@@ -70,6 +75,8 @@
             }
             const s = document.createElement('script');
             s.src = url;
+            s.integrity = SRI[url];
+            s.crossOrigin = 'anonymous';
             s.dataset.invoiceLib = url;
             s.onload = () => { s.dataset.loaded = '1'; done(); };
             s.onerror = () => done(new Error('Failed to load ' + url));
