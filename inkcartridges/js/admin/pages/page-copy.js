@@ -468,7 +468,7 @@ function renderDocShell(container, doc) {
         <h1>${esc(doc.title)}</h1>
         <p class="pgc-subtitle">
           Editing <code>${esc(doc.path)}</code> —
-          <a href="${esc(doc.url)}" target="_blank" rel="noopener">view the live page ↗</a>
+          <a href="${esc(Security.sanitizeUrl(doc.url))}" target="_blank" rel="noopener">view the live page ↗</a>
         </p>
       </div>
       <div class="admin-page-header__actions pgc-actions" id="pgc-actions"></div>
@@ -810,8 +810,8 @@ async function publish() {
         Modal.close();
         showNotice('ok', 'Review link created',
             `Nothing is live yet. Open the preview, read the page, then press <em>Go live</em>.
-       ${data.previewUrl ? `<a href="${esc(data.previewUrl)}" target="_blank" rel="noopener">Open preview ↗</a>` : ''}
-       ${data.prUrl ? `<a href="${esc(data.prUrl)}" target="_blank" rel="noopener">Review the change ↗</a>` : ''}`);
+       ${data.previewUrl ? `<a href="${esc(Security.sanitizeUrl(data.previewUrl))}" target="_blank" rel="noopener">Open preview ↗</a>` : ''}
+       ${data.prUrl ? `<a href="${esc(Security.sanitizeUrl(data.prUrl))}" target="_blank" rel="noopener">Review the change ↗</a>` : ''}`);
         renderGoLive(data);
         Toast.success('Review link created. Nothing is live until you press Go live.');
     } catch (e) {

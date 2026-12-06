@@ -244,6 +244,18 @@ const ROUTE_REDIRECTS = {
   'site-lock': 'settings?tab=site-lock',
 };
 
+// ---- Route allow-list (security audit, Dec 2026) ----
+// The route IS the import path (`./pages/${name}.js` in loadPage), but the owner gate
+// looks the name up exactly — so `#./expenses` or `#x/../pricing` missed the gate and
+// still imported the owner page. A route is a bare lowercase slug naming a sidebar page,
+// a direct-hash owner surface or a legacy redirect (the three lists above, no fourth);
+// anything else gets the Page Not Found stub. The backend is the real gate.
+function isKnownRoute(name) {
+  return /^[a-z0-9-]+$/.test(name)
+    && (NAV_BY_KEY.has(name) || EXTRA_OWNER_ROUTES.has(name)
+      || Object.prototype.hasOwnProperty.call(ROUTE_REDIRECTS, name));
+}
+
 // ---- Page module cache ----
 const _pages = {};
 async function loadPage(name) {
@@ -510,8 +522,10 @@ function expandGroupFor(el) {
 }
 
 async function navigate(pageName) {
+  // Only a known route reaches the redirect map, the owner gate's verdict and the import.
+  const knownRoute = isKnownRoute(pageName);
   // Handle legacy route redirects
-  if (ROUTE_REDIRECTS[pageName]) {
+  if (knownRoute && ROUTE_REDIRECTS[pageName]) {
     pageName = ROUTE_REDIRECTS[pageName];
     window.location.hash = pageName;
     return;
@@ -559,7 +573,7 @@ async function navigate(pageName) {
   }
 
   // Load page module
-  const page = await loadPage(pageName);
+  const page = knownRoute ? await loadPage(pageName) : null;
   if (myToken !== _navToken) return; // superseded during dynamic import
   if (!page) {
     content.innerHTML = `

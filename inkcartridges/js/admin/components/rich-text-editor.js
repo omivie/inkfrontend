@@ -10,13 +10,40 @@
 
 const esc = (s) => typeof Security !== 'undefined' ? Security.escapeHtml(String(s)) : String(s);
 
+// Active or document-level content: removed with everything inside it. svg/math/
+// noscript/template are not editor tags and each has a known way to smuggle markup.
+const UNSAFE_ELEMENTS = 'script, iframe, object, embed, link, meta, style, form, base, svg, math, noscript, template';
+const URL_ATTRS = new Set(['href', 'src', 'xlink:href', 'action', 'formaction']);
+
 /**
- * Strip all inline styles, classes, and style-only wrapper elements from HTML.
- * Keeps structural elements (b, strong, em, i, u, ol, ul, li, a, p, br, div).
+ * http(s), mailto or a relative URL. Browsers drop tabs/newlines and leading
+ * control characters inside a URL (`java\tscript:` runs), so judge it without them.
+ */
+function isSafeUrl(value) {
+  const s = String(value).replace(/[\u0000- \u007f-\u009f]/g, '');
+  const scheme = s.match(/^([a-z][a-z0-9+.-]*):/i);
+  return !scheme || ['http', 'https', 'mailto'].includes(scheme[1].toLowerCase());
+}
+
+/**
+ * Clean untrusted HTML (a paste, the source view, a stored value): parsed INERTLY
+ * with DOMParser — assigning it to a live element's innerHTML fired
+ * `<img src=x onerror=…>` before any cleaning ran (security audit, Dec 2026).
+ * Drops UNSAFE_ELEMENTS, every on* attribute and any href/src that is not
+ * http(s), mailto or relative; then strips inline styles, classes and style-only
+ * wrappers. Keeps structural elements (b, strong, em, i, u, ol, ul, li, a, p, br, div).
  */
 function sanitizeHTML(html) {
-  const tmp = document.createElement('div');
-  tmp.innerHTML = html;
+  // null → '' as the old `innerHTML = null` did (parseFromString would give the text "null").
+  const doc = new DOMParser().parseFromString(html == null ? '' : String(html), 'text/html');
+  const tmp = doc.body;
+
+  tmp.querySelectorAll(UNSAFE_ELEMENTS).forEach(el => el.remove());
+  tmp.querySelectorAll('*').forEach(el => {
+    for (const { name, value } of [...el.attributes]) {
+      if (/^on/i.test(name) || (URL_ATTRS.has(name.toLowerCase()) && !isSafeUrl(value))) el.removeAttribute(name);
+    }
+  });
 
   // Remove all style and class attributes
   tmp.querySelectorAll('[style]').forEach(el => el.removeAttribute('style'));
@@ -42,7 +69,7 @@ function sanitizeHTML(html) {
   // semantic tag, so <u> is kept as-is.)
   const retag = (fromTag, toTag) => {
     tmp.querySelectorAll(fromTag).forEach(el => {
-      const repl = document.createElement(toTag);
+      const repl = doc.createElement(toTag);
       while (el.firstChild) repl.appendChild(el.firstChild);
       el.replaceWith(repl);
     });
@@ -165,7 +192,9 @@ class RichTextEditor {
     editor.contentEditable = 'true';
     editor.style.minHeight = `${minHeight}px`;
     if (placeholder) editor.dataset.placeholder = placeholder;
-    if (initialValue) editor.innerHTML = initialValue;
+    // The stored value is untrusted too (a supplier feed, another admin): clean it
+    // before it touches the live editor, exactly as setValue() and getValue() do.
+    if (initialValue) editor.innerHTML = sanitizeHTML(initialValue);
 
     // Force <p> as the default paragraph wrapper so Enter creates structural
     // markup rather than <div> (Chrome) or naked text (Safari).
@@ -258,7 +287,7 @@ class RichTextEditor {
       // Source → WYSIWYG: collapse the cosmetic newlines so they don't render
       // as extra whitespace, then push back into the editor.
       const html = this._source.value.replace(/>\s+</g, '><').trim();
-      this._editor.innerHTML = html;
+      this._editor.innerHTML = sanitizeHTML(html);
       this._source.style.display = 'none';
       this._editor.style.display = 'block';
       srcBtn.classList.remove('active');

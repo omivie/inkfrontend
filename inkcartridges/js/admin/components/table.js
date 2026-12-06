@@ -164,7 +164,8 @@ class DataTable {
       for (const col of columns) {
         const alignCls = col.align === 'right' ? ' cell-right' : '';
         const extraCls = col.className ? ` ${col.className}` : '';
-        const value = col.render ? col.render(row) : (row[col.key] ?? '\u2014');
+        // A column with no render() shows plain text, escaped; render() owns its own markup.
+        const value = col.render ? col.render(row) : esc(row[col.key] ?? '\u2014');
         html += `<td class="${alignCls}${extraCls}">${value}</td>`;
       }
       html += '</tr>';

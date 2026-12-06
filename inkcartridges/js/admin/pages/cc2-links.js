@@ -130,7 +130,7 @@ function renderTableRows() {
   }
   return _rows.map(r => `
     <tr data-id="${esc(r.id)}">
-      <td><a class="cell-mono cc2-links-url" href="${esc(r.url || '#')}" target="_blank" rel="noopener nofollow">${esc(r.url || '—')}</a></td>
+      <td><a class="cell-mono cc2-links-url" href="${esc(Security.sanitizeUrl(r.url || '#'))}" target="_blank" rel="noopener nofollow">${esc(r.url || '—')}</a></td>
       <td>${statusBadge(r)}</td>
       <td>${typePill(r.type)}</td>
       <td><button type="button" class="admin-btn admin-btn--ghost admin-btn--sm" data-investigate>${(r.sources?.length ?? 0).toLocaleString()}</button></td>
@@ -305,7 +305,7 @@ function investigate(id) {
         ${sources.map(s => `
           <li>
             <div class="cc2-links-source__page">${esc(s.label || s.page || s.url || '—')}</div>
-            ${s.page_url ? `<a class="cell-mono cc2-links-source__url" href="${esc(s.page_url)}" target="_blank" rel="noopener">${esc(s.page_url)}</a>` : ''}
+            ${s.page_url ? `<a class="cell-mono cc2-links-source__url" href="${esc(Security.sanitizeUrl(s.page_url))}" target="_blank" rel="noopener">${esc(s.page_url)}</a>` : ''}
             ${s.admin_hash ? `<a class="admin-btn admin-btn--ghost admin-btn--sm" href="#${esc(s.admin_hash.replace(/^#/, ''))}">${icon('settings', 13, 13)} Fix in ${esc(s.owner || 'editor')}</a>` : ''}
           </li>
         `).join('')}
@@ -318,13 +318,13 @@ function investigate(id) {
           ${statusBadge(row)} ${typePill(row.type)}
           <span class="cc2-links-when">checked ${esc(timeAgo(row.last_checked))}</span>
         </div>
-        <a class="cell-mono cc2-links-detail__url" href="${esc(row.url || '#')}" target="_blank" rel="noopener nofollow">${esc(row.url || '—')}</a>
+        <a class="cell-mono cc2-links-detail__url" href="${esc(Security.sanitizeUrl(row.url || '#'))}" target="_blank" rel="noopener nofollow">${esc(row.url || '—')}</a>
         ${row.reason ? `<p class="cc2-links-detail__reason">${esc(row.reason)}</p>` : ''}
         ${row.suggested_canonical ? `<p class="cc2-links-detail__hint">Suggested target: <code>${esc(row.suggested_canonical)}</code></p>` : ''}
         <h4 class="cc2-links-detail__subhead">Appears on ${sources.length.toLocaleString()} page${sources.length === 1 ? '' : 's'}</h4>
         ${sourcesHtml}
         <div class="cc2-links-detail__actions">
-          <a class="admin-btn admin-btn--ghost admin-btn--sm" href="${esc(row.url || '#')}" target="_blank" rel="noopener nofollow">Open URL ↗</a>
+          <a class="admin-btn admin-btn--ghost admin-btn--sm" href="${esc(Security.sanitizeUrl(row.url || '#'))}" target="_blank" rel="noopener nofollow">Open URL ↗</a>
         </div>
       </div>
     `,

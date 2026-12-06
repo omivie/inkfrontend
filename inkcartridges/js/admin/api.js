@@ -3451,7 +3451,13 @@ const AdminAPI = {
     try {
       const sb = (typeof Auth !== 'undefined' && Auth.supabase) ? Auth.supabase : null;
       if (!sb) throw new Error('Supabase client not available');
-      const ext = file.name.split('.').pop() || 'jpg';
+      // `product-images` is a PUBLIC bucket and serves the file with the type we
+      // send: only an image whose extension and MIME type agree goes up.
+      const IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+      const ext = String(file.name.split('.').pop() || '').toLowerCase();
+      if (!Object.prototype.hasOwnProperty.call(IMAGE_TYPES, ext) || file.type !== IMAGE_TYPES[ext]) {
+        throw new Error('Brand image must be a PNG, JPEG, WebP or GIF file (.png, .jpg, .jpeg, .webp or .gif).');
+      }
       const path = `ribbon-brands/${brandId}.${ext}`;
       const { error: upErr } = await sb.storage.from('product-images').upload(path, file, { upsert: true, contentType: file.type });
       if (upErr) throw upErr;
@@ -6006,8 +6012,8 @@ const PlannerAPI = {
       : { signal: optsOrSignal };
     const { owner = null, includeCompleted = true, signal = null } = opts;
     try {
-      const parts = [`due_date=gte.${fromDate}`, `due_date=lte.${toDate}`];
-      if (owner) parts.push(`owner=eq.${owner}`);
+      const parts = [`due_date=gte.${encodeURIComponent(fromDate)}`, `due_date=lte.${encodeURIComponent(toDate)}`];
+      if (owner) parts.push(`owner=eq.${encodeURIComponent(owner)}`);
       if (!includeCompleted) parts.push('completed=eq.false');
       const q = `planner_tasks?${parts.join('&')}&order=due_date.asc,priority.asc`;
       return await supabaseREST('GET', q, null, signal) || [];
@@ -6028,7 +6034,7 @@ const PlannerAPI = {
   async updateTask(id, data) {
     try {
       data.updated_at = new Date().toISOString();
-      const rows = await supabaseREST('PATCH', `planner_tasks?id=eq.${id}`, data);
+      const rows = await supabaseREST('PATCH', `planner_tasks?id=eq.${encodeURIComponent(id)}`, data);
       return Array.isArray(rows) ? rows[0] : rows;
     } catch (e) { adminApiWarn('Failed to update task', e); return null; }
   },
@@ -6042,7 +6048,7 @@ const PlannerAPI = {
 
   async deleteTask(id) {
     try {
-      await supabaseREST('DELETE', `planner_tasks?id=eq.${id}`);
+      await supabaseREST('DELETE', `planner_tasks?id=eq.${encodeURIComponent(id)}`);
       return true;
     } catch (e) { adminApiWarn('Failed to delete task', e); return false; }
   },
@@ -6070,7 +6076,7 @@ const PlannerNotesAPI = {
   async update(id, data) {
     try {
       data.updated_at = new Date().toISOString();
-      const rows = await supabaseREST('PATCH', `planner_notes?id=eq.${id}`, data);
+      const rows = await supabaseREST('PATCH', `planner_notes?id=eq.${encodeURIComponent(id)}`, data);
       return Array.isArray(rows) ? rows[0] : rows;
     } catch (e) { adminApiWarn('Failed to update note', e); return null; }
   },
@@ -6081,7 +6087,7 @@ const PlannerNotesAPI = {
 
   async remove(id) {
     try {
-      await supabaseREST('DELETE', `planner_notes?id=eq.${id}`);
+      await supabaseREST('DELETE', `planner_notes?id=eq.${encodeURIComponent(id)}`);
       return true;
     } catch (e) { adminApiWarn('Failed to delete note', e); return false; }
   },
