@@ -114,7 +114,9 @@ const ReviewPage = {
         if (!body) return;
         const on = typeof Config !== 'undefined' && Config.DARK_FEATURES && Config.DARK_FEATURES.guestReviews === true;
         if (!on) { this.message(body, "This review link isn't active yet. Thank you for your order — we'll email you when reviews open."); return; }
-        const token = new URLSearchParams(window.location.search).get('token');
+        // url-secrets.js took the token out of the URL before analytics loaded.
+        const token = (typeof UrlSecrets !== 'undefined' && UrlSecrets.get('token'))
+            || new URLSearchParams(window.location.search).get('token');
         if (!token) { this.message(body, 'This page needs the review link from your email.'); return; }
         let data = null;
         try {

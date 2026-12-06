@@ -14,7 +14,9 @@
 
             // Handle Stripe redirect params (payment_intent, redirect_status)
             const redirectStatus = urlParams.get('redirect_status');
-            const paymentIntentId = urlParams.get('payment_intent');
+            // url-secrets.js took payment_intent out of the URL before analytics loaded.
+            const paymentIntentId = (typeof UrlSecrets !== 'undefined' && UrlSecrets.get('payment_intent'))
+                || urlParams.get('payment_intent');
 
             // Infer payment method from URL context
             if (paymentIntentId) {
