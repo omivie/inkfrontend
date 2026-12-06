@@ -3209,6 +3209,7 @@ const Cart = {
         const points = document.getElementById('cart-points-earn');
         if (points && !points.hidden) {
             set('cart-points-earn-value', UPDATING);
+            hide('cart-points-earn-worth');
             points.dataset.points = 'pending';
         }
         ['cart-savings-row', 'cart-loyalty-row', 'cart-b2b-row', 'cart-b2b-note',
@@ -4693,14 +4694,16 @@ const Cart = {
             return;
         }
         const valueEl = document.getElementById('cart-points-earn-value');
-        if (valueEl) {
-            let text = n.toLocaleString('en-NZ') + (n === 1 ? ' point' : ' points');
+        if (valueEl) valueEl.textContent = n.toLocaleString('en-NZ') + (n === 1 ? ' point' : ' points');
+        // The dollar value is its own line under the row: in one nowrap string
+        // it ran out of the 340px summary (owner 2026-12-06).
+        const worthEl = document.getElementById('cart-points-earn-worth');
+        if (worthEl) {
             const dollars = lo.earn_value_dollars;
-            if (typeof dollars === 'number' && Number.isFinite(dollars) && dollars > 0) {
-                const money = typeof formatPrice === 'function' ? formatPrice(dollars) : '$' + dollars.toFixed(2);
-                text += ' (' + money + ' value toward your next order)';
-            }
-            valueEl.textContent = text;
+            const has = typeof dollars === 'number' && Number.isFinite(dollars) && dollars > 0;
+            const money = has ? (typeof formatPrice === 'function' ? formatPrice(dollars) : '$' + dollars.toFixed(2)) : '';
+            worthEl.textContent = has ? money + ' value toward your next order' : '';
+            worthEl.hidden = !has;
         }
         box.dataset.points = String(n);
         box.hidden = false;

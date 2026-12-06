@@ -7,6 +7,8 @@ Audited **2026-09-09**; restructured **2026-10-15** (owner): one outgoing file, 
 
 ## `outbox/` — the ONE outgoing file
 
+**2026-12-06:** `outbox/backend-asks-2026-12-06-value-packs-removed.md` — **NOT sent.** Owner had `/value-packs` deleted (ERR-415); asks the backend to drop it from the sitemap (`src/routes/seo.js`). `value_packs` in value-props is no longer read.
+
 **2026-11-30:** `outbox/fe-reply-2026-11-29.md` — **NOT sent.** Answers `inbox/backend-update-2026-11-29.md` (coupon refusals ERR-410,
 consent 0030 ERR-407, admin grants ERR-406, patch series rebuilt ERR-408, Render address ERR-409) and the 27 Nov note. Asks: resend patches
 0011/0013/0016/0023/0024/0026/0029 + `fe-qa-patches-2026-11-28.md`; missing-compatibility count on diagnostics; `compatible_printer_count` on

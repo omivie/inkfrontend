@@ -1175,9 +1175,13 @@ test('PDP: itemprop="price" microdata still carries RETAIL, not a business price
     // Comments stripped: the volume block DISCUSSES #product-price at length
     // (explaining why it is left alone), it just must never write to it.
     const src = stripComments(pdpVolumeSource());
-    assert.doesNotMatch(src, /product-price/,
-        'the volume renderer must never touch the microdata element');
-    assert.doesNotMatch(src, /setAttribute\(\s*['"]content['"]/);
+    // Owner, 6 Dec 2026: the visible price follows the quantity (qty 2 beside
+    // an active 2+ chip read retail). TEXT only; `content` stays retail.
+    assert.match(src, /priceEl\.textContent = formatPrice\(unit\)/,
+        'the visible price shows what this add-to-cart charges at the quantity in the box');
+    assert.doesNotMatch(src, /setAttribute\(\s*['"]content['"]/,
+        'the volume renderer must never write the microdata value');
+    assert.doesNotMatch(src, /itemprop/);
     assert.match(code, /getElementById\('product-price'\)/,
         'sanity: the retail element still exists and is still written by the retail path');
     assert.match(HTML('html/product/index.html'), /id="product-price"[^>]*itemprop="price"/);

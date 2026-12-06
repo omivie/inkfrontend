@@ -1228,3 +1228,23 @@ section.checkout-page .cart-loyalty__choice { border: 1px solid var(--shop-blue)
 @media (min-width: 1025px) {
     .checkout-reassure--pay { display: none !important; }
 }
+
+/* /cart tidy (owner 2026-12-06). */
+/* The reminder's email field shows only once its box is ticked: an empty
+   field under an unticked box read as a required step before Checkout. */
+.cart-optin:not(:has(#cart-guest-email-consent:checked)) .cart-optin__email { display: none; }
+/* The add-on tiles sat flush against the block above them. */
+section.cart-page .cart-free-ship-unlock { margin-top: 12px; }
+/* Phones: the product image starts level with the name, not half-way down a
+   line made tall by the pack and volume notes. */
+@media (max-width: 768px) {
+    section.cart-page .cart-item__image { align-self: start; }
+}
+/* Phones: three 111px columns clipped the Region select to "Select re".
+   City takes its own row; Region and Postcode share the next. */
+@media (max-width: 480px) {
+    section.checkout-page .checkout-section .form-row--three-col { grid-template-columns: 1fr 1fr; }
+    section.checkout-page .checkout-section .form-row--three-col > :first-child { grid-column: 1 / -1; }
+}
+/* Empty cart: the icon sat at the left edge above centred text. */
+.cart-empty__icon svg { display: block; margin-inline: auto; }

@@ -12,7 +12,7 @@
  *   §4  PrinterName hyphenates Brother ADS (#9)
  *   §5  order confirmation: business_account_offer tri-state (#11), one-field sign-up (#14)
  *   §6  ex-GST for ACTIVE business accounts only (#12)
- *   §7  /value-packs brand chips (#17)
+ *   §7  /value-packs brand chips (#17) — removed with the page, ERR-415
  *   §8  Buy again → /cart?add= (#18)
  *   §9  cart P2: guest coupon gate, "Total before shipping", Turnstile capped at the click
  *   §10 CSS: 12px floor on cards, 120px cross-sell image, phone toast at top, Filter & Sort
@@ -398,41 +398,13 @@ test('§6 wired beside (never inside) #product-price, and under every cart line 
 });
 
 // ═════════════════════════════════════════════════════════════════════════════
-// §7 /value-packs brand chips — required and executed
+// §7 /value-packs brand chips — REMOVED with the page (ERR-415)
 // ═════════════════════════════════════════════════════════════════════════════
 
-test('§7 brand chips come from /api/brands show_on_shop rows in sort_order, with "All brands" first', () => {
-    global.Security = Security;
+test('§7 /value-packs and its brand chips were removed (owner 2026-12-06, ERR-415)', () => {
     const { ValuePages } = require('../inkcartridges/js/value-pages.js');
-    const html = ValuePages.brandChipsHtml([
-        { slug: 'hp', name: 'HP', show_on_shop: true, sort_order: 4 },
-        { slug: 'brother', name: 'Brother', show_on_shop: true, sort_order: 1 },
-        { slug: 'hidden', name: 'Hidden', show_on_shop: false, sort_order: 0 },
-        { slug: 'dymo', name: 'Dymo', show_on_shop: true },
-    ], 'hp');
-    const order = [...html.matchAll(/data-brand="([^"]*)"/g)].map((m) => m[1]);
-    assert.deepEqual(order, ['', 'brother', 'hp', 'dymo']);
-    assert.match(html, /data-brand="hp" aria-pressed="true"/);
-    assert.match(html, /data-brand="" aria-pressed="false">All brands/);
-    assert.equal(ValuePages.brandChipsHtml([], ''), '');
-    assert.equal(ValuePages.brandChipsHtml(null, ''), '');
-});
-
-test('§7 ?brand= accepts a slug shape only', () => {
-    const { ValuePages } = require('../inkcartridges/js/value-pages.js');
-    assert.equal(ValuePages.brandFromUrl('?brand=fuji-xerox'), 'fuji-xerox');
-    assert.equal(ValuePages.brandFromUrl('?brand=%3Cscript%3E'), '');
-    assert.equal(ValuePages.brandFromUrl('?brand=HP'), '');
-    assert.equal(ValuePages.brandFromUrl(''), '');
-});
-
-test('§7 the fetch filters by brand, a stale response cannot paint, and an empty brand is SAID', () => {
-    const code = stripComments(read('js/value-pages.js'));
-    const fn = lift(code, 'async renderPacks(facts, data)');
-    assert.match(fn, /if \(brand\) params\.brand = brand;/);
-    assert.match(fn, /if \(mine !== seq\) return;/);
-    assert.match(fn, /No value packs for \$\{esc\(brandLabel \|\| brand \|\| 'this brand'\)\} right now\./);
-    assert.match(read('html/value-packs.html'), /id="value-page-brands" role="group"[^>]*hidden/);
+    for (const k of ['brandChipsHtml', 'brandFromUrl', 'renderPacks']) assert.equal(ValuePages[k], undefined, k);
+    assert.ok(!fs.existsSync(path.join(__dirname, '../inkcartridges/html/value-packs.html')));
 });
 
 // ═════════════════════════════════════════════════════════════════════════════

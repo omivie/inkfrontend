@@ -2,7 +2,8 @@
   "redirects": [
     { "source": "card", "destination": "/quote?utm_source=business-card&utm_medium=qr", "type": 302 },
     { "source": "checkout/paypal-return", "destination": "/checkout?paypal=return", "type": 302 },
-    { "source": "checkout/paypal-cancel", "destination": "/checkout?paypal=cancelled", "type": 302 }
+    { "source": "checkout/paypal-cancel", "destination": "/checkout?paypal=cancelled", "type": 302 },
+    { "source": "value-packs", "destination": "/shop", "type": 301 }
   ],
   "rewrites": [
     { "source": "ribbon/**", "destination": "/html/product/index.html" },
@@ -31,7 +32,6 @@
     { "source": "guides/:slug", "destination": "/html/guides/:slug.html" },
     { "source": "rewards", "destination": "/html/rewards.html" },
     { "source": "bulk-pricing", "destination": "/html/bulk-pricing.html" },
-    { "source": "value-packs", "destination": "/html/value-packs.html" },
     { "source": "review", "destination": "/html/review.html" },
     { "source": "ribbons", "destination": "/html/ribbons.html" },
     { "source": "quote", "destination": "/html/quote.html" },

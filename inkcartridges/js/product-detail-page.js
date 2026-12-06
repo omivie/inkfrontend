@@ -1394,12 +1394,12 @@
          * now 2+ in the three bands from $100 up and 3+ in the three below, which
          * is why `renderVolumePricing` reads `ladder.entry` and never a constant.
          *
-         * Deliberately NOT touched: #product-price and its itemprop="price"
-         * `content` attribute. That microdata mirrors the backend prerender and
-         * feeds Google Merchant Center — writing a per-account price into it
-         * would be cloaking and would break the buy-box parity test. The public
-         * retail price stays the public retail price; the ladder is an additive
-         * section outside the buy-box <dl>.
+         * Deliberately NOT touched: the itemprop="price" `content` attribute
+         * of #product-price. That microdata mirrors the backend prerender and
+         * feeds Google Merchant Center — writing a quantity or per-account
+         * price into it would be cloaking. The element's visible TEXT does
+         * follow the quantity box (syncVolumePricing, ERR-417); at quantity 1,
+         * which is all a crawler sees, text and `content` are the same retail.
          *
          * Fail-soft: guests and retail accounts fire no request; any error, any
          * unfound SKU and any SKU whose band has no ladder leave the page exactly
@@ -1650,6 +1650,22 @@
                 // will not be asked for.
                 stickyPrice.textContent = formatPrice(rung ? rung.businessPrice : ladder.basePrice);
                 stickyPrice.dataset.businessLocked = '1';
+            }
+
+            // The big price follows the quantity too (owner, 6 Dec 2026: at
+            // qty 2 it read $170.49 beside an active "2+ $167.08" chip, which
+            // looks like the discount is not applied). TEXT only — the
+            // `content` attribute keeps public qty-1 retail, which is what a
+            // crawler (always qty 1) sees in both places.
+            const priceEl = document.getElementById('product-price');
+            if (priceEl && priceEl.textContent) {
+                const unit = rung ? rung.businessPrice : ladder.basePrice;
+                priceEl.textContent = formatPrice(unit);
+                const exGstEl = document.getElementById('product-exgst');
+                if (exGstEl && typeof decorateExGst === 'function') {
+                    exGstEl.setAttribute('data-exgst', String(unit));
+                    decorateExGst(exGstEl.parentElement);
+                }
             }
         },
 

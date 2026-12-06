@@ -40,6 +40,46 @@ since `.claude/` is gitignored and absent in a fresh clone — that ERR-126+ app
 describing the same incident.
 
 ---
+## ERR-417 — The PDP's big price stayed at retail while the quantity box sat on a discounted rung, so the volume discount looked unapplied — **FIXED (frontend, not deployed)** (2026-12-06)
+
+**Context.** Owner, 2026-12-06, with a screenshot of the GTN240Y product page at quantity 2: the "2+ $167.08" chip was active and the status line read "At 2 you pay $167.08 each", but the big price read $170.49. "It seems like the price of the discount isn't being applied."
+
+**Cause.** Deliberate, and wrong for the shopper. The volume ladder was written never to touch `#product-price`, because that element carries `itemprop="price"` for Google Merchant Center (ERR-110, ERR-139). The rule was wider than its reason: Merchant Center reads the `content` attribute, and a crawler never changes the quantity. The sticky mobile bar already followed the quantity; the desktop price did not. The charge itself was not wrong: the cart applies the rung price (measured in ERR-307, not re-measured today).
+
+**Fix.** `syncVolumePricing` writes the unit price for the quantity in the box into the visible text of `#product-price` (the same expression the sticky bar uses: the rung's price, else `ladder.basePrice`) and into the ex-GST figure beside it. The `content` attribute is not written and stays public quantity-1 retail. `?v=` restamped for `product-detail-page.js`.
+
+**Measured.** Local `npx serve` against the production API, GTN240Y, READ-ONLY (no cart write): quantity 2 gives text $167.08, `content` 170.49, sticky $167.08; back to 1 gives text $170.49, `content` 170.49. NOT measured: a signed-in contract account, the ex-GST figure for a business account, and the deployed site.
+
+**Tests changed, intent kept.** `business-account-pricing-jul2026` "microdata still carries RETAIL" used to forbid the volume code from naming `#product-price` at all; it now requires the text write and still forbids any `content` or `itemprop` write.
+
+---
+## ERR-416 — "Points to be earned" ran out of the /cart summary; four smaller cart and checkout layout faults — **FIXED (frontend, not deployed)** (2026-12-06)
+
+**Context.** Owner, 2026-12-06, with a screenshot of `/cart`: the points box value "101 points ($1.01 value toward your next or…" was cut off at the summary's right edge. Asked for the points section to look better and stay inside the page, and for a layout check of the cart pages.
+
+**Cause.** `renderPointsEarn` wrote the count and the dollar value into one `<strong>` that is `white-space: nowrap`. The summary column is 340px; the string needs about 420px. The dollar value was added after the box was designed for "N points" alone.
+
+**Fix.** The dollar value is its own line, `#cart-points-earn-worth`, under the row (hidden when the backend sends no `earn_value_dollars`, and while the cart re-prices). Also, all in `css/cart-checkout.css`: the guest reminder's email field shows only once its box is ticked; the add-on tiles no longer touch the block above; on phones the line image starts level with the product name; the empty-cart icon is centred over its text; on phones (≤480px) the checkout City field takes its own row so the Region select no longer reads "Select re".
+
+**Measured.** Local `npx serve`, guest cart of 4 lines, Chromium. `/cart` at 1440, 1024 and 390 wide: no element of the summary ends past the summary's right edge, page `scrollWidth` equals the viewport. Empty cart: icon centre equals title centre at 1440 (720) and 390 (195). Checkout at 390: Region select 173px wide, was 111px. Five cart test files, 99 tests, pass. Not measured: a signed-in member's cart, and the card form on `/checkout` (Turnstile refuses localhost, error 110200, so the payment block renders empty locally).
+
+**Tests and probes changed.** `checkout-funnel-oct2026` item 6 and `cart-summary-layout-oct2026` pin the two-line points box. `probe-ad-clicks-to-orders-oct2026.mjs` ticks the reminder box before it fills the email field, because the field is hidden until then.
+
+## ERR-415 — The owner judged /value-packs redundant and it was deleted; the URL is an Ads sitelink and a sitemap entry, so it redirects instead of 404ing — **FIXED (frontend, not deployed)** (2026-12-06)
+
+**Context.** Owner, 2026-12-06, with a screenshot of `/value-packs`: "I think this page is redundant. Can you check this and if so, delete this page."
+
+**Checked.** The page listed every `pack=value_pack` product for every brand, with brand chips. A shopper reaches the same packs on the code and printer pages for the printer they own, with the "value pack" card badge, the PDP pack offer and the cart "Switch to the set" line. A list of sets for printers the visitor does not own is the reason the owner gave for removing the "Full colour sets" row on 2026-09-28 (ERR-290). ERR-290 kept this page for one stated reason, in the backend handoff: it is a Google Ads sitelink destination and it is in the backend sitemap, and a 404 would get the sitelink disapproved.
+
+**Fix.** `html/value-packs.html` deleted. `/value-packs` is now a permanent redirect to `/shop` in `vercel.json` (and 301 in `serve.json`), and its rewrite is gone from both. `js/value-pages.js` lost `renderPacks`, `brandChipsHtml` and `brandFromUrl`; `ValueProps.packs` and the promo strip item "Full sets in value packs" are gone from `js/utils.js`; the chip and grid rules are gone from `css/pages.css`. `?v=` restamped for the three assets. Kept: the pack card badge, PDP `pack_suggestion`, cart `pack_suggestion_for_line`, and `?pack=value_pack` on a /shop ad landing.
+
+**Measured.** `node --test tests/*.test.js`: one failure, `.playwright-mcp/ debug directory must not exist`, caused by another session's folder and not by this change. Local `npx serve`: `/value-packs` answers 301 to `/shop`, which answers 200; `/rewards` 200. NOT measured: the Vercel redirect (not deployed), and whether the Ads sitelink is live in the account today.
+
+**Tests and probes changed, intent kept.** conversion-fixes §2/§8/§9 (strip has three items; the redirect is pinned in both tables and the file must stay deleted), popular-rows-removed §1/§4 (no page is skipped any more), turnaround-fixes §7, ia-reorg (44 → 43 pages), uet-tag (cart.js 47 → 46), mobile-speed §4. `probe:popular-rows-removed` used this page as its negative control for the request detector; the control is now one deliberate READ-ONLY `pack=value_pack` GET. `probe:turnaround-fixes` §B3 checks the redirect. Neither probe was run after the edit.
+
+**Left for people.** The owner should remove or repoint the "value packs" sitelink in Google Ads and Microsoft Ads: a redirect keeps it from 404ing, but two sitelinks that land on the same page can be disapproved. Backend: drop `/value-packs` from `src/routes/seo.js` (sitemap). Ask written in `backend-docs/outbox/backend-asks-2026-12-06-value-packs-removed.md`, NOT SENT.
+
+---
 ## ERR-414 — Super-admin MFA refusals would have bounced the owner to /account as "not an admin" — **FIXED (frontend, dormant until ADMIN_MFA_MODE leaves `log`)** (2026-11-30)
 
 **Context.** Backend handoff 30 Nov §4: any `/api/admin/*` route can answer a super_admin with 403 `MFA_REQUIRED` (verified TOTP factor, session not aal2) or `MFA_ENROLLMENT_REQUIRED` (strict mode, no factor). The owner turns enforcement on only after the FE handles both.

@@ -118,7 +118,9 @@ async function page(p) { await pause(200); const r = await fetch(`${BASE}${p}`).
     check('/cart: guest coupon line ships hidden', /id="cart-coupon-guest" hidden>/.test(cart));
     const bulk = await page('/bulk-pricing');
     check('/bulk-pricing links /quote', /<a href="\/quote">Get a business quote<\/a>/.test(bulk));
-    check('/value-packs mounts the brand chips', /id="value-page-brands"/.test(await page('/value-packs')));
+    // /value-packs was removed 2026-12-06 (ERR-415): fetch follows the redirect to /shop.
+    { const r = await fetch(`${BASE}/value-packs`).catch(() => null);
+      check('/value-packs redirects to /shop (page removed, ERR-415)', !!r && r.ok && new URL(r.url).pathname === '/shop', r ? `${r.status} ${r.url}` : 'no response'); }
     const login = await page('/account/login');
     // Owner removed the rewards box from sign-in 2026-11-26 (ERR-398; reverses #15).
     check('/account/login: no rewards box (ERR-398)', !/auth-form__points|data-value-prop=/.test(login));
@@ -204,23 +206,12 @@ if (!argv.has('--browser')) {
         await ctx.close();
     }
 
-    head('§B3 /value-packs brand chips (#17)');
+    head('§B3 /value-packs (#17) — page removed 2026-12-06 (ERR-415), must land on /shop');
     {
         const { ctx, p } = await newPage({ viewport: { width: 1440, height: 900 } });
-        const brandsAsked = [];
-        p.on('request', (r) => { if (/\/api\/products\?.*pack=value_pack/.test(r.url())) brandsAsked.push(new URL(r.url()).searchParams.get('brand')); });
         await p.goto(`${BASE}/value-packs`, { waitUntil: 'domcontentloaded' });
-        const chip = p.locator('.value-page__brand-chip[data-brand="canon"]');
-        await chip.waitFor({ timeout: 20000 }).catch(() => {});
-        if (!(await chip.count())) bad('chips render', 'no Canon chip');
-        else {
-            await chip.click();
-            await p.waitForFunction(() => document.querySelectorAll('#value-page-grid .product-card').length > 0, null, { timeout: 20000 }).catch(() => {});
-            const names = await p.$$eval('#value-page-grid .product-card', (cs) => cs.map((c) => c.innerText.split('\n').find((l) => /canon|pg|cl|cli|pgi/i.test(l)) ? 'canon' : c.innerText.slice(0, 40)));
-            check('Canon chip asks brand=canon and paints only Canon cards', brandsAsked.includes('canon') && names.length > 0 && names.every((n) => n === 'canon'),
-                `${names.length} cards; asked ${JSON.stringify(brandsAsked)}`);
-            check('aria-pressed + ?brand= reflect the choice', (await chip.getAttribute('aria-pressed')) === 'true' && /[?&]brand=canon/.test(p.url()));
-        }
+        check('/value-packs lands on /shop', new URL(p.url()).pathname === '/shop', p.url());
+        check('no brand chips left', (await p.locator('.value-page__brand-chip').count()) === 0);
         await ctx.close();
     }
 

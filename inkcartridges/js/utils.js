@@ -3026,12 +3026,6 @@ const ValueProps = {
         };
     },
 
-    /** @returns {{headline:string, detail:string}|null} */
-    packs(data) {
-        const s = this._section(data, 'value_packs');
-        return s ? { headline: s.headline || '', detail: s.detail || '' } : null;
-    },
-
     /**
      * Points a goods total earns, in integer arithmetic on CENTS (never float
      * money): floor(cents × points_per_dollar / 100). Returns null when the
@@ -3099,7 +3093,6 @@ ValueProps.stripItems = function (data) {
     }
     if (this.loyalty(data)) items.push({ text: 'Earn points on every order', short: 'Earn points', href: '/rewards' });
     if (this.volume(data)) items.push({ text: 'Lower prices when you buy more', href: '/bulk-pricing' });
-    if (this.packs(data)) items.push({ text: 'Full sets in value packs', href: '/value-packs', wideOnly: true });
     return items;
 };
 ValueProps.renderStrip = async function () {

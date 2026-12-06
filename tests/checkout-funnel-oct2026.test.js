@@ -191,16 +191,20 @@ test('item 6: every loadCart arm that adopts a server summary also adopts its lo
 });
 
 test('item 6: "Points to be earned" reads loyalty.earn_on_this_order; absent is hidden, never 0', () => {
-    const { els, document } = fakeDom(['cart-points-earn', 'cart-points-earn-value']);
+    const { els, document } = fakeDom(['cart-points-earn', 'cart-points-earn-value', 'cart-points-earn-worth']);
     const run = (loyalty, count = 1) => method('js/cart.js', 'renderPointsEarn', { loyalty, getItemCount: () => count }, { document })();
     run({ guest: true, earn_on_this_order: 30 });
     assert.equal(els['cart-points-earn'].hidden, false);
     assert.equal(els['cart-points-earn-value'].textContent, '30 points');
     assert.equal(els['cart-points-earn'].dataset.points, '30');
     run({ earn_on_this_order: 30, earn_value_dollars: 1.5 });
-    assert.equal(els['cart-points-earn-value'].textContent, '30 points ($1.50 value toward your next order)');
+    // The dollar value is its own line — in the nowrap figure it overflowed the summary.
+    assert.equal(els['cart-points-earn-value'].textContent, '30 points');
+    assert.equal(els['cart-points-earn-worth'].textContent, '$1.50 value toward your next order');
+    assert.equal(els['cart-points-earn-worth'].hidden, false);
     run({ earn_on_this_order: 30, earn_value_dollars: 0 });
     assert.equal(els['cart-points-earn-value'].textContent, '30 points');
+    assert.equal(els['cart-points-earn-worth'].hidden, true);
     run(null);
     assert.equal(els['cart-points-earn'].hidden, true);
     assert.equal(els['cart-points-earn'].dataset.points, 'absent');

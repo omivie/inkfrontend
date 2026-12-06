@@ -85,7 +85,6 @@ test('§1 no storefront page ships either row, hidden or not', () => {
         if (/id="(popular-row|popular-row-grid|popular-row-title|value-pack-rail|value-pack-rail-grid|value-pack-rail-lead)"/.test(html)) {
             offenders.push(`${rel(f)}: row container`);
         }
-        if (rel(f) === path.join('html', 'value-packs.html')) continue; // §4 — its OWN page, kept
         for (const h of headings(html)) if (ROW_HEADING.test(text(h))) offenders.push(`${rel(f)}: "${text(h)}"`);
     }
     assert.deepEqual(offenders, [], 'the owner removed these rows on every page (ERR-290)');
@@ -191,12 +190,11 @@ test('§3 with no `recovery` the page still offers the printer finder and contac
 // §4 what the handoff says to KEEP — positive controls
 // ═════════════════════════════════════════════════════════════════════════════
 
-test('§4 /value-packs keeps its "Full colour sets" heading and its own pack request', () => {
-    const h = headings(read('html', 'value-packs.html')).map(text);
-    assert.ok(h.includes('Full colour sets'), `value-packs.html headings: ${h.join(' | ')}`);
-    assert.match(stripComments(read('js', 'value-pages.js')), /pack:\s*'value_pack'/);
-    // The detector above must be able to see the heading it is told to skip.
-    assert.ok(h.some((t) => ROW_HEADING.test(t)), 'ROW_HEADING must match the kept heading, or §1 proves nothing');
+test('§4 /value-packs is gone too (owner 2026-12-06, ERR-415) and the detector still sees its heading', () => {
+    assert.ok(!fs.existsSync(path.join(INK, 'html', 'value-packs.html')), 'html/value-packs.html is back');
+    assert.doesNotMatch(stripComments(read('js', 'value-pages.js')), /value_pack/);
+    // The page was the only place the heading survived, so §1 no longer skips any file.
+    assert.ok(ROW_HEADING.test('Full colour sets'), 'ROW_HEADING must match the removed heading, or §1 proves nothing');
 });
 
 test('§4 the value-pack card badge stays (wording since ERR-324: ProductColors.packLabel)', () => {

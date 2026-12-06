@@ -200,8 +200,9 @@ try {
             check('box sits below Proceed to Checkout', pos.boxTop > pos.checkoutBottom, JSON.stringify(pos));
             const atc = await adsEvents(r.page, 'add_to_cart');
             check('the deep-link add pushed an Ads add_to_cart with the SKU', atc.some((c) => (c[2].items || []).some((i) => i.id === OPT_IN_SKU)), JSON.stringify(atc.map((c) => c[2].items)));
-            await r.page.fill('#cart-guest-email-input', RECORD_EMAIL);
+            // Tick first: the email field is hidden until the box is ticked (2026-12-06).
             await r.page.check('#cart-guest-email-consent');
+            await r.page.fill('#cart-guest-email-input', RECORD_EMAIL);
             const verdict = await r.page.waitForFunction(() => document.getElementById('cart-guest-email')?.dataset.guestContact || null, null, { timeout: 20000 })
                 .then((h) => h.jsonValue(), () => null);
             check('guest-contact accepted', verdict === 'sent', `data-guest-contact=${verdict}; POSTs ${JSON.stringify(posts)}`);

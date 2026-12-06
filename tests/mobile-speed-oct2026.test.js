@@ -96,7 +96,7 @@ test('§4 browsing pages ship no supabase-js tag; pages that use it directly kee
     const BROWSE = ['index.html', '404.html', 'html/404.html', 'html/index.html', 'html/shop.html', 'html/product/index.html',
         'html/ribbons.html', 'html/cart.html', 'html/about.html', 'html/contact.html', 'html/faq.html',
         'html/genuine-vs-compatible.html', 'html/privacy.html', 'html/terms.html', 'html/returns.html',
-        'html/shipping.html', 'html/bulk-pricing.html', 'html/value-packs.html', 'html/rewards.html'];
+        'html/shipping.html', 'html/bulk-pricing.html', 'html/rewards.html'];
     for (const p of BROWSE) assert.doesNotMatch(read(p), /supabase-js/, `${p} still ships supabase-js`);
     for (const p of ['html/account/login.html', 'html/account/index.html', 'html/checkout.html', 'html/payment.html', 'html/quote.html', 'html/admin/index.html']) {
         assert.match(read(p), /supabase-js@2\.98\.0/, `${p} uses the SDK directly and must keep its tag`);

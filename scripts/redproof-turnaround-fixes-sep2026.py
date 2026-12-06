@@ -73,9 +73,7 @@ M = [
  (API, "} catch (_) { active = false; }", "} catch (_) { active = true; }"),
  (CART, "if (typeof decorateExGst === 'function') decorateExGst(cartItems);", ""),
  # §7
- (VP, "if (brand) params.brand = brand;", ""),
- (VP, ".filter(b => b && b.show_on_shop === true &&", ".filter(b => b &&"),
- (VP, "return /^[a-z0-9][a-z0-9-]{0,40}$/.test(b) ? b : '';", "return b;"),
+ # (the /value-packs brand chips were removed with the page, ERR-415 — no mutations left)
  # §8
  (ACC, "if (typeof sku !== 'string' || !sku.trim()) { missingSku++; return; }", "if (typeof sku !== 'string' || !sku.trim()) { return; }"),
  (ACC, "const qty = Math.max(1, Math.floor(Number(item.quantity)) || 1);", "const qty = 1;"),

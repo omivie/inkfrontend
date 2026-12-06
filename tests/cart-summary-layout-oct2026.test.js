@@ -44,7 +44,7 @@ test('delivery + dispatch live outside the summary, in grid row 1 beside the tit
 
 test('points balance chip under "Points to be earned", trust pills under the chip', () => {
     const aside = asideOf(HTML);
-    assert.match(aside, /id="cart-points-earn-value"><\/strong><\/p>\s*<\/div>\s*<!--[\s\S]*?-->\s*<div class="cart-summary__loyalty-chip" id="cart-loyalty-chip" hidden><\/div>/);
+    assert.match(aside, /id="cart-points-earn-value"><\/strong><\/p>\s*<p class="cart-points-earn__worth" id="cart-points-earn-worth" hidden><\/p>\s*<\/div>\s*<!--[\s\S]*?-->\s*<div class="cart-summary__loyalty-chip" id="cart-loyalty-chip" hidden><\/div>/);
     assert.equal(HTML.split('id="cart-loyalty-chip"').length, 2, 'exactly one chip');
     // Trust pills directly under the balance chip, inside the summary (owner 2026-10-15 follow-up).
     assert.match(aside, /id="cart-loyalty-chip" hidden><\/div>\s*<!--[\s\S]*?-->\s*<div class="cart-trust-signals" id="cart-trust-signals" hidden><\/div>/);

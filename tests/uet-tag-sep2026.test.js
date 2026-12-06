@@ -1007,7 +1007,8 @@ test('§8 every page with a call site actually loads gtag.js', () => {
     const owners = {
         // cart.js 33 → 37 (Sep 2026): /rewards, /bulk-pricing, /value-packs, /review.
         // 37 → 47 (Oct 2026): /guides + the nine how-to guides (item 41).
-        'product-detail-page.js': 1, 'cart.js': 47, 'checkout-page.js': 1,
+        // 47 → 46 (Dec 2026): /value-packs removed (ERR-415).
+        'product-detail-page.js': 1, 'cart.js': 46, 'checkout-page.js': 1,
         'contact-page.js': 1, 'quote-page.js': 1,
     };
     const pages = htmlFiles().map((f) => [f, fs.readFileSync(f, 'utf8')]);

@@ -6830,90 +6830,87 @@ a.account-review-card__product:focus-visible {
    ========================================================================== */
 
 .error-page {
-    padding: var(--spacing-3xl) 0;
+    padding: var(--spacing-2xl) 0 var(--spacing-3xl);
     text-align: center;
 }
 
 .error-content {
-    max-width: 700px;
+    max-width: 640px;
     margin: 0 auto;
 }
 
+/* The number is printed out of register: cyan plate on top, magenta and
+   yellow plates slipped behind it. Offsets are in em so they scale with the
+   clamp() below. */
 .error-code {
-    font-size: 8rem;
-    font-weight: var(--font-weight-bold);
-    color: var(--color-primary);
+    display: block;
+    font-family: var(--font-family-heading);
+    font-size: clamp(5rem, 14vw, 8.5rem);
+    font-weight: 800;
+    letter-spacing: -0.02em;
     line-height: 1;
+    color: var(--color-primary);
+    text-shadow:
+        0.04em 0.035em 0 var(--magenta-primary),
+        -0.04em -0.03em 0 var(--yellow-primary);
     margin-bottom: var(--spacing-lg);
 }
 
 .error-content__title {
     font-size: var(--font-size-2xl);
-    margin-bottom: var(--spacing-md);
+    margin-bottom: var(--spacing-sm);
 }
 
 .error-content__message {
     color: var(--color-text-light);
-    margin-bottom: var(--spacing-2xl);
-    font-size: var(--font-size-md);
-    line-height: 1.7;
-    max-width: 520px;
-    margin-left: auto;
-    margin-right: auto;
+    margin: 0 auto var(--spacing-xl);
+    max-width: 460px;
+    line-height: 1.6;
 }
 
 .error-content__search {
-    max-width: 480px;
-    margin: 0 auto var(--spacing-2xl);
-}
-
-.error-content__search p {
-    margin-bottom: var(--spacing-md);
-    font-weight: var(--font-weight-medium);
-    color: var(--color-text);
+    max-width: 520px;
+    margin: 0 auto var(--spacing-lg);
 }
 
 .error-content__search .search-form--large {
     display: flex;
     gap: 0;
+    max-width: none;
+    box-shadow: var(--shadow-sm);
+    border-radius: var(--radius-md);
 }
 
 .error-content__search .search-form__input {
     flex: 1;
     border-radius: var(--radius-md) 0 0 var(--radius-md);
     border-right: none;
+    padding: var(--spacing-3) var(--spacing-4);
+    font-size: var(--font-size-base);
     /* Kill the UA's ~170px min-width so input + button fit a 320px viewport
        (text-fit audit Jul 2026). */
     min-width: 0;
     width: 100%;
 }
 
+/* Same yellow submit as the header search, so the two boxes read as one
+   control. */
 .error-content__search .search-form__button {
-    border-radius: 0 var(--radius-md) var(--radius-md) 0;
-    padding: var(--spacing-sm) var(--spacing-lg);
-}
-
-.error-content__suggestions {
-    margin-bottom: var(--spacing-2xl);
-}
-
-.error-content__suggestions h2 {
-    font-size: var(--font-size-lg);
-    margin-bottom: var(--spacing-md);
-}
-
-.error-content__suggestions ul {
-    list-style: none;
-    padding: 0;
-    margin: 0;
     display: flex;
-    flex-direction: column;
-    gap: var(--spacing-sm);
+    align-items: center;
+    justify-content: center;
+    border-radius: 0 var(--radius-md) var(--radius-md) 0;
+    padding: var(--spacing-sm) var(--spacing-5);
+    min-width: var(--tap-min);
+    background-color: var(--yellow-primary);
+    border-color: var(--yellow-primary);
+    color: var(--black-primary);
 }
 
-.error-content__suggestions li {
-    font-size: var(--font-size-sm);
-    color: var(--color-text-muted);
+.error-content__search .search-form__button:hover {
+    background-color: var(--yellow-dark);
+    border-color: var(--yellow-dark);
+    box-shadow: none;
 }
 
 .error-content__actions {
@@ -6921,41 +6918,31 @@ a.account-review-card__product:focus-visible {
     justify-content: center;
     gap: var(--spacing-md);
     flex-wrap: wrap;
-    margin-bottom: var(--spacing-3xl);
+    margin-bottom: var(--spacing-xl);
 }
 
-.error-content__categories {
-    margin-bottom: var(--spacing-2xl);
-}
-
-.error-content__categories h2 {
-    font-size: var(--font-size-lg);
-    margin-bottom: var(--spacing-lg);
-}
-
-.category-links {
+.error-content__links {
+    list-style: none;
     display: flex;
     justify-content: center;
     flex-wrap: wrap;
-    gap: var(--spacing-md);
+    gap: var(--spacing-sm) var(--spacing-lg);
+    margin: 0 0 var(--spacing-lg);
+    padding: var(--spacing-lg) 0 0;
+    border-top: 1px solid var(--color-border-light);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+}
+
+.error-content__links a,
+.error-content__help a {
+    color: var(--color-primary-text);
 }
 
 .error-content__help {
-    padding: var(--spacing-lg);
-    background: var(--color-background-alt);
-    border-radius: var(--radius-lg);
-    max-width: 520px;
-    margin: 0 auto;
-}
-
-.error-content__help p {
     margin: 0;
     font-size: var(--font-size-sm);
     color: var(--color-text-muted);
-}
-
-.error-content__help a {
-    color: var(--cyan-primary);
 }
 
 
@@ -7497,10 +7484,6 @@ a.account-review-card__product:focus-visible {
         flex-direction: column;
     }
 
-
-    .error-code {
-        font-size: 5rem;
-    }
 }
 
 @media (max-width: 480px) {
@@ -14066,7 +14049,7 @@ html[data-landing="toner"] .drilldown-title__landing--toner { display: inline; }
     .shop-page .product-card__title { padding-right: 40px; }  /* clear the favourite heart */
 }
 
-/* Explainer pages — /rewards, /bulk-pricing, /value-packs (conversion
+/* Explainer pages — /rewards, /bulk-pricing (conversion
    handoff 2026-09-23 §4.3). Content pages; 16px+ body, 48px buttons. */
 .value-page { padding: var(--spacing-md) 0 var(--spacing-xl); }
 .value-page__title {
@@ -14097,25 +14080,6 @@ html[data-landing="toner"] .drilldown-title__landing--toner { display: inline; }
 .value-page__table td { padding: 8px 10px; border: 1px solid var(--color-border); text-align: left; }
 .value-page__table th[scope="row"] { text-align: left; white-space: nowrap; }
 .value-page__table thead th { background: var(--color-background-alt); }
-.value-page__grid { margin-top: var(--spacing-md); }
-
-/* /value-packs brand chips (ERR-296). Wrap on phones; 44px tap targets. */
-.value-page__brands { display: flex; flex-wrap: wrap; gap: 8px; margin-top: var(--spacing-md); }
-.value-page__brand-chip {
-    min-height: 44px;
-    padding: 0 16px;
-    border: 1px solid var(--color-border, #d1d5db);
-    border-radius: 999px;
-    background: #fff;
-    font: inherit;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--color-text-heading, #111827);
-    cursor: pointer;
-}
-.value-page__brand-chip[aria-pressed="true"] { background: var(--cyan-primary, #267FB5); border-color: var(--cyan-primary, #267FB5); color: #fff; }
-.value-page__brand-chip:focus-visible { outline: 2px solid var(--cyan-primary, #267FB5); outline-offset: 2px; }
-.value-page__empty { grid-column: 1 / -1; padding: var(--spacing-md) 0; }
 .value-page__quote { margin-top: var(--spacing-md); font-size: var(--font-size-sm); }
 
 /* Guest cart-copy consent (dark until the backend endpoint is live). */
@@ -14149,7 +14113,7 @@ html[data-landing="toner"] .drilldown-title__landing--toner { display: inline; }
    of the order rather than a footnote (owner 2026-10-15, ERR-344). */
 .cart-points-earn {
     margin: 12px 0 8px;
-    padding: 10px 12px;
+    padding: 12px 14px;
     border: 1px solid var(--color-border);
     border-radius: var(--radius-md);
     background: var(--color-background-alt);
@@ -14171,6 +14135,14 @@ html[data-landing="toner"] .drilldown-title__landing--toner { display: inline; }
     color: var(--color-primary);
     white-space: nowrap;
 }
+/* Dollar value on its own line: inside the nowrap figure it overflowed the box. */
+.cart-points-earn__worth {
+    margin: 2px 0 0;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+    text-align: right;
+}
+.cart-points-earn__worth[hidden] { display: none; }
 /* Desktop /cart: toasts at the TOP right. The checkout button now sits in the
    bottom-right of a 1366x768 screen (y 665–710), exactly where the bottom-right
    toast stack lands — measured covering it for ~6s after an add. Phones already

@@ -124,8 +124,9 @@ test('§1 no categories-mega anywhere; shared headers stay byte-identical', () =
     // dark until the backend ships) — conversion handoff 2026-09-23 §4.3/§6a.
     // 44 since Oct 2026: /guides and its nine how-to guides (item 41, backend
     // reply 2026-10-25 Appendix A), html/guides.html + html/guides/*.html.
-    assert.equal(PAGES_WITH_NAV.length, 44,
-        `expected 44 pages with the shared nav, got ${PAGES_WITH_NAV.length}`);
+    // 43 since Dec 2026: /value-packs removed (ERR-415), it redirects to /shop.
+    assert.equal(PAGES_WITH_NAV.length, 43,
+        `expected 43 pages with the shared nav, got ${PAGES_WITH_NAV.length}`);
     const hashes = new Set(PAGES_WITH_NAV.map(({ file, html }) => {
         const header = extractSiteHeader(html);
         assert.ok(header, `${file} has a nav but no site-header block`);

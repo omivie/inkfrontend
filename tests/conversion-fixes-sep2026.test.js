@@ -178,7 +178,7 @@ test('§2 accessors normalise the live shape', () => {
         headline: LIVE_VP.loyalty.headline, detail: LIVE_VP.loyalty.detail });
     assert.equal(V.freeShipping(LIVE_VP).threshold, 100);
     assert.equal(V.volume(LIVE_VP).tiers.length, 3);
-    assert.ok(V.packs(LIVE_VP));
+    assert.equal(V.packs, undefined, 'the value_packs accessor went with /value-packs (ERR-415)');
 });
 
 test('§2 an inactive or malformed programme reads as null — never advertised', () => {
@@ -187,7 +187,6 @@ test('§2 an inactive or malformed programme reads as null — never advertised'
     assert.equal(V.loyalty({ loyalty: { ...LIVE_VP.loyalty, points_per_dollar: 0 } }), null);
     assert.equal(V.freeShipping({ free_shipping: { active: true, threshold: null } }), null);
     assert.equal(V.volume({}), null);
-    assert.equal(V.packs(null), null);
 });
 
 test('§2 pointsFor is integer-cent maths, floor, and prints nothing for < 1 point', () => {
@@ -216,8 +215,9 @@ test('§2 the strip is built from numbers, links each fact, and drops inactive p
     const V = U.ValueProps;
     const items = V.stripItems(LIVE_VP).map((i) => ({ ...i }));
     assert.deepEqual(items.map((i) => i.text), ['Free shipping over $100', 'Earn points on every order',
-        'Lower prices when you buy more', 'Full sets in value packs']);
-    assert.deepEqual(items.map((i) => i.href), ['/shipping', '/rewards', '/bulk-pricing', '/value-packs']);
+        'Lower prices when you buy more']);
+    // No /value-packs item even though value_packs is active: the page was removed (ERR-415).
+    assert.deepEqual(items.map((i) => i.href), ['/shipping', '/rewards', '/bulk-pricing']);
     const noShip = V.stripItems({ ...LIVE_VP, free_shipping: { active: false, threshold: 100 } });
     assert.ok(!noShip.some((i) => /shipping/i.test(i.text)), 'an inactive threshold is never re-asserted');
     assert.deepEqual(V.stripItems({}), [], 'nothing confirmed, nothing said');
@@ -468,15 +468,21 @@ test('§8 /bulk-pricing lists each band\'s own breaks — no "—" that reads as
     } finally { delete global.Security; }
 });
 
-test('§8 the three pages + /review are routed in BOTH rewrite tables and carry no numbers in markup', () => {
+test('§8 the two pages + /review are routed in BOTH rewrite tables and carry no numbers in markup', () => {
     const vj = JSON.parse(read('vercel.json')), sj = JSON.parse(read('serve.json'));
-    for (const slug of ['rewards', 'bulk-pricing', 'value-packs', 'review']) {
+    for (const slug of ['rewards', 'bulk-pricing', 'review']) {
         assert.ok(vj.rewrites.some((r) => r.source === `/${slug}` && r.destination === `/html/${slug}`), `vercel ${slug}`);
         assert.ok(sj.rewrites.some((r) => r.source === slug && r.destination === `/html/${slug}.html`), `serve ${slug}`);
         const main = read(`html/${slug}.html`).match(/<main[\s\S]*<\/main>/)[0].replace(/<!--[\s\S]*?-->/g, '');
         assert.doesNotMatch(main, /\d+\s*%|\$\d/, `${slug}: every figure must come from the API`);
     }
     assert.match(read('html/review.html'), /<meta name="robots" content="noindex, nofollow">/);
+    // /value-packs was removed 2026-12-06 (ERR-415). It is an Ads sitelink and a
+    // sitemap URL, so it must redirect, never 404, and must not be rewritten too.
+    assert.ok(!fs.existsSync(path.join(ROOT, 'html/value-packs.html')), 'html/value-packs.html is back');
+    assert.ok(vj.redirects.some((r) => r.source === '/value-packs' && r.destination === '/shop' && r.permanent === true), 'vercel redirect');
+    assert.ok(sj.redirects.some((r) => r.source === 'value-packs' && r.destination === '/shop'), 'serve redirect');
+    assert.ok(!vj.rewrites.some((r) => r.source === '/value-packs') && !sj.rewrites.some((r) => r.source === 'value-packs'), 'no rewrite left');
 });
 
 test('§8 cart email LIVE (ERR-302) and reviews LIVE, and the consent box is unticked', () => {
@@ -530,7 +536,7 @@ test('§9 ONE spelling of support hours across the storefront (owner: Mon–Fri 
 test('§9 banned claims appear in none of the new copy', () => {
     const BANNED = /save up to|lowest price|best price|cheapest|guaranteed to fit|zero risk|risk[- ]free/i;
     const files = ['js/value-pages.js', 'js/review-page.js', 'js/pdp-prefetch.js', 'html/rewards.html', 'html/bulk-pricing.html',
-        'html/value-packs.html', 'html/review.html'];
+        'html/review.html'];
     // Comments are stripped: the modules' own docblocks NAME the banned phrases.
     for (const f of files) assert.doesNotMatch(f.endsWith('.js') ? stripComments(read(f)) : read(f).replace(/<!--[\s\S]*?-->/g, ''), BANNED, f);
     for (const [f, name] of [['js/product-detail-page.js', 'renderPromise'], ['js/product-detail-page.js', 'renderValueLines'],

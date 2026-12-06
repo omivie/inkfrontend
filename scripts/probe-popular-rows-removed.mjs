@@ -14,15 +14,16 @@
  *       or not (the rows used to ship as `hidden` sections on every /shop URL,
  *       which is why the backend saw them on brand and search pages);
  *   §2  no request to /api/products/popular or /api/search/popular, and no
- *       `pack=value_pack` request (that one belongs to /value-packs only);
+ *       `pack=value_pack` request (no page makes one since ERR-415);
  *   §3  the first thing under the page title is the page's own content — the
  *       printer box / brand picker on a landing, the product list, the printer's
  *       products — never a row.
  *
- * NEGATIVE CONTROL (§4): /value-packs is the page the handoff says to KEEP, and
- * it is also the only page that SHOULD make a `pack=value_pack` request and
- * carry a "Full colour sets" heading. If §4 does not see both, the detectors in
- * §1/§2 are blind and their green means nothing. Checked FIRST.
+ * NEGATIVE CONTROL (§4): /value-packs was the page the handoff said to KEEP and
+ * the only one that made a `pack=value_pack` request. The owner removed it on
+ * 2026-12-06 (ERR-415; it redirects to /shop), so §4 now makes that request on
+ * purpose (one READ-ONLY GET) and checks the §2 detector sees it. If it does
+ * not, the detector is blind and its green means nothing. Checked FIRST.
  *
  * RED-PROOF: before the ERR-290 deploy, production fails §1 on every /shop URL
  * and §2 on /ink-cartridges, /toner-cartridges, /shop?category=consumable and
@@ -147,16 +148,23 @@ async function open(path, viewport) {
 let exitCode = 0;
 try {
     /* ══ §4 FIRST — the negative control ════════════════════════════════════ */
-    head('§4 negative control — /value-packs is KEPT, and it is what the detectors must see');
-    const vp = await open('/value-packs', 'desktop');
-    const vpReq = vp.requests.filter((u) => ROW_REQUEST.test(u));
+    head('§4 negative control — the request detector must see a pack=value_pack request');
+    // Until 2026-12-06 the control was /value-packs itself, the one page that
+    // made this request. The owner removed that page (ERR-415), so the control
+    // now makes the request on purpose (one READ-ONLY GET, limit=1) and asks the
+    // same detector to see it.
+    const ctlCtx = await browser.newContext();
+    const ctlPage = await ctlCtx.newPage();
+    const ctlReq = [];
+    ctlPage.on('request', (r) => ctlReq.push(r.url()));
+    await ctlPage.goto(`${BASE}/value-packs`, { waitUntil: 'domcontentloaded', timeout: 90000 });
+    check('/value-packs lands on /shop (page removed, ERR-415)', new URL(ctlPage.url()).pathname === '/shop', ctlPage.url());
+    await ctlPage.evaluate(() => fetch(`${Config.API_URL}/api/products?pack=value_pack&limit=1`).catch(() => null));
+    const vpReq = ctlReq.filter((u) => ROW_REQUEST.test(u));
     const controlSees = vpReq.some((u) => /pack=value_pack/.test(u));
-    check('/value-packs makes its own pack=value_pack request (the request detector can see one)',
-        controlSees, vpReq[0] ? vpReq[0].replace(/^https?:\/\/[^/]+/, '') : `none of ${vp.requests.length} requests matched`);
-    // An h1, so §1's h2/h3 scan would not flag it anyway: the control is that
-    // the kept page still carries the words and the packs.
-    check('/value-packs keeps its "Full colour sets" heading', /full colou?r sets/i.test(vp.m.h1), `h1 "${vp.m.h1}"`);
-    check('/value-packs still lists packs', vp.m.cardsAnywhere > 0, `${vp.m.cardsAnywhere} card(s)`);
+    check('a deliberate pack=value_pack request is seen by the request detector',
+        controlSees, vpReq[0] ? vpReq[0].replace(/^https?:\/\/[^/]+/, '') : `none of ${ctlReq.length} requests matched`);
+    await ctlCtx.close();
     if (!controlSees) {
         console.log('\n\x1b[31mNEGATIVE CONTROL FAILED — §2 cannot be trusted on this run; stopping.\x1b[0m');
         exitCode = 1;

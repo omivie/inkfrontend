@@ -116,6 +116,7 @@
   "redirects": [
     { "source": "/card", "destination": "/quote?utm_source=business-card&utm_medium=qr", "permanent": false },
 
+    { "source": "/value-packs", "destination": "/shop", "permanent": true },
     { "source": "/account/", "destination": "/account", "permanent": true },
     { "source": "/cart/", "destination": "/cart", "permanent": true },
     { "source": "/checkout/paypal-return", "destination": "/checkout?paypal=return", "permanent": false },
@@ -210,7 +211,6 @@
     { "source": "/guides/:slug", "destination": "/html/guides/:slug" },
     { "source": "/rewards", "destination": "/html/rewards" },
     { "source": "/bulk-pricing", "destination": "/html/bulk-pricing" },
-    { "source": "/value-packs", "destination": "/html/value-packs" },
     { "source": "/review", "destination": "/html/review" },
     { "source": "/ribbons", "destination": "/html/ribbons" },
     { "source": "/account", "destination": "/html/account" },
