@@ -1,11 +1,40 @@
 # Backend correspondence — status index
 
-Audited **2026-09-09**; restructured **2026-10-15** (owner): one outgoing file, answered docs deleted. Last updated **2026-11-30**.
+Audited **2026-09-09**; restructured **2026-10-15** (owner): one outgoing file, answered docs deleted. Last updated **2026-12-06**.
 `outbox/` = what we still need from the backend. `inbox/` = what the backend sent us. See `README.md`.
 
 ---
 
-## `outbox/` — the ONE outgoing file
+## 2026-12-06 — `outbox/` emptied: the backend is edited directly now
+
+Owner, 2026-12-06: the backend repo (`~/Desktop/ink_backend`) is open to us, so asks are closed in code, not written up.
+All six outbox notes were deleted (ERR-418). Every ask they held, and what happened to it:
+
+| Ask (note) | Result |
+|---|---|
+| `/value-packs` out of the sitemap (12-06 §1) | **Done** in backend `de26a07a` (pushed 2026-12-06) |
+| `value_packs` in `/api/site/value-props` (12-06 §2) | **Left**: the backend's ad-claim registry reads it; the FE ignores it |
+| CORS only for `-omivies-projects.vercel.app` (11-29 §0.2) | **Done** in `de26a07a` |
+| Refuse direct Render calls (11-29 §0.3) | Already live (ERR-409) |
+| Missing-compatibility count on diagnostics (11-29 §0.4) | **Done** in `de26a07a` + the FE tile. NOT run against the live database |
+| `compatible_printer_count` on admin rows (11-29 §0.5) | **Done another way**: the FE calls the existing `POST /api/admin/products/compat-counts` once per page |
+| "Cookie settings" in the bot footer; bot `/privacy` §6 paragraphs (11-29 §0.6, §2) | **Done** in `de26a07a` |
+| Patch resend, `fe-p1-bundle.md` §7, sample URLs (11-29 §0.1, §0.7) | **Dropped**: the patches were found (11-30); the rest is readable in the backend repo |
+| `localhost:*` CORS (11-29 §0.8) | **No change**: dev stays on `:3000` |
+| cart-summary `suggestion_clicks` zeros; kpi `ads_spend` `\|\| 0` (11-30 mismatches 3, 4) | **Done** in `de26a07a`: null when unknown |
+| `supplier_basis` `default` / `source_rule` (11-26 §8) | **Answered** from `resolveLineSupplier` and documented in the backend's `.claude/rules/orders.md`: `source_rule` = genuine ⇒ DSNZ, `default` = compatible with no other fact ⇒ Augmento. No ribbon pack found in the first 100 of 107 public ribbon rows (all `single`) |
+| `visitor_id` on cart events (11-30 mismatch 5) | **Answered**: the validator strips it (`stripUnknown`), it is stored nowhere. **Open**: stop sending it, or add a column |
+| INV-3275: product-less invoice lines never reach the shadow order (11-26 §7) | **OPEN**. Needs a change to `sync_invoice_shadow_order` (a migration). No database credentials on this machine. The FE fill (ERR-404) stays; tiles still overstate August by $85.51 |
+| `traffic/timeseries` cannot carry `offshore_bounce_views_excluded` (11-30 mismatch 2) | **OPEN**. The RPC returns a bare array; needs a migration |
+| `/api/search/smart` toner ⇄ drum pairing; `exact_product` on 16 Brother codes (11-29 search §1) | **Not built**: the FE's extra GET (ERR-405) uses the backend's own pairing and stays. Changing `/smart` needs the brand × category replay, which needs the database |
+| Five Brother toner codes with no drum: TN200/240/258/259/645 (11-29 search §2) | **OPEN**: catalogue gap, not code. Owner or supplier feed |
+| Waitlist status edge-cached under `/api/products/` (11-30 mismatch 1) | **OPEN**: a Cloudflare rule. No client calls the route |
+| SEO P1: `middleware.js` conflict at 0002, loud FE-1 shell-fetch failure, FE-1 and the limiter (seo-nov26) | **OPEN**: all three live on our `seo-phase2-preview` branch. Proposed: keep both sides of the conflict. Waits for the owner's staging go-ahead |
+| Owner: `INDEXNOW_KEY` on Render, MFA enrolment, Ads sitelinks to `/value-packs` | **Owner** |
+
+The sections below are history.
+
+## `outbox/` — the ONE outgoing file (history)
 
 **2026-12-06:** `outbox/backend-asks-2026-12-06-value-packs-removed.md` — **NOT sent.** Owner had `/value-packs` deleted (ERR-415); asks the backend to drop it from the sitemap (`src/routes/seo.js`). `value_packs` in value-props is no longer read.
 

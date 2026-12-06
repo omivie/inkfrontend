@@ -40,6 +40,19 @@ since `.claude/` is gitignored and absent in a fresh clone — that ERR-126+ app
 describing the same incident.
 
 ---
+## ERR-418 — Six outbox notes to the backend were never sent; the backend repo is now editable from here, so the asks were closed in code and the outbox was emptied — **FIXED (backend `de26a07a` and frontend pushed 2026-12-06)** (2026-12-06)
+
+**Context.** Owner, 2026-12-06: "no more worries for giving backend documents as we now have access to the backend code and can alter it", then "read and complete all md files in outward folder and remove them". `backend-docs/outbox/` held six notes (26 Nov to 6 Dec), none sent.
+
+**Done in the backend** (`~/Desktop/ink_backend`, commit `de26a07a`, pushed to `main` 2026-12-06; lint clean, jest 724 suites / 10,331 tests pass). `/value-packs` out of the sitemap. CORS narrowed to `inkfrontend[-…]-omivies-projects.vercel.app`. "Cookie settings" in the bot footer. The three consent paragraphs in the bot `/privacy`. `summary.missing_compatibility` on `GET /api/admin/products/diagnostics` (null when the count fails). `suggestion_clicks` null when the events table is unreadable. kpi `ads_spend` null when unknown. The five `supplier_basis` values documented in `.claude/rules/orders.md`.
+
+**Done in the frontend.** The admin products list asks `POST /api/admin/products/compat-counts` once per page instead of one public search call per row every 2.5 s (a full page took about 4 minutes). A null count shows "not counted", a failed call shows "could not load", neither shows "None". The "Missing Compatibility" tile is back and reads the backend count; absent or null shows a dash.
+
+**NOT done, and why.** Listed in `backend-docs/STATUS.md` (section 2026-12-06): the INV-3275 shadow-order fix and the traffic-timeseries footnote need a database migration, and this machine has no database credentials; `/api/search/smart` pairing stays as the frontend's extra GET (ERR-405); the five Brother drums are a catalogue gap; the three SEO P1 asks belong to the `seo-phase2-preview` branch and wait for the owner's staging.
+
+**Not measured.** Nothing was checked on production after the two pushes. The `missing_compatibility` query has not run against the live database. The new admin calls were tested with `node --test` only, not signed in.
+
+---
 ## ERR-417 — The PDP's big price stayed at retail while the quantity box sat on a discounted rung, so the volume discount looked unapplied — **FIXED (frontend, not deployed)** (2026-12-06)
 
 **Context.** Owner, 2026-12-06, with a screenshot of the GTN240Y product page at quantity 2: the "2+ $167.08" chip was active and the status line read "At 2 you pay $167.08 each", but the big price read $170.49. "It seems like the price of the discount isn't being applied."

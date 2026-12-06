@@ -87,40 +87,34 @@ test('setRelatedProductSkus writes [] for an empty list, never null', () => {
     assert.doesNotMatch(body, /: null \}\)/);
 });
 
-test('count_missing_compatibility is not called, and its N/A tile is gone', () => {
+test('count_missing_compatibility RPC is not called; the tile reads the backend diagnostics count', () => {
     assert.doesNotMatch(stripComments(PRODUCTS), /count_missing_compatibility/);
-    assert.doesNotMatch(PRODUCTS, /diagKpi\('Missing Compatibility'/);
+    assert.match(PRODUCTS, /diagKpi\('Missing Compatibility', d\?\.missing_compatibility \?\? MISSING\)/);
+    assert.match(PRODUCTS, /summary\?\.missing_compatibility \?\? null/, 'an absent count stays null (a dash), never 0');
 });
 
-// ── per-row /api/search/compatible-printers/:sku ──────────────────────────
+// ── compatible-printer counts: ONE batched admin call per page ────────────
 
-function loadCompat({ answers, hidden = [] }) {
+function loadCompat({ skus, answer, hidden = [] }) {
     const start = PRODUCTS.indexOf('async function loadCompatCounts()');
     const end = PRODUCTS.indexOf('\n}\n', start) + 2;
     const fnSrc = PRODUCTS.slice(start, end);
     const calls = [];
-    const cells = answers.map((_, i) => {
-        const c = { dataset: { compatSku: `S${i}` }, outerHTML: 'placeholder', isConnected: true };
-        return c;
-    });
+    const cells = skus.map((sku) => ({ dataset: { compatSku: sku }, outerHTML: 'placeholder', isConnected: true }));
     const ctx = {
         document: { querySelectorAll: () => cells },
         window: {
             API: {
-                getCompatiblePrinters: async (sku) => {
-                    calls.push(sku);
-                    const a = answers[Number(sku.slice(1))];
-                    if (a instanceof Error) throw a;
-                    return a;
+                getAdminCompatCounts: async (list) => {
+                    calls.push(list);
+                    if (answer instanceof Error) throw answer;
+                    return answer;
                 },
             },
         },
         AbortController,
-        setTimeout: (fn) => { fn(); return 0; },
-        Promise,
         _hiddenColumns: new Set(hidden),
         _compatController: null,
-        COMPAT_GAP_MS: 0,
     };
     vm.createContext(ctx);
     vm.runInContext(`${fnSrc}\n;globalThis.__run = loadCompatCounts;`, ctx);
@@ -128,31 +122,36 @@ function loadCompat({ answers, hidden = [] }) {
 }
 
 test('compat column hidden ⇒ no request at all', async () => {
-    const { run, calls } = loadCompat({ answers: [{ ok: true, data: { compatible_printers: [1] } }], hidden: ['compat'] });
+    const { run, calls } = loadCompat({ skus: ['A'], answer: { ok: true, data: { counts: { A: 1 } } }, hidden: ['compat'] });
     await run();
     assert.equal(calls.length, 0);
 });
 
-test('a 404 (pack / admin-only row) is "no printers listed", not an error', async () => {
-    const { run, cells } = loadCompat({ answers: [{ ok: false, code: 'NOT_FOUND' }, { ok: true, data: { compatible_printers: [1, 2] } }] });
+test('one request for the whole page; a number is a count, null is "not counted", never "None"', async () => {
+    const { run, calls, cells } = loadCompat({
+        skus: ['a1', 'B2', 'C3'],
+        answer: { ok: true, data: { counts: { A1: 2, B2: 0, C3: null } } },
+    });
     await run();
-    assert.match(cells[0].outerHTML, /⚠ None/);
-    assert.match(cells[1].outerHTML, /2 printers/);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(Array.from(calls[0]), ['a1', 'B2', 'C3']);
+    assert.match(cells[0].outerHTML, /2 printers/, 'the answer is keyed by upper-cased SKU');
+    assert.match(cells[1].outerHTML, /⚠ None/);
+    assert.match(cells[2].outerHTML, /Not counted/);
+    assert.doesNotMatch(cells[2].outerHTML, /None/);
 });
 
-test('the first 429 stops the loop and marks the rest, instead of firing every row', async () => {
-    const rl = Object.assign(new Error('rate'), { code: 'RATE_LIMITED' });
-    const ok = { ok: true, data: { compatible_printers: [1] } };
-    const { run, calls, cells } = loadCompat({ answers: [ok, rl, ok, ok, ok] });
-    await run();
-    assert.deepEqual(calls, ['S0', 'S1'], 'no request after the 429');
-    assert.match(cells[0].outerHTML, /1 printer</);
-    for (const c of cells.slice(1)) assert.match(c.outerHTML, /rate limit reached/);
+test('a failed call marks every cell "could not load", never "None"', async () => {
+    for (const answer of [new Error('boom'), { ok: false, code: 'RATE_LIMITED' }, { ok: true, data: {} }]) {
+        const { run, cells } = loadCompat({ skus: ['A', 'B'], answer });
+        await run();
+        for (const c of cells) assert.match(c.outerHTML, /Could not load/);
+    }
 });
 
-test('requests go ONE at a time (no Promise.all batch of 5)', () => {
+test('the per-row public search call is gone from the list', () => {
     const start = PRODUCTS.indexOf('async function loadCompatCounts()');
     const fnSrc = PRODUCTS.slice(start, PRODUCTS.indexOf('\n}\n', start));
-    assert.doesNotMatch(fnSrc, /Promise\.all/);
-    assert.match(fnSrc, /await window\.API\.getCompatiblePrinters\(sku\)/);
+    assert.doesNotMatch(fnSrc, /getCompatiblePrinters/);
+    assert.match(fnSrc, /await window\.API\.getAdminCompatCounts\(skus\)/);
 });

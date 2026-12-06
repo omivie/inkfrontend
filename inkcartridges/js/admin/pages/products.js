@@ -532,51 +532,40 @@ async function loadCompatCounts() {
   _compatController = new AbortController();
   const signal = _compatController.signal;
 
-  // One public search call per row: on a full page the old 5-at-a-time loop hit
-  // the search rate limit (429), and packs / admin-only rows answer 404
-  // (backend note 29 Nov §3, ERR-406). Now: nothing when the column is hidden,
-  // ONE request at a time with a gap, 404 = "no printers listed", and the first
-  // 429 stops the loop and says so in the cells it did not reach. The drawer
-  // fetches the full list when a row is opened (openProductDrawer).
-  // ponytail: per-row fetch; delete it when /api/admin/products rows carry
-  // compatible_printer_count (asked in the 29 Nov reply).
+  // ONE batched admin call per page (POST /api/admin/products/compat-counts,
+  // up to 200 SKUs). It replaced one public search call per row, which shared
+  // the 30/min search limit and took ~4 minutes for a full page (ERR-406).
+  // A null count = the backend did not resolve that SKU to an active product:
+  // shown as "not counted", never as "no printers". Nothing is fetched when
+  // the column is hidden. The drawer still lists one product's printers.
   if (_hiddenColumns.has('compat')) return;
   const cells = Array.from(document.querySelectorAll('[data-compat-sku]'));
   if (!cells.length) return;
+  const muted = (why) => `<span class="admin-text-muted" style="font-size:0.72rem;" title="${why}">—</span>`;
   const badge = (count) => (count > 0
     ? `<span class="admin-badge admin-badge--delivered" style="font-size:0.72rem;">${count} printer${count !== 1 ? 's' : ''}</span>`
     : `<span class="admin-badge admin-badge--pending" style="font-size:0.72rem;">⚠ None</span>`);
-  for (let i = 0; i < cells.length; i++) {
+  const skus = [...new Set(cells.map(c => c.dataset.compatSku).filter(Boolean))];
+  let counts = null;
+  try {
+    const res = await window.API.getAdminCompatCounts(skus);
     if (signal.aborted) return;
-    const cell = cells[i];
-    const sku = cell.dataset.compatSku;
-    if (!sku) continue;
-    try {
-      const res = await window.API.getCompatiblePrinters(sku);
-      if (signal.aborted) return;
-      if (res && res.ok === false && res.code !== 'NOT_FOUND') throw Object.assign(new Error(res.error || 'failed'), { code: res.code });
-      const printers = res?.data?.compatible_printers || res?.data?.printers || [];
-      cell.outerHTML = badge(Array.isArray(printers) ? printers.length : 0);
-    } catch (e) {
-      if (signal.aborted) return;
-      if (e && e.code === 'RATE_LIMITED') {
-        for (const rest of cells.slice(i)) {
-          if (rest.isConnected) rest.outerHTML = `<span class="admin-text-muted" style="font-size:0.72rem;" title="Search rate limit reached — open the product to see its printers">—</span>`;
-        }
-        return;
-      }
-      cell.outerHTML = `<span class="admin-text-muted" style="font-size:0.72rem;" title="Could not load — open the product to see its printers">—</span>`;
+    counts = res && res.ok !== false && res.data && res.data.counts;
+  } catch { /* shown below as "could not load" */ }
+  if (signal.aborted) return;
+  for (const cell of cells) {
+    if (!cell.isConnected) continue;
+    if (!counts || typeof counts !== 'object') {
+      cell.outerHTML = muted('Could not load — open the product to see its printers');
+      continue;
     }
-    if (i + 1 < cells.length) await new Promise(r => setTimeout(r, COMPAT_GAP_MS));
+    // The backend keys the answer by upper-cased SKU.
+    const n = counts[String(cell.dataset.compatSku || '').toUpperCase()];
+    cell.outerHTML = typeof n === 'number'
+      ? badge(n)
+      : muted('Not counted (inactive product) — open the product to see its printers');
   }
 }
-
-/** Gap between per-row compatible-printer calls (one at a time, ERR-406).
- *  Measured 29 Nov: the search route answers `ratelimit-policy: 30;w=60` per
- *  IP — shared with the owner's own storefront searches. At 250 ms the list
- *  hit 429 after ~13 rows; 2.5 s = 24/min leaves headroom. A 100-row page
- *  fills in ~4 minutes; the drawer shows any one product's printers at once. */
-const COMPAT_GAP_MS = 2500;
 
 /**
  * Back-fill the "For Use In" column. One batched Supabase read of the
@@ -4091,6 +4080,7 @@ function renderDiagnostics(container) {
       ${diagKpi('Missing Images',        d?.missing_images ?? MISSING)}
       ${diagKpi('Missing Prices',        d?.missing_prices ?? MISSING)}
       ${diagKpi('Missing Weight',        d?.missing_weight ?? MISSING)}
+      ${diagKpi('Missing Compatibility', d?.missing_compatibility ?? MISSING)}
     </div>
   `;
 }
@@ -5629,16 +5619,16 @@ async function renderProductsContent(contentEl) {
         // Run full diagnostics queries
         (async () => {
           try {
-            // No "Missing Compatibility" count: the RPC it called,
-            // count_missing_compatibility, never existed (PGRST202, measured
-            // 29 Nov), so the tile read N/A forever. Asked the backend for the
-            // count on /api/admin/products/diagnostics (ERR-406).
-            const [totalR, activeR, noPriceR, noWeightR, noImageR] = await Promise.all([
+            // "Missing Compatibility" = active products with no compatible
+            // printer, counted by the backend (GET /api/admin/products/diagnostics
+            // `summary.missing_compatibility`). null or a failed call shows a dash.
+            const [totalR, activeR, noPriceR, noWeightR, noImageR, diagR] = await Promise.all([
               sb.from('products').select('id', { count: 'exact', head: true }),
               sb.from('products').select('id', { count: 'exact', head: true }).eq('is_active', true),
               sb.from('products').select('id', { count: 'exact', head: true }).is('retail_price', null),
               sb.from('products').select('id', { count: 'exact', head: true }).is('weight_kg', null),
               sb.from('products').select('id', { count: 'exact', head: true }).is('image_url', null),
+              AdminAPI.getProductDiagnostics(),
             ]);
             const fresh = {
               total: totalR.count,
@@ -5646,6 +5636,7 @@ async function renderProductsContent(contentEl) {
               missing_images: noImageR.count,
               missing_prices: noPriceR.count,
               missing_weight: noWeightR.count,
+              missing_compatibility: (diagR?.data ?? diagR)?.summary?.missing_compatibility ?? null,
             };
             _diagnostics = fresh;
             localStorage.setItem(DIAG_CACHE_KEY, JSON.stringify({ data: fresh, ts: Date.now() }));

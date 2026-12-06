@@ -185,6 +185,96 @@
         ],
         "createdAt": "2026-11-30T13:27:38.239Z",
         "reason": "owner brief 2026-12-01: preserve existing brand identity (em-dash copy is compliance-reviewed, not rewritten here)"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "inkcartridges/html/checkout.html"
+        ],
+        "createdAt": "2026-12-06T00:58:37.196Z",
+        "reason": "Claude measured in Chromium at 1366x768 on 2026-12-06: flagged containers have no visible border (checkout) or text sits 16px+ from the edge (faq 17px, privacy 16px, auth-art 48px); static detector cannot resolve the stylesheet"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "inkcartridges/html/faq.html"
+        ],
+        "createdAt": "2026-12-06T00:58:37.212Z",
+        "reason": "Claude measured in Chromium at 1366x768 on 2026-12-06: flagged containers have no visible border (checkout) or text sits 16px+ from the edge (faq 17px, privacy 16px, auth-art 48px); static detector cannot resolve the stylesheet"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "inkcartridges/html/privacy.html"
+        ],
+        "createdAt": "2026-12-06T00:58:37.224Z",
+        "reason": "Claude measured in Chromium at 1366x768 on 2026-12-06: flagged containers have no visible border (checkout) or text sits 16px+ from the edge (faq 17px, privacy 16px, auth-art 48px); static detector cannot resolve the stylesheet"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "inkcartridges/html/account/login.html"
+        ],
+        "createdAt": "2026-12-06T00:58:37.236Z",
+        "reason": "Claude measured in Chromium at 1366x768 on 2026-12-06: flagged containers have no visible border (checkout) or text sits 16px+ from the edge (faq 17px, privacy 16px, auth-art 48px); static detector cannot resolve the stylesheet"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "inkcartridges/html/account/forgot-password.html"
+        ],
+        "createdAt": "2026-12-06T00:58:37.248Z",
+        "reason": "Claude measured in Chromium at 1366x768 on 2026-12-06: flagged containers have no visible border (checkout) or text sits 16px+ from the edge (faq 17px, privacy 16px, auth-art 48px); static detector cannot resolve the stylesheet"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "inkcartridges/html/account/reset-password.html"
+        ],
+        "createdAt": "2026-12-06T00:58:37.260Z",
+        "reason": "Claude measured in Chromium at 1366x768 on 2026-12-06: flagged containers have no visible border (checkout) or text sits 16px+ from the edge (faq 17px, privacy 16px, auth-art 48px); static detector cannot resolve the stylesheet"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "inkcartridges/html/ribbons.html"
+        ],
+        "createdAt": "2026-12-06T01:11:50.311Z",
+        "reason": "Claude measured in Chromium at 1280 wide on 2026-12-06: faq-list text sits 17px below its top hairline; static detector cannot resolve the stylesheet"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "inkcartridges/html/shipping.html"
+        ],
+        "createdAt": "2026-12-06T01:11:50.326Z",
+        "reason": "Claude measured in Chromium at 1280 wide on 2026-12-06: policy-table-wrap text sits 16px+ from its border (cell padding)"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "inkcartridges/html/admin/orders.html"
+        ],
+        "createdAt": "2026-12-06T01:11:50.341Z",
+        "reason": "Claude read the page's inline CSS on 2026-12-06: the card wraps a table whose th/td carry padding var(--spacing-4); not rendered (page needs sign-in)"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "inkcartridges/html/admin/customers.html"
+        ],
+        "createdAt": "2026-12-06T01:11:50.353Z",
+        "reason": "Claude read the page's inline CSS on 2026-12-06: the card wraps a table whose th/td carry padding var(--spacing-4); not rendered (page needs sign-in)"
       }
     ]
   }

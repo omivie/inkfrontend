@@ -3924,6 +3924,15 @@ const API = {
     },
 
     /**
+     * Compatible-printer counts for a page of products, in one call.
+     * @param {string[]} skus - up to 200
+     * @returns {{counts: Object<string, number|null>}} null = not an active product
+     */
+    async getAdminCompatCounts(skus) {
+        return this.post('/api/admin/products/compat-counts', { skus });
+    },
+
+    /**
      * Bulk activate products (admin - super_admin/stock_manager only)
      * @param {object} data - { product_ids, activate_all, dry_run }
      */

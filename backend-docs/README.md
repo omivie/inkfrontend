@@ -1,8 +1,8 @@
 # `backend-docs/` — correspondence with the backend dev
 
-**The rule: everything we still need from the backend is in ONE file in `backend-docs/outbox/`**
-(2026-10-26: `backend-asks-2026-10-26.md`, not sent yet; history in `STATUS.md`), never in the
-repo root. That one file is what gets sent.
+**The rule since 2026-12-06 (owner): the backend repo (`~/Desktop/ink_backend`) is edited directly.**
+A backend ask is closed in backend code, not written as a note. `outbox/` is empty and stays empty;
+what could not be closed in code is a row in `STATUS.md`. The lifecycle below is history.
 
 ```
 backend-docs/
