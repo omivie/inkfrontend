@@ -1782,7 +1782,8 @@ const Cart = {
                 : '<button type="button" class="btn btn--secondary compat-alt__add" data-margin-offer-add data-id="' + Security.escapeAttr(a.id) + '" data-sku="' + Security.escapeAttr(a.sku) + '" data-slug="' + Security.escapeAttr(a.slug || '') + '" data-name="' + Security.escapeAttr(name) + '" data-price="' + Security.escapeAttr(String(Number(a.retail_price))) + '" data-quantity="' + qty + '" aria-label="Add ' + Security.escapeAttr(name) + ' to cart">Add to cart</button>';
             const row = document.createElement('div');
             row.className = 'cart-margin-offer compat-alt__item';
-            row.innerHTML = '<span class="compat-alt__copy"><span class="compat-alt__name">' + Security.escapeHtml(name) + '</span>'
+            // Caption: the product page's own heading for this block, word for word.
+            row.innerHTML = '<span class="compat-alt__copy"><span class="compat-alt__facts">Our compatible version</span><span class="compat-alt__name">' + Security.escapeHtml(name) + '</span>'
                 + '<span class="compat-alt__price">' + Security.escapeHtml(formatPrice(Number(a.retail_price))) + '</span>'
                 + (facts ? '<span class="compat-alt__facts">' + facts + '</span>' : '') + '</span>'
                 + '<span class="compat-alt__actions">' + action + '</span>';

@@ -851,7 +851,12 @@
                 const d = res.data || {};
                 const added = Array.isArray(d.added) ? d.added.length : 0;
                 const skipped = Array.isArray(d.skipped) ? d.skipped.length : 0;
-                out.innerHTML = `${esc(added)} line${added === 1 ? '' : 's'} added to your cart` + (skipped ? `, ${esc(skipped)} skipped` : '') + '. <a href="/cart">View cart</a>';
+                // Printers the reorder had nothing to add for: say so, never a bare "0 lines added".
+                const none = Math.max(0, Math.floor(Number(d.printers_without_supplies)) || 0);
+                const why = none ? ` We have no supplies available right now for ${none} of your printers.` : '';
+                out.innerHTML = added
+                    ? `${esc(added)} line${added === 1 ? '' : 's'} added to your cart` + (skipped ? `, ${esc(skipped)} skipped` : '') + '.' + esc(why) + ' <a href="/cart">View cart</a>'
+                    : 'Nothing was added to your cart.' + esc(why || (skipped ? ' Those supplies are out of stock right now.' : ''));
                 if (typeof Cart !== 'undefined' && Cart.loadFromServer) { try { Cart.loadFromServer(); } catch (_) { /* header badge only */ } }
             } catch (e) {
                 out.textContent = 'We could not add your fleet supplies just now. Please try again.';

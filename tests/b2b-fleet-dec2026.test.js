@@ -91,6 +91,17 @@ test('cart renders the fleet label and margin_offers', () => {
     assert.match(js, /this\.renderMarginOffers\(cartItems\)/);
     assert.match(js, /data-margin-offer-add/);
     assert.match(js, /quantity: Number\(btn\.dataset\.quantity\)/);
+    // The offer row is captioned with the product page's heading, word for word (no savings text).
+    assert.ok(js.includes('<span class="compat-alt__facts">Our compatible version</span>'));
+    assert.ok(read('js/product-detail-page.js').includes("'Our compatible version'"));
+});
+
+test('fleet reorder says why nothing was added', () => {
+    const js = read('js/business-page.js');
+    assert.match(js, /d\.printers_without_supplies/);
+    assert.ok(js.includes("'Nothing was added to your cart.'"));
+    assert.ok(js.includes('We have no supplies available right now for ${none} of your printers.'));
+    assert.ok(!/\$\{esc\(added\)\} line\$\{added === 1 \? '' : 's'\} added to your cart` \+ \(skipped \? `, \$\{esc\(skipped\)\} skipped` : ''\) \+ '\. <a/.test(js), 'the bare "0 lines added" message is back');
 });
 
 test('referral capture: regex, storage key, claim handling', () => {
