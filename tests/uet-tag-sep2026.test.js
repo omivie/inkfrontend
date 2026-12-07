@@ -144,8 +144,10 @@ test('§1 the UET host was ADDED, not swapped in for something else', () => {
     // That file's PRE_EXISTING map is documented as the state before THAT
     // change; appending later additions to it would make its own comment untrue
     // and leave two files owning one fact. One owner (ERR-253).
+    // jsdelivr: the bare host was narrowed to path sources on purpose (Dec 2026 audit
+    // C5); the auth SDK stands in for it here, csp-jsdelivr-paths-dec2026 owns the list.
     const PRE_EXISTING = {
-        'script-src': ["'self'", 'https://cdn.jsdelivr.net', 'https://js.stripe.com',
+        'script-src': ["'self'", 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.98.0', 'https://js.stripe.com',
             'https://www.googletagmanager.com', 'https://www.googleadservices.com',
             'https://googleads.g.doubleclick.net', 'https://static.cloudflareinsights.com',
             'https://challenges.cloudflare.com', 'https://www.paypal.com', 'https://*.paypal.com',
@@ -155,7 +157,7 @@ test('§1 the UET host was ADDED, not swapped in for something else', () => {
             'https://*.supabase.co', 'https://*.stripe.com',
             'https://*.google-analytics.com', 'https://www.googletagmanager.com',
             'https://*.google.com', 'https://*.doubleclick.net', 'https://www.googleadservices.com',
-            'https://cdn.jsdelivr.net', 'https://challenges.cloudflare.com',
+            'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.98.0', 'https://challenges.cloudflare.com',
             'https://static.cloudflareinsights.com', 'https://*.paypal.com',
             'https://*.paypalobjects.com', 'https://link.com', // fonts.googleapis.com dropped on purpose: fonts are self-hosted (2026-10-26)
             'https://*.link.com'],

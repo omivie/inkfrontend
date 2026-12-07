@@ -121,5 +121,8 @@ test('the CSP allows the CDN in script-src (a blocked script would measure nothi
     const vercel = JSON.parse(fs.readFileSync(path.join(ICR, 'vercel.json'), 'utf8'));
     const csp = vercel.headers.flatMap((h) => h.headers).find((h) => h.key === 'Content-Security-Policy').value;
     const scriptSrc = csp.split(';').find((d) => d.trim().startsWith('script-src'));
-    assert.match(scriptSrc, /https:\/\/cdn\.jsdelivr\.net(\s|$)/);
+    // Path sources since Dec 2026 (audit C5): one ending in `/` covers its prefix.
+    const src = SRC.match(/SRC: '(https:\/\/cdn\.jsdelivr\.net\/[^']+)'/)[1];
+    assert.ok(scriptSrc.trim().split(/\s+/).some((s) => (s.endsWith('/') ? src.startsWith(s) : s === src)),
+        `script-src does not cover ${src}`);
 });

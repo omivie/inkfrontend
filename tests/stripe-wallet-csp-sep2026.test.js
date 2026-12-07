@@ -109,9 +109,10 @@ const PAY_HTML = read('inkcartridges/html/payment.html');
 // to a form it cannot parse is how a guard stops guarding.
 // ─────────────────────────────────────────────────────────────────────────────
 function hostSourceMatches(source, url) {
-  const src = /^(https?):\/\/(\*\.)?([A-Za-z0-9.-]+)$/.exec(source);
+  // Optional path (jsdelivr since Dec 2026): ending in `/` = prefix, else exact.
+  const src = /^(https?):\/\/(\*\.)?([A-Za-z0-9.-]+)(\/[A-Za-z0-9@._\/-]*)?$/.exec(source);
   if (!src) throw new Error(`matcher cannot parse source: ${source}`);
-  const [, scheme, wildcard, host] = src;
+  const [, scheme, wildcard, host, srcPath] = src;
 
   const target = new URL(url);
   if (target.protocol !== `${scheme}:`) return false;
@@ -120,7 +121,9 @@ function hostSourceMatches(source, url) {
   const want = host.toLowerCase();
   // `*.example.com` matches any subdomain (one label or many) but NOT the
   // bare domain. A bare `example.com` matches only itself.
-  return wildcard ? h.endsWith(`.${want}`) : h === want;
+  const hostOk = wildcard ? h.endsWith(`.${want}`) : h === want;
+  if (!hostOk || !srcPath) return hostOk;
+  return srcPath.endsWith('/') ? target.pathname.startsWith(srcPath) : target.pathname === srcPath;
 }
 
 /**
@@ -171,8 +174,10 @@ function missingAdditions(csp) {
  * literally. ERR-260 shipped as a swap that read like an addition; this is the
  * assertion that would have caught it.
  */
+// jsdelivr: the bare host was narrowed to path sources on purpose (Dec 2026 audit
+// C5); the auth SDK stands in for it here, csp-jsdelivr-paths-dec2026 owns the list.
 const PRE_EXISTING = {
-  'script-src': ["'self'", 'https://cdn.jsdelivr.net', 'https://js.stripe.com',
+  'script-src': ["'self'", 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.98.0', 'https://js.stripe.com',
     'https://www.googletagmanager.com', 'https://www.googleadservices.com',
     'https://googleads.g.doubleclick.net', 'https://static.cloudflareinsights.com',
     'https://challenges.cloudflare.com', 'https://www.paypal.com', 'https://*.paypal.com',
@@ -181,7 +186,7 @@ const PRE_EXISTING = {
   'connect-src': ["'self'", 'https://*.google.co.nz', 'https://api.inkcartridges.co.nz',
     'https://*.supabase.co', 'https://*.stripe.com',
     'https://*.google-analytics.com', 'https://www.googletagmanager.com', 'https://*.google.com',
-    'https://*.doubleclick.net', 'https://www.googleadservices.com', 'https://cdn.jsdelivr.net',
+    'https://*.doubleclick.net', 'https://www.googleadservices.com', 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.98.0',
     'https://challenges.cloudflare.com', 'https://static.cloudflareinsights.com',
     'https://*.paypal.com', 'https://*.paypalobjects.com'], // fonts.googleapis.com dropped on purpose: fonts are self-hosted (2026-10-26)
   'frame-src': ['https://js.stripe.com', 'https://pay.google.com',
