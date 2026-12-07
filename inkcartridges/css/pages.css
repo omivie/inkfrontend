@@ -14675,3 +14675,20 @@ html[data-landing="toner"] .drilldown-title__landing--toner { display: inline; }
 /* /business: the loading placeholder is one line, so the footer sat in view and
    was pushed off-screen when the page swapped in (CLS 0.51). Hold the height. */
 #business-loading:not([hidden]) { min-height: 100vh; }
+
+/* Phones: the static "Shop" crumb is 36px tall but the crumb LINKS JS renders in
+   its place are 44px (components.css min-height), so the header jumped 40 -> 48px
+   after load and moved everything under it (CLS on /shop?brand=&category=). */
+@media (max-width: 767.98px) {
+    .shop-page .drilldown-header__left .drilldown-breadcrumb__list { min-height: 44px; align-items: center; }
+}
+
+/* /faq: legal-page.js fills this aside with the table of contents after first
+   paint; on phones it sits ABOVE the article, so the article jumped 323px. Reserve
+   the measured 375px-wide height until the list is in (:empty stops matching then).
+   ponytail: one measured height for one page; it drifts if the FAQ headings change,
+   and the other legal-page.js pages keep the jump. Upgrade: pre-render each page's
+   TOC list in its HTML so buildTOC() only re-fills it. */
+@media (max-width: 959.98px) {
+    .legal-toc--faq:empty { min-height: 323px; }
+}
