@@ -14671,3 +14671,7 @@ html[data-landing="toner"] .drilldown-title__landing--toner { display: inline; }
         margin: -2px;
     }
 }
+
+/* /business: the loading placeholder is one line, so the footer sat in view and
+   was pushed off-screen when the page swapped in (CLS 0.51). Hold the height. */
+#business-loading:not([hidden]) { min-height: 100vh; }

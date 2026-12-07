@@ -158,7 +158,7 @@
         brandsCardsContainer.innerHTML = list.map(brand => {
             const brandUrl = `/shop?brand=${Security.escapeAttr(brand.slug)}`;
             const logoHtml = brand.logo
-                ? `<img src="${Security.escapeAttr(Security.sanitizeUrl(brand.logo))}" alt="${Security.escapeAttr(brand.name)}" class="brands-mega__brand-logo brands-mega__brand-logo--${Security.escapeAttr(brand.slug)}" loading="lazy">`
+                ? `<img src="${Security.escapeAttr(Security.sanitizeUrl(brand.logo))}" alt="${Security.escapeAttr(brand.name)}" class="brands-mega__brand-logo brands-mega__brand-logo--${Security.escapeAttr(brand.slug)}" width="121" height="40" loading="lazy">`
                 : Security.escapeHtml(brand.name);
             return `
             <div class="brands-mega__card">

@@ -371,7 +371,7 @@
                 <div class="footer-grid">
                     <div class="footer-brand">
                         <a href="/" class="footer-brand__logo">
-                            <img class="logo__icon" src="/apple-touch-icon.png" alt="" aria-hidden="true">
+                            <img class="logo__icon" src="/apple-touch-icon.png" alt="" aria-hidden="true" width="40" height="40" loading="lazy" decoding="async">
                             <span class="logo__text">Ink<span>Cartridges</span>.co.nz</span>
                         </a>
                         <p class="footer-brand__description">

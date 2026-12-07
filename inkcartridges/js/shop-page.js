@@ -5728,7 +5728,11 @@
             // is the landing page's LCP candidate on /ink-cartridges and /shop
             // (conversion handoff 2026-09-23 §2). Mirrors Products.renderCard's
             // `index < 4` rule (products.js); everything after stays lazy.
+            // Priority belongs to the first 4 images of the PAGE, not of each section
+            // (index restarts per section): count what is already high-priority.
             const loadAttrs = typeof index === 'number' && index < 4
+                && (typeof document.querySelectorAll !== 'function'
+                    || document.querySelectorAll('img[fetchpriority="high"]').length < 4)
                 ? 'fetchpriority="high" decoding="async"'
                 : 'loading="lazy" decoding="async"';
             const card = document.createElement('article');

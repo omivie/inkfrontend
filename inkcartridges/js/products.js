@@ -119,7 +119,10 @@ const Products = {
     renderCard(product, index) {
         const stockInfo = getStockStatus(product);
         const resolvedImage = typeof storageUrl === 'function' ? storageUrl(product.image_url) : (product.image_url || '');
-        const priority = typeof index === 'number' && index < 4;
+        // first 4 of the PAGE: skip when an earlier section already took the priority slots
+        const priority = typeof index === 'number' && index < 4
+            && (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function'
+                || document.querySelectorAll('img[fetchpriority="high"]').length === 0);
 
         // Discount fields: backend now sends original_price + discount_amount +
         // discount_percent on every discounted product. Fall back to compare_price
