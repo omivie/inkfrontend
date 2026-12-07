@@ -196,17 +196,23 @@
         var sections = $$('.policy-section[id]');
         if (sections.length === 0) return;
 
-        var items = sections.map(function (sec) {
-            var h2 = sec.querySelector('h2');
-            if (!h2) return '';
-            var label = h2.textContent.trim();
-            return '<li><a href="#' + sec.id + '">' + escapeHtml(label) + '</a></li>';
-        }).filter(Boolean).join('');
+        // The pages ship this list pre-rendered (a deferred script that fills an
+        // empty aside after first paint pushed the article down on phones). Build
+        // it only for a page that does not; tests/legal-toc-prerendered.test.js
+        // keeps the shipped markup in step with the sections.
+        if (!host.querySelector('.legal-toc__list')) {
+            var items = sections.map(function (sec) {
+                var h2 = sec.querySelector('h2');
+                if (!h2) return '';
+                var label = h2.textContent.trim();
+                return '<li><a href="#' + sec.id + '">' + escapeHtml(label) + '</a></li>';
+            }).filter(Boolean).join('');
 
-        host.innerHTML = '<nav aria-label="On this page" class="legal-toc__nav">'
-            + '<p class="legal-toc__heading">On this page</p>'
-            + '<ol class="legal-toc__list">' + items + '</ol>'
-            + '</nav>';
+            host.innerHTML = '<nav aria-label="On this page" class="legal-toc__nav">'
+                + '<p class="legal-toc__heading">On this page</p>'
+                + '<ol class="legal-toc__list">' + items + '</ol>'
+                + '</nav>';
+        }
 
         // Smooth scroll without losing the URL fragment for deep-linking.
         host.addEventListener('click', function (e) {
