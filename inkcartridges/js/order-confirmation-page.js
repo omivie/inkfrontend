@@ -145,7 +145,10 @@
             // changed hands, so no ad platform hears "purchase" (the backend
             // skips the GA4 purchase and the Ads upload for it too). The
             // first-party funnel below still records the completed order.
+            // A test order (is_test_order / testMode, CLAUDE.md 14.1) is not a sale
+            // either: the backend already withholds it from GA4 and the Ads upload.
             const paidNothing = Number(order.total) === 0
+                || order.is_test_order === true || !!order.testMode
                 || (order.paymentMethod || this.detectedPaymentMethod) === 'points';
             if (!paidNothing && typeof gtag === 'function') {
                 const conversion = {

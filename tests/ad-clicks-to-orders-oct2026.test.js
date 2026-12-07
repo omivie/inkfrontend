@@ -504,3 +504,15 @@ test('§4 copy never promises what we cannot do', () => {
     const block = stripComments(blockAfter(read('js/cart.js'), 'const GuestCartEmail = {'));
     assert.doesNotMatch(block, /guarantee|never miss|free gift|discount/i);
 });
+
+test('§7 a test order (is_test_order / testMode) sends no Ads conversion, no remarketing purchase, no UET purchase', () => {
+    for (const flag of [{ is_test_order: true }, { testMode: true }]) {
+        const order = { orderNumber: 'T2026120701', total: 0.5, items: [{ sku: 'TEST-1', quantity: 1 }], ...flag };
+        const { calls } = runMarkConversion(order);
+        assert.equal(calls.length, 0, JSON.stringify(calls));
+    }
+    // UET and Meta sit behind the same guard as the Ads conversion.
+    const src = read('js/order-confirmation-page.js');
+    assert.match(src, /const paidNothing = Number\(order\.total\) === 0\s*\|\| order\.is_test_order === true \|\| !!order\.testMode/);
+    assert.match(src, /if \(!paidNothing && typeof UetTag !== 'undefined'\)/);
+});
