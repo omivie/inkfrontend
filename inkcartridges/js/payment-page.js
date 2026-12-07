@@ -1364,12 +1364,9 @@
                 // If duplicate is from a different payment method (e.g. cancelled PayPal),
                 // cancel it and ask the user to retry with a fresh Stripe order
                 if (dupPaymentMethod && dupPaymentMethod !== 'stripe') {
-                    try {
-                        await API.cancelOrder(dupOrderNumber);
-                        DebugLog.log('Cancelled stale', dupPaymentMethod, 'order:', dupOrderNumber);
-                    } catch (cancelErr) {
-                        DebugLog.warn('Could not cancel stale order:', cancelErr.message);
-                    }
+                    const cancelled = await this._cancelStaleOrder(dupOrderNumber);
+                    if (cancelled === 'paid') return { status: 'navigated' };
+                    if (cancelled === 'stop') throw new Error(this.PAYPAL_UNCONFIRMED_MESSAGE);
                     throw new Error('A previous payment attempt was cleared. Please click Pay again.');
                 }
 
@@ -1395,11 +1392,9 @@
                         DebugLog.warn('Could not verify duplicate order status:', e.message);
                     }
                     // Not confirmed paid — cancel and let user retry
-                    try {
-                        await API.cancelOrder(dupOrderNumber);
-                    } catch (cancelErr) {
-                        DebugLog.warn('Could not cancel ambiguous order:', cancelErr.message);
-                    }
+                    const cancelled = await this._cancelStaleOrder(dupOrderNumber);
+                    if (cancelled === 'paid') return { status: 'navigated' };
+                    if (cancelled === 'stop') throw new Error(this.PAYPAL_UNCONFIRMED_MESSAGE);
                     throw new Error('A previous payment attempt was cleared. Please click Pay again.');
                 }
 
@@ -1413,6 +1408,12 @@
             if (!orderResponse.ok) {
                 const errorCode = orderResponse.code || '';
                 const errorMsg = orderResponse.error || 'Failed to create order';
+
+                const paidOrder = this._alreadyPaidOrderNumber(orderResponse);
+                if (paidOrder) {
+                    await this._finishPayPalPaid(paidOrder);
+                    return { status: 'navigated' };
+                }
 
                 // Loyalty points balance changed between cart and pay — the points
                 // discount can no longer be honoured. Send them back to re-apply.
@@ -1448,12 +1449,9 @@
 
                     // Stale order from different payment method (e.g. cancelled PayPal) — cancel and retry
                     if (existingOrder && existingPaymentMethod && existingPaymentMethod !== 'stripe') {
-                        try {
-                            await API.cancelOrder(existingOrder);
-                            DebugLog.log('Cancelled stale', existingPaymentMethod, 'order:', existingOrder);
-                        } catch (cancelErr) {
-                            DebugLog.warn('Could not cancel stale order:', cancelErr.message);
-                        }
+                        const cancelled = await this._cancelStaleOrder(existingOrder);
+                        if (cancelled === 'paid') return { status: 'navigated' };
+                        if (cancelled === 'stop') throw new Error(this.PAYPAL_UNCONFIRMED_MESSAGE);
                         throw new Error('A previous payment attempt was cleared. Please click Pay again.');
                     }
 
@@ -1471,11 +1469,9 @@
                                 DebugLog.warn('Could not verify duplicate order status:', e.message);
                             }
                             // Not confirmed paid — cancel and let user retry
-                            try {
-                                await API.cancelOrder(existingOrder);
-                            } catch (cancelErr) {
-                                DebugLog.warn('Could not cancel ambiguous order:', cancelErr.message);
-                            }
+                            const cancelled = await this._cancelStaleOrder(existingOrder);
+                            if (cancelled === 'paid') return { status: 'navigated' };
+                            if (cancelled === 'stop') throw new Error(this.PAYPAL_UNCONFIRMED_MESSAGE);
                             throw new Error('A previous payment attempt was cleared. Please click Pay again.');
                         }
                         // payment_method is 'stripe' and no client_secret = already paid
@@ -1588,6 +1584,11 @@
             }
             const code = (res && (res.server_code || res.code)) || '';
             const details = (res && (res.details || (res.data && res.data.error && res.data.error.details))) || null;
+            // Same answer as _alreadyPaidOrderNumber, read off the locals above.
+            if (code === 'ORDER_ALREADY_PAID' && details && details.order_number) {
+                await this._finishPayPalPaid(details.order_number);
+                return { status: 'navigated' };
+            }
             const known = this.POINTS_ORDER_ERRORS[code];
             if (!known && /^PROMO_COUPON_/.test(code)) {
                 const refusal = this.orderRefusal(code, res);
@@ -2104,6 +2105,9 @@
 
         /** sessionStorage key of the PayPal order awaiting capture (item 57, ERR-376). */
         PAYPAL_PENDING_KEY: 'paypalPending',
+        // An earlier PayPal payment we could not confirm either way: never
+        // "try again", always "do not pay again if PayPal shows it as paid".
+        PAYPAL_UNCONFIRMED_MESSAGE: 'You started a PayPal payment a little earlier and we could not confirm whether it went through. If PayPal shows it as paid, do not pay again: check your email for the order confirmation, or call us on 027 474 0115. If it was not paid, press the payment button again.',
 
         /**
          * Keep the PayPal order for the capture step: in memory for the popup's
@@ -2163,7 +2167,7 @@
             if (outcome.notCaptured) return false;
             const closed = res && res.code === 'PAYPAL_CAPTURED_ORDER_NOT_OPEN';
             const err = new Error(closed ? outcome.message
-                : 'You started a PayPal payment a little earlier and we could not confirm whether it went through. If PayPal shows it as paid, do not pay again: check your email for the order confirmation, or call us on 027 474 0115. If it was not paid, press the payment button again.');
+                : this.PAYPAL_UNCONFIRMED_MESSAGE);
             err.actions = closed ? outcome.actions : [];
             throw err;
         },
@@ -2191,6 +2195,53 @@
             if (outcome.notCaptured) this.showError(ordinaryMessage);
             else this.showError(outcome.message, outcome.actions, 'paypal');
             return 'shown';
+        },
+
+        /**
+         * Cancel a stale order before a retry makes a new one. For a PayPal
+         * order the backend asks PayPal first (read-only) and refuses to
+         * cancel one PayPal has already completed, so a retry by card does not
+         * pay a second time for it. Not a guarantee: a capture still in flight
+         * at PayPal when it is asked can land after the cancel (the backend
+         * logs that for a manual refund).
+         *   409 ORDER_ALREADY_PAID    → that order IS paid (the backend has
+         *                               recorded it): the confirmation page,
+         *                               same as any paid PayPal order → 'paid'
+         *   503 PAYPAL_STATUS_UNKNOWN → PayPal could not be asked; the order
+         *                               was NOT cancelled → 'stop': no retry,
+         *                               no new order, "do not pay again"
+         *                               (PAYPAL_UNCONFIRMED_MESSAGE)
+         *   anything else (cancelled, already gone, a network error) → 'cancelled',
+         *   carry on exactly as before.
+         */
+        async _cancelStaleOrder(orderNumber) {
+            let res = null;
+            try {
+                res = await API.cancelOrder(orderNumber);
+            } catch (cancelErr) {
+                DebugLog.warn('Could not cancel stale order:', cancelErr && cancelErr.message);
+                return 'cancelled';
+            }
+            if (res && res.code === 'ORDER_ALREADY_PAID') {
+                await this._finishPayPalPaid(orderNumber);
+                return 'paid';
+            }
+            if (res && res.code === 'PAYPAL_STATUS_UNKNOWN') return 'stop';
+            DebugLog.log('Cancelled stale order:', orderNumber);
+            return 'cancelled';
+        },
+
+        /**
+         * 409 ORDER_ALREADY_PAID from POST /api/orders: before the replay let
+         * this cart's earlier PayPal order go, the backend asked PayPal and
+         * found it already paid (and recorded it). Its order number, or null.
+         * Every order path sends the buyer to its confirmation: a next press
+         * would walk past the paid order and charge a second time.
+         */
+        _alreadyPaidOrderNumber(res) {
+            if (!res || res.code !== 'ORDER_ALREADY_PAID') return null;
+            const details = res.details || (res.data && res.data.error && res.data.error.details) || null;
+            return (details && details.order_number) || null;
         },
 
         /** A captured PayPal order: clear the cart and go to the confirmation page. */
@@ -2323,6 +2374,14 @@
                     if (!response.ok) {
                         const errorCode = response.code || '';
                         DebugLog.error('[PayPal] API returned error:', errorCode, response.error);
+                        // Already paid: the confirmation page is loading. Abort
+                        // this PayPal window and keep onError quiet.
+                        const paidOrder = self._alreadyPaidOrderNumber(response);
+                        if (paidOrder) {
+                            await self._finishPayPalPaid(paidOrder);
+                            self._refusalShown = true;
+                            throw new Error('Your earlier payment for this order went through.');
+                        }
                         if (typeof AdminOnlyRefusal !== 'undefined' && AdminOnlyRefusal.is(response)) {
                             // ERR-246 — terminal, same as the Stripe path above.
                             throw new Error(AdminOnlyRefusal.text(response));
@@ -2367,11 +2426,17 @@
                     // Stale duplicate (cancelled or missing paypal_order_id) — cancel and retry
                     if (data.is_duplicate && !data.paypal_order_id) {
                         DebugLog.log('[PayPal] Stale duplicate order (status:', data.status, ') — cancelling and retrying...');
-                        try {
-                            await API.cancelOrder(data.order_number);
-                            DebugLog.log('[PayPal] Cancelled stale order:', data.order_number);
-                        } catch (cancelErr) {
-                            DebugLog.warn('[PayPal] Could not cancel stale order:', cancelErr.message);
+                        // Paid after all: the confirmation page is loading; abort
+                        // this PayPal window rather than open a second order.
+                        // Unknown: no retry, no second order, "do not pay again".
+                        // Either way say it here and keep onError quiet, or it
+                        // shows "use a different payment method" on top.
+                        const cancelled = await self._cancelStaleOrder(data.order_number);
+                        if (cancelled === 'paid' || cancelled === 'stop') {
+                            const msg = cancelled === 'paid' ? 'Your earlier payment for this order went through.' : self.PAYPAL_UNCONFIRMED_MESSAGE;
+                            self.showError(msg, [], 'paypal');
+                            self._refusalShown = true;
+                            throw new Error(msg);
                         }
                         // Retry with a fresh idempotency key
                         orderPayload.idempotency_key = await self.getIdempotencyKey('paypal-retry-' + Date.now());
