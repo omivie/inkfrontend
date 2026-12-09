@@ -42,9 +42,11 @@ test('§3: the invoice list moved into slot 4 and every slot still lines up', ()
   assert.match(DASH, /refundRows: wholeList\(val\(13\)/);
   assert.match(DASH, /funnel: val\(12\)/);
   assert.match(DASH, /sTraffic: normalizeSeries\(val\(11\)\)/);
-  // exactly 14 promises (0..13)
+  // slot 14 = product diagnostics, the "Products missing information" card (owner 2026-12-09)
+  assert.match(DASH, /productDiag: val\(14\)/);
+  // exactly 15 promises (0..14)
   const list = DASH.slice(DASH.indexOf('const promises = ['), DASH.indexOf('const results = await Promise.allSettled(promises);'));
-  assert.equal((list.match(/^\s{4}AdminAPI\./gm) || []).length, 14);
+  assert.equal((list.match(/^\s{4}AdminAPI\./gm) || []).length, 15);
 });
 
 test('§2: the refund-rate comment says kpi now uses the same definition', () => {

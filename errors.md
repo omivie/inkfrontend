@@ -40,6 +40,23 @@ since `.claude/` is gitignored and absent in a fresh clone — that ERR-126+ app
 describing the same incident.
 
 ---
+## ERR-419 — Owner's catalogue emails (5-7 Dec): no Brother belts on toner pages, four belts and a pigment LC436XL range missing, three TN233 printers with no toners, CLC77KCMY dearer than its XL pack — **CODE DONE, DATA NOT WRITTEN (backend PR + script waiting for DB key and owner go)** (2026-12-09)
+
+**Context.** Three emails from the owner. (1) "Transfer belts for Brother Color printers": a toner-code to BU-belt table, plus "MFC-L3745cdw and MFC-L3750cdw have no toners listed" and the printers for TN441/443/446/449. (2) "Pigmented LC436 Ink Range": a pigment compatible LC436XL range on the LC436 code page, with a paragraph setting it apart from the dye compatibles. (3) "Can you remove CLC77KCMY": $25.49, dearer than CLC77XLKCMY at $21.49. User 2026-12-09: add the missing belts and show belts on toner pages; add the pigment range for admins only (stock coming from China, no prices yet) and flag every product without information on the dashboard; link Trevor's list plus HL-L3270CDW and TN449 on HL-L9310CDW.
+
+**Measured (2026-12-09, read-only GETs on api.inkcartridges.co.nz).** Brother belts on sale: GBU223CL and GBU800CL only. MFC-L3745CDW, MFC-L3750CDW and HL-L3270CDW: only GBU223CL + GWT223CL, 0 toners. TN449 on MFC-L9570CDW only (Trevor lists HL-L9310CDW too). TN446 is also linked to HL-L8360CDW and MFC-L8900CDW, which Trevor's list leaves out; left as is (Brother lists TN-446 for those).
+
+**Causes.** Toner pages paired by printer with `drum_unit` only (`PRINTER_PAIR_TYPES`), so a belt never joined a toner code page. The dedup keys (`deduplicateCrossSourceSingles`, `deduplicatePacks`) would have treated a pigment single or pack as a duplicate of the dye one with the same code and colour and hidden the dearer one. `POST /api/admin/products/bulk-activate` turned on every inactive row, so a $0 placeholder could go on sale with one click.
+
+**Backend (branch `catalogue-trevor-dec2026`, not merged).** Toner pages take `['drum_unit','belt_unit']` as printer partners (drums page unchanged; cache key `brand-pair-printers:v2:`). A pigment marker in every dedup key. Bulk-activate skips rows with no price and lists them as `skipped_no_price`. Diagnostics returns `missing_info` (`src/utils/productMissingInfo.js`): active products with no cost, price, image or weight, and inactive products with no price; null when the read fails. Script `scripts/add-trevor-dec2026-catalogue.js` (dry run by default): pigment `CLC436XLP*` placeholders copied from the dye rows with the owner's paragraph as `description_html`; GBU229CL, GBU300CL, GBU330CL, GBU635CL placeholders linked to the printers of their toners (BU635CL part number NOT verified); the TN233/TN237/TN449 links through `linkRefusal`; CLC77KCMY inactive + pinned + `sku_redirects`/`slug_redirects` to CLC77XLKCMY. jest 745 suites / 10,671 tests pass.
+
+**Frontend.** Dashboard "Products missing information" card (`computeMissingInfoAlert`, slot 14 = `AdminAPI.getProductDiagnostics()`). A failed read, a null key or a backend without the key shows a "could not load / deploy pending" card, never "Every product is complete". `backend-reply-26nov` slot-count pin moved from 14 to 15 (intent kept: every slot still lines up). Admin APP_VERSION + `app.js?v=` restamped.
+
+**NOT done.** No data written: this machine has no Supabase service-role key. The script has only run against a fake client. The owner prices the placeholders; the description says "genuine Brother LC437" exactly as the owner wrote it. No supplier-offer lookup for the belts: the nightly genuine import would already have created them if a supplier listed them (not measured).
+
+**Not measured.** Nothing on production. The `missing_info` query and the belt pairing have not run against the live database.
+
+---
 ## ERR-418 — Six outbox notes to the backend were never sent; the backend repo is now editable from here, so the asks were closed in code and the outbox was emptied — **FIXED (backend `de26a07a` and frontend pushed 2026-12-06)** (2026-12-06)
 
 **Context.** Owner, 2026-12-06: "no more worries for giving backend documents as we now have access to the backend code and can alter it", then "read and complete all md files in outward folder and remove them". `backend-docs/outbox/` held six notes (26 Nov to 6 Dec), none sent.

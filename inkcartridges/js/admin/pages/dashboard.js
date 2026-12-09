@@ -29,7 +29,7 @@ import {
 } from '../utils/dash-charts.js';
 import {
   LOW_MARGIN_PCT, ZERO_SEARCH_MIN,
-  computeTrackingAlert, computeZeroSearchAlert, computeLowMarginAlert, alertCard, wireAlertToggles,
+  computeTrackingAlert, computeZeroSearchAlert, computeLowMarginAlert, computeMissingInfoAlert, alertCard, wireAlertToggles,
 } from '../utils/dash-alerts.js';
 import {
   adsSyncHtml, dashboardMoney, unpaidBillsInRange, unpaidBillsLine, moneyTodos, missingCostItems, refundRatePct,
@@ -258,7 +258,7 @@ async function runDashboardLoad(mySeq) {
   // The bundle needs a real grain; the 'all' bar width is FE-only (cumulative plot).
   const g = resolveGranularity();
   const dsumGrain = ['day', 'week', 'month'].includes(g) ? g : 'month';
-  // 17 requests, none of them per-order (the old "sales missing a cost" scan made ~120 GETs).
+  // 18 requests, none of them per-order (the old "sales missing a cost" scan made ~120 GETs).
   const promises = [
     AdminAPI.getDashboardBundle(rangeParams, g, signal),     // 0  all graph charts
     AdminAPI.getDashboardSummary(range, dsumGrain, signal),  // 1  money tiles + action lists (§6)
@@ -282,6 +282,7 @@ async function runDashboardLoad(mySeq) {
     // every filter it appears to accept is a decoy. The card says so on its face.
     AdminAPI.getConversionFunnel(signal),
     AdminAPI.getRefunds({}, 1, 100),                         // 13 pending refunds to-do
+    AdminAPI.getProductDiagnostics(),                        // 14 products missing information
   ];
 
   const results = await Promise.allSettled(promises);
@@ -365,6 +366,7 @@ async function runDashboardLoad(mySeq) {
     expenseRows,
     refundRows: wholeList(val(13), ['refunds', 'data', 'items']),
     invoiceRows,
+    productDiag: val(14),   // null = failed; the card says so (computeMissingInfoAlert)
     profitFills: passThrough.fills,   // ERR-404: named on the Performance card
     // Daily traffic rows for the Performance overview overlay; [] when the fetch failed or the
     // range has no data → both traffic lines omit and the card notes it (never a misleading zero).
@@ -498,6 +500,7 @@ function renderAlertsSection(d) {
   // customer requests, so the card says it could not load (even if the requests did).
   const tracking = d.trackingOrders == null ? null : computeTrackingAlert(d.trackingReq, d.trackingOrders);
   const zero = computeZeroSearchAlert(d.searchZero);
+  const missingInfo = computeMissingInfoAlert(d.productDiag);
   const lowMargin = computeLowMarginAlert(d.worstMarginSkus, d.marginBrand, d.worstMarginTruncated);
   const lowUnit = lowMargin.grain === 'brand' ? 'brands' : 'SKUs';
   const lowCount = `${lowMargin.count}${lowMargin.capped ? '+' : ''}`;
@@ -521,6 +524,11 @@ function renderAlertsSection(d) {
       `${lowUnit} under ${LOW_MARGIN_PCT}% net margin — reprice or drop`, lowMargin.items, lowMargin.count > 0 ? 'warning' : null, 'None under threshold', span),
     alertCard('Zero-result searches', zero.count,
       `searches with ≥${ZERO_SEARCH_MIN} hits returning nothing — add products/synonyms`, zero.items, zero.count > 0 ? 'warning' : null, 'No high-volume misses', span),
+    missingInfo.error
+      ? failCard('Products missing information', missingInfo.error, 12)
+      : alertCard('Products missing information', `${missingInfo.count}${missingInfo.truncated ? '+' : ''}`,
+        'live products with no cost, price, image or weight, and hidden new products waiting for a price — fill them in before they go on sale',
+        missingInfo.items, missingInfo.count > 0 ? 'warning' : null, 'Every product is complete', 12),
   ];
   // Money housekeeping, read from lists the page already has. Each list that failed says so.
   const moneyCards = [

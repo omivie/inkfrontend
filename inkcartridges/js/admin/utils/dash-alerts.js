@@ -109,6 +109,26 @@ export function computeLowMarginAlert(worstMarginSkus, marginBrand, truncated = 
   };
 }
 
+// Alert D — products missing information (owner 2026-12-09): active products with no cost,
+// price, image or weight, plus inactive placeholders with no price (new products waiting to be
+// priced, e.g. the pigment LC436XL range). Read from GET /api/admin/products/diagnostics
+// `missing_info`. Returns { count, items, truncated } or { error } — a failed read or a backend
+// that does not send the list yet is said so on the card, never shown as "nothing missing".
+export function computeMissingInfoAlert(diag) {
+  const body = diag && (diag.data ?? diag);
+  if (!body) return { error: 'the product diagnostics could not load' };
+  if (!('missing_info' in body)) return { error: 'the backend does not send this list yet (deploy pending)' };
+  const mi = body.missing_info;
+  if (!mi || typeof mi.count !== 'number' || !Array.isArray(mi.items)) return { error: 'the backend could not read the product list' };
+  const items = mi.items.map(r => ({
+    label: `${r.sku}${r.name ? ` — ${r.name}` : ''}${r.is_active === false ? ' (hidden)' : ''}`,
+    badge: (r.missing || []).join(', ') || 'check',
+    badgeCls: (r.missing || []).includes('price') ? 'admin-badge--failed' : '',
+    href: `products?search=${encodeURIComponent(r.sku)}`,
+  }));
+  return { count: mi.count, items, truncated: !!mi.truncated || mi.count > items.length };
+}
+
 // "Action needed" panel — surfaces what the owner should do today. The card itself is NOT a
 // link; each row is its own clickable link to that item's page. Shows up to ALERT_PREVIEW rows
 // and expands to the full list on demand (wireAlertToggles).
