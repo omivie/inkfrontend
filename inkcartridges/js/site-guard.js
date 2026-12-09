@@ -273,6 +273,178 @@
     });
   }
 
+  // ── Holiday closure (owner 2026-12-09) ─────────────────────────────────────
+  // The admin Settings → Holiday Closure tab stores notice_from / closes_at /
+  // reopens_at and two messages; GET /api/site/lock returns them as `closure`
+  // with the BACKEND's phase ('scheduled' | 'notice' | 'closed'), so a wrong
+  // shopper clock never opens or closes the shop. 'notice' fills the value
+  // strip (height already reserved: no layout shift); 'closed' covers the page.
+  // `?holiday-preview=notice|closed` shows either look on demand (cosmetic,
+  // for the owner to check before the day) using the saved dates, or this
+  // year's dates when none are saved.
+  const NZ = 'Pacific/Auckland';
+  const PREVIEW_DEFAULTS = {
+    closes_at: '2026-12-22T23:00:00Z',  // 12:00pm Wed 23 Dec 2026 NZDT
+    reopens_at: '2027-01-04T11:01:00Z', // 12:01am Tue 5 Jan 2027 NZDT
+    notice_message: null,
+    closed_message: null,
+  };
+
+  function nzFormat(iso, opts) {
+    return new Intl.DateTimeFormat('en-NZ', Object.assign({ timeZone: NZ }, opts)).format(new Date(iso));
+  }
+  // "12pm", "12:01am"
+  function nzTime(iso) {
+    return nzFormat(iso, { hour: 'numeric', minute: '2-digit', hour12: true })
+      .replace(':00', '').replace(/\s/g, '').toLowerCase();
+  }
+  // "Wed 23 Dec"
+  function nzShortDay(iso) {
+    return nzFormat(iso, { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
+  }
+  // "Tuesday 5 January 2027"
+  function nzLongDay(iso) {
+    return nzFormat(iso, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).replace(',', '');
+  }
+
+  function holidayNoticeText(c) {
+    const custom = typeof c.notice_message === 'string' && c.notice_message.trim();
+    if (custom) return { long: custom, short: custom };
+    return {
+      long: `Holiday break: last orders ${nzTime(c.closes_at)} ${nzShortDay(c.closes_at)}. We reopen ${nzShortDay(c.reopens_at)}.`,
+      short: `Last orders ${nzTime(c.closes_at)} ${nzShortDay(c.closes_at)} · Back ${nzShortDay(c.reopens_at)}`,
+    };
+  }
+
+  function showHolidayNotice(c) {
+    const strip = document.getElementById('value-strip');
+    const list = document.getElementById('value-strip-list');
+    if (!strip || !list) return; // checkout/payment/confirmation carry no strip
+    // ValueProps.renderStrip checks this flag and leaves the strip alone.
+    strip.dataset.holiday = '1';
+    strip.setAttribute('aria-label', 'Holiday hours');
+    const t = holidayNoticeText(c);
+    const li = document.createElement('li');
+    li.className = 'value-strip__item';
+    const long = document.createElement('span');
+    long.className = 'value-strip__long';
+    long.textContent = t.long;
+    const short = document.createElement('span');
+    short.className = 'value-strip__short';
+    short.textContent = t.short;
+    li.append(long, short);
+    list.replaceChildren(li);
+    strip.hidden = false;
+    // Not dismissible: a closure notice is short-lived, and the strip's close
+    // button would also hide the value strip for good.
+    const close = document.getElementById('value-strip-close');
+    if (close) close.hidden = true;
+  }
+
+  // Ink-colour baubles (brand cyan, magenta, yellow, black) — [x, drop, radius, colour]
+  const BAUBLES = [[70, 92, 30, '#267FB5'], [190, 138, 38, '#C71F6E'], [310, 72, 28, '#F4C430'], [430, 120, 34, '#2A2A2A'], [530, 84, 24, '#267FB5']];
+
+  function baublesSvg() {
+    const parts = BAUBLES.map(([x, y, r, fill], i) => `
+      <g class="sg-bauble" style="transform-origin:${x}px 0;animation-delay:-${i * 0.7}s">
+        <line x1="${x}" y1="0" x2="${x}" y2="${y - r - 8}" stroke="#94A3B8" stroke-width="1.5"/>
+        <rect x="${x - 7}" y="${y - r - 10}" width="14" height="10" rx="2" fill="#CBD5E1"/>
+        <circle cx="${x}" cy="${y}" r="${r}" fill="${fill}"/>
+        <path d="M${x - r} ${y} Q${x} ${y + r * 0.45} ${x + r} ${y}" stroke="#fff" stroke-opacity="0.35" stroke-width="3" fill="none"/>
+        <ellipse cx="${x - r * 0.35}" cy="${y - r * 0.4}" rx="${r * 0.22}" ry="${r * 0.13}" fill="#fff" fill-opacity="0.55" transform="rotate(-30 ${x - r * 0.35} ${y - r * 0.4})"/>
+      </g>`).join('');
+    return `<svg class="sg-h-baubles" viewBox="0 0 600 180" aria-hidden="true" focusable="false">${parts}</svg>`;
+  }
+
+  function injectHolidayStyles() {
+    if (document.getElementById('sg-holiday-styles')) return;
+    const style = document.createElement('style');
+    style.id = 'sg-holiday-styles';
+    style.textContent = `
+      #sg-holiday {
+        position: fixed; inset: 0; z-index: 999998; overflow: auto;
+        background: radial-gradient(ellipse at 50% 0%, #EAF3FA 0%, #FBF8F3 55%, #F6EFE6 100%);
+        color: #111111; text-align: center;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        padding: 0 20px 40px; box-sizing: border-box;
+        font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      }
+      #sg-holiday .sg-h-baubles { width: min(600px, 100%); height: auto; flex-shrink: 0; }
+      #sg-holiday .sg-bauble { animation: sg-sway 3.6s ease-in-out infinite alternate; }
+      @keyframes sg-sway { from { transform: rotate(-3deg); } to { transform: rotate(3deg); } }
+      #sg-holiday .sg-h-drop {
+        position: absolute; top: -12px; width: 7px; height: 10px; border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+        opacity: 0.5; animation: sg-fall linear infinite; pointer-events: none;
+      }
+      @keyframes sg-fall { to { transform: translateY(110vh); } }
+      @media (prefers-reduced-motion: reduce) {
+        #sg-holiday .sg-bauble, #sg-holiday .sg-h-drop { animation: none; }
+        #sg-holiday .sg-h-drop { display: none; }
+      }
+      #sg-holiday .sg-h-body { position: relative; max-width: 560px; }
+      #sg-holiday .sg-h-brand {
+        font-size: 14px; font-weight: 700; letter-spacing: 0.02em; color: #1A5A82; margin: 8px 0 14px;
+      }
+      #sg-holiday h1 {
+        font-size: clamp(30px, 6vw, 46px); line-height: 1.1; letter-spacing: -0.02em;
+        font-weight: 800; margin: 0 0 14px; outline: none; color: #111111;
+      }
+      #sg-holiday .sg-h-msg { font-size: 17px; line-height: 1.6; color: #334155; margin: 0 0 24px; }
+      #sg-holiday .sg-h-back {
+        display: inline-block; padding: 12px 22px; border-radius: 999px;
+        background: #111111; color: #fff; font-size: 16px; font-weight: 700;
+      }
+      #sg-holiday .sg-h-back span { color: #F4C430; }
+      #sg-holiday .sg-h-wish { font-size: 15px; color: #64748B; margin: 22px 0 0; }
+      #sg-holiday .sg-h-staff {
+        margin-top: 28px; background: none; border: 0; padding: 8px; cursor: pointer;
+        font: inherit; font-size: 12px; color: #94A3B8; text-decoration: underline;
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function showHolidayClosed(c) {
+    injectHolidayStyles();
+    const custom = typeof c.closed_message === 'string' && c.closed_message.trim();
+    const msg = custom || 'We’re taking a break over Christmas and New Year, so the shop is closed and orders are paused. Thank you for shopping with us this year.';
+    const el = document.createElement('div');
+    el.id = 'sg-holiday';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    el.setAttribute('aria-labelledby', 'sg-h-title');
+    // Keep "closed" out of Google's result snippets while the page is covered.
+    el.setAttribute('data-nosnippet', '');
+    const colours = ['#267FB5', '#C71F6E', '#F4C430', '#94A3B8'];
+    let drops = '';
+    for (let i = 0; i < 18; i++) {
+      drops += `<i class="sg-h-drop" style="left:${(i * 37 + 11) % 100}%;background:${colours[i % 4]};animation-duration:${9 + (i * 7) % 8}s;animation-delay:-${(i * 13) % 11}s"></i>`;
+    }
+    el.innerHTML = `
+      ${drops}
+      ${baublesSvg()}
+      <div class="sg-h-body">
+        <p class="sg-h-brand">InkCartridges.co.nz</p>
+        <h1 id="sg-h-title" tabindex="-1">Closed for the holidays</h1>
+        <p class="sg-h-msg"></p>
+        <p class="sg-h-back">Back <span></span></p>
+        <p class="sg-h-wish">Merry Christmas and a happy New Year from all of us.</p>
+        <button type="button" class="sg-h-staff">Staff sign in</button>
+      </div>
+    `;
+    el.querySelector('.sg-h-msg').textContent = msg;
+    el.querySelector('.sg-h-back span').textContent = nzLongDay(c.reopens_at);
+    el.querySelector('.sg-h-staff').addEventListener('click', () => {
+      el.remove();
+      document.documentElement.style.overflow = '';
+      showOverlay('Staff only: sign in to use the site while the shop is closed.');
+    });
+    document.body.appendChild(el);
+    document.documentElement.style.overflow = 'hidden';
+    el.querySelector('#sg-h-title').focus();
+    return el;
+  }
+
   async function run() {
     const path = location.pathname;
     if (path.startsWith('/admin')) return;
@@ -281,6 +453,33 @@
     // never touched here. Without supabase-js the admin check cannot run, and
     // that has always meant open.
     const lock = await getLockStatus();
+
+    const preview = new URLSearchParams(location.search).get('holiday-preview');
+    const isPreview = preview === 'notice' || preview === 'closed';
+    const closure = isPreview
+      ? Object.assign({}, PREVIEW_DEFAULTS, lock && lock.closure, { phase: preview })
+      : (lock && lock.closure);
+    if (closure && closure.phase === 'notice') showHolidayNotice(closure);
+
+    // The site lock (maintenance) wins over the holiday page.
+    if (!lock?.enabled && closure && closure.phase === 'closed') {
+      // Cover the page first, THEN look for an admin: a shopper never sees
+      // the shop flash up while the admin check runs.
+      const cover = showHolidayClosed(closure);
+      if (isPreview) return;
+      if (!window.supabase?.createClient && window.Auth && typeof window.Auth._loadSdk === 'function') {
+        try { await window.Auth._loadSdk(); } catch { /* stays covered */ }
+      }
+      const sb = window.supabase?.createClient ? initClient() : null;
+      if (sb) {
+        const { data: { session } } = await sb.auth.getSession();
+        if (await isAdminSession(session)) {
+          cover.remove();
+          document.documentElement.style.overflow = '';
+        }
+      }
+      return;
+    }
     if (!lock?.enabled) return;
 
     // Browsing pages no longer ship the SDK tag (mobile-speed fix 4): load it

@@ -3100,10 +3100,13 @@ ValueProps.renderStrip = async function () {
     const strip = document.getElementById('value-strip');
     const list = document.getElementById('value-strip-list');
     if (!strip || !list) return { ok: true, rendered: 0 };
+    // site-guard.js owns the strip while a holiday-closure notice shows.
+    if (strip.dataset.holiday) return { ok: true, rendered: 0, holiday: true };
     let dismissed = false;
     try { dismissed = localStorage.getItem(this.DISMISS_KEY) === '1'; } catch { /* storage blocked */ }
     if (dismissed) { strip.hidden = true; return { ok: true, rendered: 0, dismissed: true }; }
     const res = await this.load();
+    if (strip.dataset.holiday) return { ok: true, rendered: 0, holiday: true };
     const items = res.ok ? this.stripItems(res.data) : [];
     if (!items.length) { strip.hidden = true; return { ok: res.ok, rendered: 0 }; }
     list.innerHTML = items.map((it) =>

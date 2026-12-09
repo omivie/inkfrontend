@@ -25,12 +25,13 @@ import { Charts } from '../components/charts.js';
 
 // Cache-buster for the dynamic panel imports — matches the app.js pattern so a
 // new deploy reloads panel modules instead of serving the previous bundle.
-const SETTINGS_VERSION = '2026.06.25a';
+const SETTINGS_VERSION = '2026.12.09a';
 
 const TABS = [
   { id: 'notifications', label: 'Notifications', module: './contact-emails.js' },
   { id: 'shipping',      label: 'Shipping Rates', module: './shipping-rates.js' },
   { id: 'site-lock',     label: 'Site Lock',      module: './site-lock.js' },
+  { id: 'holiday',       label: 'Holiday Closure', module: './holiday-closure.js' },
 ];
 
 const TAB_IDS = TABS.map(t => t.id);

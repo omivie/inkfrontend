@@ -40,6 +40,19 @@ since `.claude/` is gitignored and absent in a fresh clone — that ERR-126+ app
 describing the same incident.
 
 ---
+## ERR-420 — No way to close the shop for Christmas/New Year (closed 12:00pm Wed 23 Dec 2026 to 12:01am Tue 5 Jan 2027 NZT) — **BUILT, NOT DEPLOYED (backend branch `fe-holiday-closure-dec2026` + FE working tree, waiting for owner go)** (2026-12-09)
+
+**Context.** Owner, 9 Dec: the shop closes 12pm 23 Dec and reopens 00:01 5 Jan. The whole public site closes (not "keep selling, ship later"). Set from the admin centre with start/end dates and a message, a reminder before closing, and a closed page with pictures.
+
+**Design.** One `site_settings` row, key `holiday_closure` = `{notice_from, closes_at, reopens_at, notice_message, closed_message}`. The admin tab (Settings → Holiday Closure, `js/admin/pages/holiday-closure.js`) writes it straight to Supabase, the same way as `site-lock.js`. The backend decides the phase (`src/utils/holidayClosure.js` `closureState`): `scheduled` → `notice` → `closed` → null. `GET /api/site/lock` returns it as `closure` (60s edge cache = how late a phase change lands). `POST /api/orders` answers `409 STORE_CLOSED` while closed. A failed read lets the order through and logs it. `js/site-guard.js` only renders: `notice` fills the value strip (height already reserved, no layout shift; `ValueProps.renderStrip` steps aside on `strip.dataset.holiday`), `closed` covers every public page (CMYK bauble SVG, reopen day, `data-nosnippet`; a signed-in admin gets through; "Staff sign in" opens the existing login overlay). `?holiday-preview=notice|closed` shows either look on demand.
+
+**Measured.** Backend jest: full suite run once on the branch (1 failure, `orders.test.js` duplicate-key: the new closure read took that file's queued Supabase result; fixed by mocking `readClosureState` there. That file is green at `origin/main` and green after the fix). New: `holiday-closure.test.js` (phase boundaries 11:59:59/12:00:00, 00:00:59/00:01:00), `orders-holiday-closure.test.js` (409 closed / notice passes / read error passes), `site-lock-route.test.js` updated. FE: `tests/holiday-closure-dec2026.test.js` 7/7, asset-cache-tokens 5/5. Playwright on localhost: closed page at 1366x768 and iPhone 13 (heading focused, no page errors), notice text long + short. The admin tab was rendered in a harness with stubbed Supabase: validation refuses reopen-before-close, Save writes the row above.
+
+**Not measured.** Nothing on production. The live `site_settings` RLS (delete for Turn off) is unverified. The order refusal message on /payment depends on `PaymentPage.orderRefusal` showing the backend message verbatim (ERR-410). Read, not run.
+
+**Owner actions.** Merge + deploy the backend before 23 Dec. Pause Google Ads and Microsoft Ads from 12pm 23 Dec to 5 Jan.
+
+---
 ## ERR-419 — Owner's catalogue emails (5-7 Dec): no Brother belts on toner pages, four belts and a pigment LC436XL range missing, three TN233 printers with no toners, CLC77KCMY dearer than its XL pack — **CODE DONE, DATA NOT WRITTEN (backend PR + script waiting for DB key and owner go)** (2026-12-09)
 
 **Context.** Three emails from the owner. (1) "Transfer belts for Brother Color printers": a toner-code to BU-belt table, plus "MFC-L3745cdw and MFC-L3750cdw have no toners listed" and the printers for TN441/443/446/449. (2) "Pigmented LC436 Ink Range": a pigment compatible LC436XL range on the LC436 code page, with a paragraph setting it apart from the dye compatibles. (3) "Can you remove CLC77KCMY": $25.49, dearer than CLC77XLKCMY at $21.49. User 2026-12-09: add the missing belts and show belts on toner pages; add the pigment range for admins only (stock coming from China, no prices yet) and flag every product without information on the dashboard; link Trevor's list plus HL-L3270CDW and TN449 on HL-L9310CDW.
