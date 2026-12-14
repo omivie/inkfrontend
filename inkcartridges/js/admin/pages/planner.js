@@ -42,6 +42,7 @@ const PRIORITIES = {
 const NOTE_COLORS = ['yellow', 'pink', 'blue', 'green', 'purple', 'gray'];
 
 const DOW_MON = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const LAST_DAY_KEY = 'admin:planner:last-day';
 
 // ---- Module state ----
 
@@ -650,6 +651,8 @@ function confirmDeleteNote(id, regionEl) {
 
 function renderAll() {
   if (!_container) return;
+  // Every day change ends in renderAll, so this is the one writer of the remembered day.
+  try { localStorage.setItem(LAST_DAY_KEY, _selectedDate); } catch (_) { /* private mode: opens on today */ }
   const q = (sel) => _container.querySelector(sel);
   const topbar = q('[data-region="topbar"]');
   if (topbar) renderTopBar(topbar);
@@ -938,8 +941,12 @@ export default {
 
   async init(container) {
     _container    = container;
-    _anchorDate   = new Date();
-    _selectedDate = isoDate(new Date());
+    // Open on the day the owner was last on (owner 2026-12-06), today when none is stored.
+    let last = null;
+    try { last = localStorage.getItem(LAST_DAY_KEY); } catch (_) { /* opens on today */ }
+    const lastOk = /^\d{4}-\d{2}-\d{2}$/.test(last || '') && !isNaN(parseLocalDate(last));
+    _selectedDate = lastOk ? last : isoDate(new Date());
+    _anchorDate   = lastOk ? parseLocalDate(last) : new Date();
     _myOwner      = resolveMyOwner();
     FilterState.setVisibleFilters([]);
     FilterState.showBar(false);
