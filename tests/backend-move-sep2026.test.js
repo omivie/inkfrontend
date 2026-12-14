@@ -142,7 +142,8 @@ test('§4a every failure reads as UNLOCKED (fail-open, as the Supabase read was)
 test('§4a PRESERVED (green before this change too): unlocked or no supabase-js ⇒ open; locked ⇒ overlay', async () => {
     const run = guardFn('run');
     const ctx = (lock, supabase) => ({
-        location: { pathname: '/shop' },
+        location: { pathname: '/shop', search: '' },
+        URLSearchParams, // run() reads ?holiday-preview (ERR-420)
         window: supabase ? { supabase } : {},
         getLockStatus: async () => lock,
         initClient: () => { throw new Error('initClient must not run'); },
@@ -158,7 +159,8 @@ test('§4a PRESERVED (green before this change too): unlocked or no supabase-js 
     // Locked with supabase-js and no admin session: the overlay shows.
     let shown = null;
     const locked = {
-        location: { pathname: '/shop' },
+        location: { pathname: '/shop', search: '' },
+        URLSearchParams, // run() reads ?holiday-preview (ERR-420)
         window: { supabase: { createClient() {} } },
         getLockStatus: async () => ({ enabled: true, message: 'Back soon' }),
         initClient: () => ({ auth: { getSession: async () => ({ data: { session: null } }) } }),

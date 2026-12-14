@@ -332,13 +332,77 @@
     const short = document.createElement('span');
     short.className = 'value-strip__short';
     short.textContent = t.short;
-    li.append(long, short);
+    // Decoration only: white reindeer + bells on a red, lightly snowy strip.
+    const deco = (cls, svg) => {
+      const s = document.createElement('span');
+      s.className = `sg-hs-deco ${cls}`;
+      s.setAttribute('aria-hidden', 'true');
+      s.innerHTML = svg;
+      return s;
+    };
+    li.append(deco('sg-hs-deer', REINDEER_SVG + REINDEER_SVG), long, short, deco('sg-hs-bells', BELLS_SVG));
     list.replaceChildren(li);
+    injectHolidayStripStyles();
+    strip.classList.add('sg-holiday-strip');
     strip.hidden = false;
     // Not dismissible: a closure notice is short-lived, and the strip's close
     // button would also hide the value strip for good.
     const close = document.getElementById('value-strip-close');
     if (close) close.hidden = true;
+  }
+
+  // Leaping reindeer, facing right (drawn in currentColor).
+  const REINDEER_SVG = `<svg class="sg-hs-reindeer" viewBox="0 0 40 28" focusable="false"><g fill="currentColor" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+    <ellipse cx="18" cy="15" rx="9" ry="4.2" stroke="none"/>
+    <path d="M24.5 13.5 L29 7.5" stroke-width="4" fill="none"/>
+    <ellipse cx="31" cy="7" rx="3.4" ry="2.4" stroke="none"/>
+    <ellipse cx="34.2" cy="8" rx="2" ry="1.4" stroke="none"/>
+    <path d="M29.6 5.2 L27.4 3.6" stroke-width="1.6" fill="none"/>
+    <path d="M30.6 5 L29.6 0.8 M30 2.8 L27.6 1.6 M31.8 5 L33.4 1 M32.6 3 L35 2.2" stroke-width="1.1" fill="none"/>
+    <path d="M24 17.5 L29.5 20.5 M22.5 18.5 L27 24 M12.5 17.5 L6.5 20.5 M14 18.6 L9.5 24.5" stroke-width="2" fill="none"/>
+    <path d="M9.6 13 L7 11" stroke-width="2.2" fill="none"/>
+  </g></svg>`;
+
+  // Two crossed bells with a bow.
+  const BELL = (dx, rot) => `<g transform="translate(${dx} 0) rotate(${rot} 12 4)"><path d="M12 4 C8.6 4 6.6 6.6 6.6 10 V13.4 L4.8 16.4 H19.2 L17.4 13.4 V10 C17.4 6.6 15.4 4 12 4Z" fill="currentColor"/><circle cx="12" cy="18.2" r="1.8" fill="currentColor"/></g>`;
+  const BELLS_SVG = `<svg class="sg-hs-bell" viewBox="-8 0 40 24" focusable="false">${BELL(-5, 20)}${BELL(5, -20)}
+    <path d="M12 4 C9 1 7 1.4 7.4 3.4 C7.8 5 10.4 4.6 12 4 C13.6 4.6 16.2 5 16.6 3.4 C17 1.4 15 1 12 4Z" fill="#F4C430"/>
+    <circle cx="12" cy="4" r="1.3" fill="#F4C430"/></svg>`;
+
+  function injectHolidayStripStyles() {
+    if (document.getElementById('sg-holiday-strip-styles')) return;
+    const style = document.createElement('style');
+    style.id = 'sg-holiday-strip-styles';
+    // Same 32px height as the plain strip: the space is reserved before JS
+    // runs, so the festive look shifts nothing.
+    style.textContent = `
+      .value-strip.sg-holiday-strip {
+        color: #fff; font-weight: 600;
+        background-color: #A3122E;
+        background-image:
+          radial-gradient(circle at 20% 30%, rgba(255,255,255,.55) 0 1px, transparent 1.6px),
+          radial-gradient(circle at 70% 75%, rgba(255,255,255,.4) 0 1px, transparent 1.6px),
+          radial-gradient(circle at 45% 55%, rgba(255,255,255,.25) 0 1.4px, transparent 2px),
+          linear-gradient(90deg, #8C0F27, #B8173A 50%, #8C0F27);
+        background-size: 46px 32px, 31px 32px, 67px 32px, 100% 100%;
+        box-shadow: inset 0 2px 0 rgba(255,255,255,.18), inset 0 -2px 0 rgba(0,0,0,.12);
+      }
+      .sg-holiday-strip .value-strip__item { display: inline-flex; align-items: center; gap: 14px; }
+      .sg-hs-deco { display: inline-flex; align-items: center; gap: 2px; color: #fff; flex: 0 0 auto; }
+      .sg-hs-reindeer { width: 33px; height: 23px; }
+      .sg-hs-reindeer + .sg-hs-reindeer { width: 24px; height: 17px; opacity: .8; margin-top: 4px; }
+      .sg-hs-bell { width: 38px; height: 23px; transform-origin: 50% 0; animation: sg-hs-ring 2.4s ease-in-out infinite; }
+      @keyframes sg-hs-ring { 0%, 70%, 100% { transform: rotate(0); } 78% { transform: rotate(9deg); } 86% { transform: rotate(-7deg); } 93% { transform: rotate(3deg); } }
+      @media (prefers-reduced-motion: reduce) { .sg-hs-bell { animation: none; } }
+      @media (max-width: 767.98px) {
+        .sg-holiday-strip .value-strip__list { justify-content: center; }
+        .sg-holiday-strip .value-strip__item { gap: 8px; }
+        .sg-hs-reindeer + .sg-hs-reindeer { display: none; }
+      }
+      @media (max-width: 419.98px) { .sg-hs-deer { display: none; } }
+      @media (max-width: 359.98px) { .sg-hs-bells { display: none; } .value-strip.sg-holiday-strip { font-size: 0.75rem; } }
+    `;
+    document.head.appendChild(style);
   }
 
   // Ink-colour baubles (brand cyan, magenta, yellow, black) — [x, drop, radius, colour]
