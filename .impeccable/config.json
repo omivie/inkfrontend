@@ -275,6 +275,39 @@
         ],
         "createdAt": "2026-12-06T01:11:50.353Z",
         "reason": "Claude read the page's inline CSS on 2026-12-06: the card wraps a table whose th/td carry padding var(--spacing-4); not rendered (page needs sign-in)"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "inkcartridges/index.html"
+        ],
+        "createdAt": "2026-12-06T10:19:46.105Z",
+        "reason": "Claude measured in Chromium at 1280 wide on 2026-12-06: .faq-list has no border or background; each .faq-item text sits 19px left / 16px top from its border; static detector cannot resolve the stylesheet"
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "inkcartridges/html/index.html"
+        ],
+        "createdAt": "2026-12-06T10:19:51.317Z",
+        "reason": "Claude 2026-12-06: same .faq-list markup and stylesheet as inkcartridges/index.html, measured there at 19px/16px text inset; this twin file redirects (301) so it was not measured itself"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "inkcartridges/html/index.html"
+        ],
+        "createdAt": "2026-12-06T10:19:51.330Z",
+        "reason": "Claude 2026-12-06, read from pages.css not measured: the flagged label sits in .ink-finder__step--disabled (opacity 0.5), an inactive control, which WCAG 1.4.3 exempts; active state uses --color-text at full opacity"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "roboto",
+        "createdAt": "2026-12-06T10:19:51.342Z",
+        "reason": "Claude 2026-12-06: Roboto appears only as a system fallback in font stacks (base.css, cart-checkout.css, Stripe element in payment-page.js); no Roboto file is loaded"
       }
     ]
   }

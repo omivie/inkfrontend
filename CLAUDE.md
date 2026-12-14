@@ -34,3 +34,19 @@ repo's conventions pull the other way in three specific places, and those win:
   banner, its negative control, and its rollback are not boilerplate to trim.
 - **Report measurements, not intentions** — a shortened claim must still say what
   was measured, not what was meant.
+
+## Project facts
+
+- Stack: vanilla JS + HTML + CSS in `inkcartridges/`, no bundler. Supabase Auth, Stripe. Hosted on Vercel; backend is a separate repo (`ink-backend-zaeq.onrender.com`).
+- Run: `npm run dev` (serves `inkcartridges/` on port 3000). Build: `npm run build` (stamps asset versions). Test: `npm test`.
+- Done = `npm test` passes. Live-site probes (`npm run probe:*`, `audit:*`) are evidence, not the done check.
+- Memory and logs: `.claude/memory/` (errors, decisions, conventions, repo map, backend-fixes). Log backend bugs in `errors.md` and `backend-fixes.md`.
+
+## Never
+
+- Read or print `.env` (a secret-guard hook blocks shell access to it).
+- Compute final prices in the frontend. The backend is the source of truth.
+- Create a local HTML escape function. Use `Security.escapeHtml()` (`security.js`), also in HTML exports.
+- Duplicate the colour map. Use `ProductColors` from `utils.js`.
+- Link to `/html/login.html`. The login page is `/html/account/login.html`.
+- Deploy (`vercel --prod`), record fixtures (`--record`) or seed live carts (`--seed`) without asking.

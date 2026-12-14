@@ -15,6 +15,11 @@ Thumbs.db
 .env
 .env.local
 .env.*.local
+.env.*
+!.env.example
+*.pem
+*.key
+CLAUDE.local.md
 
 # Archive (moved files, not needed in production)
 archive/
@@ -25,6 +30,7 @@ archive/
 !.claude/skills/
 !.claude/agents/
 !.claude/settings.json
+!.claude/hooks/
 
 # Playwright MCP debug files
 .playwright-mcp/
