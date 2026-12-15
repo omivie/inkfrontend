@@ -1132,6 +1132,29 @@
     gap: var(--spacing-lg);
 }
 
+/* Crawlable printer-model list under the brand tiles (shop-page.js#_printerDirectoryHtml) */
+.brand-printer-directory {
+    margin-top: var(--spacing-xl);
+}
+
+.brand-printer-directory summary {
+    cursor: pointer;
+    font-size: 1.125rem;
+    font-weight: 600;
+}
+
+.brand-printer-directory ul {
+    columns: 3 14rem;
+    list-style: none;
+    margin: var(--spacing-md) 0 0;
+    padding: 0;
+}
+
+.brand-printer-directory li {
+    break-inside: avoid;
+    padding: 0.125rem 0;
+}
+
 @media (max-width: 1024px) {
     .categories-grid {
         grid-template-columns: repeat(3, 1fr);

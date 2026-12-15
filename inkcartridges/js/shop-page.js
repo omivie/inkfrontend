@@ -2546,6 +2546,38 @@
             });
 
             this.elements.levelCategories.hidden = false;
+            // After the tiles have painted; never awaited.
+            this._loadBrandPrinterDirectory(navVersion);
+        },
+
+        // Markup for the crawlable printer-model list; '' when there is nothing to show.
+        _printerDirectoryHtml(data) {
+            const printers = data && Array.isArray(data.printers) ? data.printers : [];
+            const brand = data && data.brand;
+            if (!printers.length || !brand || !brand.slug) return '';
+            const items = printers.filter(p => p && p.slug).map(p =>
+                `<li><a href="/shop?brand=${encodeURIComponent(brand.slug)}&amp;printer_slug=${encodeURIComponent(p.slug)}">${Security.escapeHtml(p.display_name || p.slug)}</a></li>`
+            ).join('');
+            if (!items) return '';
+            const n = Number.isFinite(data.total) ? data.total : printers.length;
+            return `<details class="brand-printer-directory"><summary>Find ${Security.escapeHtml(brand.name || brand.slug)} supplies by printer model (${n})</summary><ul>${items}</ul></details>`;
+        },
+
+        async _loadBrandPrinterDirectory(navVersion) {
+            const grid = this.elements.categoriesGrid;
+            const host = grid.parentNode;
+            host.querySelectorAll('.brand-printer-directory').forEach(n => n.remove());
+            try {
+                const res = await API.getPrinterDirectory(this.state.brand);
+                if (navVersion !== undefined && this.navigationVersion !== navVersion) return;
+                if (!res || !res.ok) return;
+                const html = this._printerDirectoryHtml(res.data);
+                if (!html) return;
+                host.querySelectorAll('.brand-printer-directory').forEach(n => n.remove());
+                grid.insertAdjacentHTML('afterend', html);
+            } catch (error) {
+                DebugLog.warn('Printer directory unavailable:', error);
+            }
         },
 
         async loadProductCodes(navVersion) {

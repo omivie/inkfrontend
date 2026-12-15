@@ -2729,6 +2729,16 @@ const API = {
     },
 
     /**
+     * Crawlable printer-model list for a brand page (same list the backend
+     * prerender gives Google). { ok, data: { brand:{name,slug}, printers:[{slug,display_name}], total } };
+     * 404 for an unknown/inactive brand.
+     * @param {string} brand - Brand slug (lower-cased + URL-encoded).
+     */
+    async getPrinterDirectory(brand) {
+        return this.getPublic('/api/printers/directory/' + encodeURIComponent(String(brand || '').toLowerCase()));
+    },
+
+    /**
      * Get compatible printers for a product
      * @param {string} sku - Product SKU
      */
