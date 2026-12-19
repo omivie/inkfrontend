@@ -48,7 +48,7 @@ test('vercel.json: no genuine-vs-compatible → "/" redirect, has static rewrite
 test('genuine-vs-compatible page title leads with the phrase and fits 60 chars', () => {
     const html = READ('html/genuine-vs-compatible.html');
     const title = html.match(/<title>([\s\S]*?)<\/title>/)[1];
-    assert.match(title, /^Genuine vs Compatible Cartridges/);
+    assert.match(title, /^Genuine vs Compatible Ink Cartridges/);
     assert.ok(title.length <= 60, `title ${title.length} chars`);
 });
 
