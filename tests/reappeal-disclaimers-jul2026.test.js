@@ -45,9 +45,11 @@ test('vercel.json: no genuine-vs-compatible → "/" redirect, has static rewrite
         'bots + humans get the same static page (anti-cloaking)');
 });
 
-test('genuine-vs-compatible page title aligned with backend canonical', () => {
+test('genuine-vs-compatible page title leads with the phrase and fits 60 chars', () => {
     const html = READ('html/genuine-vs-compatible.html');
-    assert.match(html, /<title>Genuine vs Compatible Ink Cartridges[\s\S]*What's the Difference\?[\s\S]*<\/title>/);
+    const title = html.match(/<title>([\s\S]*?)<\/title>/)[1];
+    assert.match(title, /^Genuine vs Compatible Cartridges/);
+    assert.ok(title.length <= 60, `title ${title.length} chars`);
 });
 
 test('footer: trademark / Consumer Guarantees Act disclaimer, interpolated names', () => {

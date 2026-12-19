@@ -6595,6 +6595,15 @@
             link.hidden = false;
         },
 
+        // Brand page H1 from the category counts loadCategories cached (empty/absent = unknown).
+        _brandH1() {
+            const brand = this.brandName(this.state.brand) || '';
+            const c = this.cache.products[`${this.state.brand}-category-counts-v5`] || {};
+            const ink = c.ink > 0, toner = c.toner > 0;
+            const what = ink && toner ? 'Ink & Toner Cartridges' : ink ? 'Ink Cartridges' : toner ? 'Toner Cartridges' : 'Printer Supplies';
+            return `${brand} ${what}`.trim();
+        },
+
         updateTitle() {
             // Hide product type label by default
             this.elements.productTypeLabel.hidden = true;
@@ -6663,7 +6672,7 @@
                 this.elements.yieldBanner.hidden = true;
 
                 const titles = {
-                    categories: `${this.brandName(this.state.brand) || ''} - Select a Category`,
+                    categories: this._brandH1(),
                     codes: `Select a Product Code`
                 };
 

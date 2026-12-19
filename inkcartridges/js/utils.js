@@ -3108,7 +3108,15 @@ ValueProps.renderStrip = async function () {
     const res = await this.load();
     if (strip.dataset.holiday) return { ok: true, rendered: 0, holiday: true };
     const items = res.ok ? this.stripItems(res.data) : [];
-    if (!items.length) { strip.hidden = true; return { ok: res.ok, rendered: 0 }; }
+    if (!items.length) {
+        // A FAILED read keeps the reserved box, blank: collapsing 32-44px after first paint
+        // shifted main-content (CLS 0.131 on mobile /ink-cartridges). Programmes switched off
+        // (res.ok) still collapse: that is deliberate and stable.
+        if (res.ok) strip.hidden = true;
+        else strip.classList.add('value-strip--idle');
+        return { ok: res.ok, rendered: 0 };
+    }
+    strip.classList.remove('value-strip--idle');
     list.innerHTML = items.map((it) =>
         `<li class="value-strip__item${it.wideOnly ? ' value-strip__item--wide' : ''}"><a href="${it.href}">`
         + (it.short

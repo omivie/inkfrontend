@@ -2593,6 +2593,8 @@ summary.footer-column__heading::-webkit-details-marker {
     line-height: 1.3;
 }
 .value-strip[hidden] { display: none; }
+/* Failed read: keep the reserved height (no layout shift), show nothing. */
+.value-strip--idle { background: transparent; visibility: hidden; }
 .value-strip__inner {
     display: flex;
     align-items: center;
