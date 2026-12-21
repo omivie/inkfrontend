@@ -144,6 +144,7 @@ test('§4a PRESERVED (green before this change too): unlocked or no supabase-js 
     const ctx = (lock, supabase) => ({
         location: { pathname: '/shop', search: '' },
         URLSearchParams, // run() reads ?holiday-preview (ERR-420)
+        document: { getElementById: () => null }, // run() looks for the /holiday-hours list
         window: supabase ? { supabase } : {},
         getLockStatus: async () => lock,
         initClient: () => { throw new Error('initClient must not run'); },
@@ -161,6 +162,7 @@ test('§4a PRESERVED (green before this change too): unlocked or no supabase-js 
     const locked = {
         location: { pathname: '/shop', search: '' },
         URLSearchParams, // run() reads ?holiday-preview (ERR-420)
+        document: { getElementById: () => null }, // run() looks for the /holiday-hours list
         window: { supabase: { createClient() {} } },
         getLockStatus: async () => ({ enabled: true, message: 'Back soon' }),
         initClient: () => ({ auth: { getSession: async () => ({ data: { session: null } }) } }),

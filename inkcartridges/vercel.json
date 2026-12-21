@@ -213,6 +213,7 @@
     { "source": "/privacy", "destination": "/html/privacy" },
     { "source": "/returns", "destination": "/html/returns" },
     { "source": "/shipping", "destination": "/html/shipping" },
+    { "source": "/holiday-hours", "destination": "/html/holiday-hours" },
     { "source": "/about", "destination": "/html/about" },
     { "source": "/faq", "destination": "/html/faq" },
     { "source": "/genuine-vs-compatible", "destination": "/html/genuine-vs-compatible" },

@@ -40,6 +40,16 @@ since `.claude/` is gitignored and absent in a fresh clone — that ERR-126+ app
 describing the same incident.
 
 ---
+## ERR-421 — Holiday closure had one closed window, but the shop opens Tue 29 to 12pm Thu 31 Dec 2026 — **BUILT, NOT DEPLOYED (backend branch `holiday-open-spell-dec2026` + FE working tree)** (2026-12-21)
+
+**Ask.** Owner, 21 Dec: open the three days both suppliers (Dynamic Supplies, Augmento) are open. Closed 12pm Wed 23 Dec to 12:01am Tue 29 Dec, open Tue 29 and Wed 30, open Thu 31 until 12pm, closed to 12:01am Tue 5 Jan 2027. Turn the red strip into a link to a page of dates, and list the hours on the closed page.
+
+**Fix.** `site_settings.holiday_closure` gains `periods: [{closes_at, reopens_at}]`. Backend `closureState` returns the current or next period top-level plus all `periods`; between periods the phase is `notice`; a broken or overlapping period makes the row null. Admin edits a list of periods and also writes the top-level pair as the overall span, so a backend without `periods` stays closed throughout and never opens early. `site-guard.js` `holidayDays()` builds the day-by-day list for the new noindex page `/holiday-hours` and for the closed cover. The strip is now one link with a "See holiday hours" pill.
+
+**Trap.** `tests/session-page-globals` strips quoted strings with a regex. An apostrophe inside a template literal in `site-guard.js` breaks its quote pairing, so write "could not", not "couldn't".
+
+**Files.** `inkcartridges/js/site-guard.js` · `inkcartridges/js/admin/pages/holiday-closure.js` · `inkcartridges/html/holiday-hours.html` (new) · `inkcartridges/vercel.json` · `inkcartridges/serve.json` · 51 HTML files (`?v=` only) · `tests/holiday-closure-dec2026.test.js` and 3 count/stub updates · `errors.md`.
+
 ## ERR-420 — No way to close the shop for Christmas/New Year (closed 12:00pm Wed 23 Dec 2026 to 12:01am Tue 5 Jan 2027 NZT) — **BUILT, NOT DEPLOYED (backend branch `fe-holiday-closure-dec2026` + FE working tree, waiting for owner go)** (2026-12-09)
 
 **Context.** Owner, 9 Dec: the shop closes 12pm 23 Dec and reopens 00:01 5 Jan. The whole public site closes (not "keep selling, ship later"). Set from the admin centre with start/end dates and a message, a reminder before closing, and a closed page with pictures.
