@@ -33,7 +33,24 @@ const NEW_YEAR = { phase: 'closed', ...TWO[1], periods: TWO };
 test('site-guard renders the backend phase and never computes it from the clock', () => {
   assert.match(guard, /closure\.phase === 'notice' \|\| closure\.phase === 'closed'\)\) showHolidayNotice\(closure\)/);
   assert.match(guard, /const SHIP_CUTOFF_HOUR = 12;/);
-  assert.doesNotMatch(guard, /Date\.now\(\)/, 'phase comes from the backend, not the shopper clock');
+  // The clock is read once: for the built-in dates, when the backend has none.
+  assert.strictEqual(guard.split('Date.now()').length - 1, 1);
+  assert.match(guard, /\(lock && lock\.closure\) \|\| builtInHoliday\(Date\.now\(\)\)/, 'saved dates win');
+});
+
+test('no saved dates: the owner dates in the code apply, then end by themselves', () => {
+  const dates = guard.match(/  const HOLIDAY_DATES = \{[\s\S]*?\n  \};\n/)[0];
+  const at = new Function(`${dates}${pick('builtInHoliday')}; return (iso) => builtInHoliday(Date.parse(iso));`)();
+  const is = (iso, want) => {
+    const { phase, closes_at, reopens_at, periods } = at(iso);
+    assert.deepStrictEqual({ phase, closes_at, reopens_at, periods }, want, iso);
+  };
+  is('2026-12-24T22:00:00Z', XMAS);
+  is('2026-12-28T11:00:59Z', XMAS);
+  is('2026-12-28T11:01:00Z', OPEN);
+  is('2026-12-30T22:59:59Z', OPEN);
+  is('2026-12-30T23:00:00Z', NEW_YEAR);
+  assert.strictEqual(at('2027-01-04T11:01:00Z'), null);
 });
 
 test('a holiday never covers the shop: only the maintenance lock does', () => {

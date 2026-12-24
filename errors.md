@@ -40,7 +40,7 @@ since `.claude/` is gitignored and absent in a fresh clone — that ERR-126+ app
 describing the same incident.
 
 ---
-## ERR-423 — The holiday closure locked the whole shop; the owner wants orders to stay open and customers to see their ship date — **DEPLOYED (backend PR #13 `245c4fe8` + FE `484706e6`); the owner still has to save the dates in Settings, Holiday Shipping** (2026-12-25)
+## ERR-423 — The holiday closure locked the whole shop; the owner wants orders to stay open and customers to see their ship date — **DEPLOYED (backend PR #13 `245c4fe8` + FE `484706e6`); the owner's dates are built into `site-guard.js`** (2026-12-25)
 
 **Ask.** Owner, 25 Dec: remove the holiday site lock. Orders before 12pm Tue 29 Dec ship that day, shipping runs to 12pm Thu 31 Dec, later orders ship Tue 5 Jan 2027 (in before 12pm). Keep the line under the header, but make it say "press here" and open a page with the holiday hours. This replaces the 2026-12-09 decision to cover the site (ERR-420).
 
@@ -48,9 +48,11 @@ describing the same incident.
 
 **Found while checking.** When `/api/site/value-props` fails, `ValueProps.renderStrip` adds `value-strip--idle` (`visibility: hidden`). If that ran first, the holiday line was there but invisible. `showHolidayNotice` now removes the class.
 
+**Built-in dates.** The live line waited for the owner to press Save in admin. The owner confirmed the dates and asked to push them, so `builtInHoliday()` uses `HOLIDAY_DATES` when the backend has none, and stops by itself at 12:01am Tue 5 Jan 2027. Saved dates win. Limit: clearing the dates in admin does not hide the line before then; remove the constant for that.
+
 **Order of release.** Backend first, then frontend, then the owner saves the dates. The old backend refuses orders during a saved break and does not know `periods`.
 
-**Checked.** `npm test`, backend jest, and a local browser at 320, 390, 768, 1024 and 1366 px in both phases: the line fits, no page overflow, no cover. After the deploy, the live site was read in a browser: `?holiday-preview=closed` shows the line and the ship table, with no page errors at 390 and 1366 px. **Not measured:** the live line without the preview (no dates were saved yet), the admin tab in a browser, and no real order was placed.
+**Checked.** `npm test`, backend jest, and a local browser at 320, 390, 768, 1024 and 1366 px in both phases: the line fits, no page overflow, no cover. After the deploy, the live site was read in a browser: `?holiday-preview=closed` shows the line and the ship table, with no page errors at 390 and 1366 px. **Not measured:** the admin tab in a browser, and no real order was placed.
 
 ---
 ## ERR-421 — Holiday closure had one closed window, but the shop opens Tue 29 to 12pm Thu 31 Dec 2026 — **BUILT, NOT DEPLOYED (backend branch `holiday-open-spell-dec2026` + FE working tree)** (2026-12-21)

@@ -284,9 +284,9 @@
   // Both phases fill the value strip (height already reserved: no layout
   // shift), which links to /holiday-hours; checkout carries the same line.
   // `?holiday-preview=notice|closed` shows either look on demand (cosmetic,
-  // for the owner) using the saved dates, or this year's when none are saved.
+  // for the owner). With no dates saved in admin, HOLIDAY_DATES below apply.
   const NZ = 'Pacific/Auckland';
-  const PREVIEW_DEFAULTS = {
+  const HOLIDAY_DATES = {
     closes_at: '2026-12-22T23:00:00Z',  // 12:00pm Wed 23 Dec 2026 NZDT
     reopens_at: '2026-12-28T11:01:00Z', // 12:01am Tue 29 Dec 2026 NZDT
     periods: [
@@ -296,6 +296,14 @@
     notice_message: null,
     closed_message: null,
   };
+  // The dates above, when the backend has none saved; null once they are over.
+  // ponytail: uses the shopper clock and ignores a cleared admin row; saving
+  // dates in Settings, Holiday Shipping takes over. Delete after 5 Jan 2027.
+  function builtInHoliday(now) {
+    const p = HOLIDAY_DATES.periods.find((x) => now < Date.parse(x.reopens_at));
+    if (!p) return null;
+    return Object.assign({}, HOLIDAY_DATES, p, { phase: now >= Date.parse(p.closes_at) ? 'closed' : 'notice' });
+  }
 
   function nzFormat(iso, opts) {
     return new Intl.DateTimeFormat('en-NZ', Object.assign({ timeZone: NZ }, opts)).format(new Date(iso));
@@ -588,8 +596,8 @@
     const preview = new URLSearchParams(location.search).get('holiday-preview');
     const isPreview = preview === 'notice' || preview === 'closed';
     const closure = isPreview
-      ? Object.assign({}, PREVIEW_DEFAULTS, lock && lock.closure, { phase: preview })
-      : (lock && lock.closure);
+      ? Object.assign({}, HOLIDAY_DATES, lock && lock.closure, { phase: preview })
+      : ((lock && lock.closure) || builtInHoliday(Date.now()));
     if (closure && (closure.phase === 'notice' || closure.phase === 'closed')) showHolidayNotice(closure);
     const hoursPage = document.getElementById('holiday-hours');
     if (hoursPage) showHolidayPage(hoursPage, lock, closure);
