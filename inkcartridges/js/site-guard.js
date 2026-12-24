@@ -273,20 +273,18 @@
     });
   }
 
-  // ── Holiday closure (owner 2026-12-09) ─────────────────────────────────────
-  // The admin Settings → Holiday Closure tab stores notice_from / closes_at /
-  // reopens_at and two messages; GET /api/site/lock returns them as `closure`
-  // with the BACKEND's phase ('scheduled' | 'notice' | 'closed'), so a wrong
-  // shopper clock never opens or closes the shop. 'notice' fills the value
-  // strip (height already reserved: no layout shift); 'closed' covers the page.
+  // ── Holiday shipping (owner 2026-12-25; was a full closure, 2026-12-09) ────
+  // The shop ALWAYS takes orders over the holidays. This only tells shoppers
+  // when their order ships. The admin Settings → Holiday Shipping tab stores
+  // notice_from and the breaks (`periods`: closes_at / reopens_at); GET
+  // /api/site/lock returns them as `closure` with the BACKEND's phase
+  // ('scheduled' | 'notice' | 'closed'), so a wrong shopper clock never picks
+  // the wrong ship day. 'closed' means "not shipping today", nothing more.
+  // closes_at / reopens_at on `closure` are the CURRENT (or next) break's.
+  // Both phases fill the value strip (height already reserved: no layout
+  // shift), which links to /holiday-hours; checkout carries the same line.
   // `?holiday-preview=notice|closed` shows either look on demand (cosmetic,
-  // for the owner to check before the day) using the saved dates, or this
-  // year's dates when none are saved.
-  // Several closed periods (owner 2026-12-21: open Tue 29 – 12pm Thu 31 Dec):
-  // `closure.periods` lists them all; closes_at / reopens_at are the CURRENT
-  // (or next) period's, so the notice and "Back ..." always name the next
-  // change. The strip links to /holiday-hours, which lists every day
-  // (holidayDays) from the same backend answer; the closed page lists it too.
+  // for the owner) using the saved dates, or this year's when none are saved.
   const NZ = 'Pacific/Auckland';
   const PREVIEW_DEFAULTS = {
     closes_at: '2026-12-22T23:00:00Z',  // 12:00pm Wed 23 Dec 2026 NZDT
@@ -316,12 +314,62 @@
     return nzFormat(iso, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).replace(',', '');
   }
 
+  // Orders placed before this NZ hour on a shipping day go out that day.
+  const SHIP_CUTOFF_HOUR = 12;
+  // The cutoff instant on an NZ calendar day. Midnight UTC is 12pm or 1pm in
+  // NZ, so step back by the difference (right in summer and winter time).
+  function shipCutoff(key) {
+    const t = Date.parse(`${key}T00:00:00Z`);
+    return t - (Number(nzFormat(t, { hour: '2-digit', hourCycle: 'h23' })) - SHIP_CUTOFF_HOUR) * 3600e3;
+  }
+  // Every shipping day from now to the end of the last break, as cutoff
+  // instants (ms). No clock needed: while not shipping, the list starts at
+  // reopens_at; otherwise at the last reopening before closes_at, or at the
+  // last shipping day before the first break. Weekends never ship.
+  function holidayShipDays(c) {
+    const DAY = 24 * 3600e3;
+    const ps = (c.periods || [c]).map((p) => [Date.parse(p.closes_at), Date.parse(p.reopens_at)])
+      .filter(([a, b]) => a < b).sort((x, y) => x[0] - y[0]);
+    if (!ps.length) return [];
+    const closes = Date.parse(c.closes_at);
+    const cutoffIfShips = (t) => {
+      const cut = shipCutoff(nzKey(t));
+      const weekend = ['Sat', 'Sun'].includes(nzFormat(cut, { weekday: 'short' }));
+      return weekend || ps.some(([a, b]) => cut > a && cut < b) ? null : cut;
+    };
+    let t;
+    if (c.phase === 'closed') t = Date.parse(c.reopens_at);
+    else {
+      const earlier = ps.filter(([, b]) => b < closes).pop();
+      t = earlier ? earlier[1] : closes;
+      for (let i = 0; !earlier && i < 7 && !cutoffIfShips(t); i++) t -= DAY;
+    }
+    const last = nzKey(ps[ps.length - 1][1]);
+    const days = [];
+    for (let i = 0; i < 60; i++, t += DAY) {
+      const cut = cutoffIfShips(t);
+      if (cut) days.push(cut);
+      if (cut && nzKey(t) >= last) break;
+    }
+    return days;
+  }
+  // { by, ships }: order before `by` to ship before the break (null while not
+  // shipping), else the order ships on `ships`.
+  function holidayNext(c) {
+    const days = holidayShipDays(c);
+    const closes = Date.parse(c.closes_at);
+    const by = c.phase === 'closed' ? null : (days.filter((d) => d <= closes).pop() || null);
+    return { by, ships: days.find((d) => !by || d > closes) || Date.parse(c.reopens_at) };
+  }
   function holidayNoticeText(c) {
-    const custom = typeof c.notice_message === 'string' && c.notice_message.trim();
+    const saved = c.phase === 'closed' ? c.closed_message : c.notice_message;
+    const custom = typeof saved === 'string' && saved.trim();
     if (custom) return { long: custom, short: custom };
+    const { by, ships } = holidayNext(c);
+    if (!by) return { long: `We are open for orders. Order now and it ships ${nzShortDay(ships)}.`, short: `Orders ship ${nzShortDay(ships)}` };
     return {
-      long: `Holiday hours: last orders ${nzTime(c.closes_at)} ${nzShortDay(c.closes_at)}, back ${nzShortDay(c.reopens_at)}.`,
-      short: `Last orders ${nzTime(c.closes_at)} ${nzShortDay(c.closes_at)}`,
+      long: `Order before ${nzTime(by)} ${nzShortDay(by)}, or it ships ${nzShortDay(ships)}.`,
+      short: `Order by ${nzTime(by)} ${nzShortDay(by)}`,
     };
   }
 
@@ -375,46 +423,76 @@
     }));
   }
 
-  // /holiday-hours: the list, or say plainly why there is none.
+  // Shipping days → table rows [when you order, when it ships]. A gap between
+  // two shipping days says both ends, so nobody has to work it out.
+  function holidayShipRows(c) {
+    const at = (d) => `${nzTime(d)} ${nzShortDay(d)}`;
+    const days = holidayShipDays(c);
+    const rows = days.map((d, i) => {
+      const gap = i && d - days[i - 1] > 36 * 3600e3;
+      return [gap ? `After ${at(days[i - 1])}, before ${at(d)}` : `Before ${at(d)}`, nzShortDay(d)];
+    });
+    if (rows.length) rows.push([`After ${at(days[days.length - 1])}`, 'Back to normal']);
+    return rows;
+  }
+
+  // /holiday-hours: the ship dates and open days, or say plainly why not.
   function showHolidayPage(host, lock, closure) {
     const status = host.querySelector('[data-hh-status]');
-    const ul = host.querySelector('[data-hh-list]');
-    if (!status || !ul) return;
+    const details = host.querySelector('[data-hh-details]');
+    if (!status || !details) return;
     if (closure) {
-      renderHolidayDays(ul, closure);
-      status.textContent = closure.phase === 'closed'
-        ? `We are closed right now. We are back ${nzLongDay(closure.reopens_at)}.`
-        : `Last orders before the next break: ${nzTime(closure.closes_at)} ${nzLongDay(closure.closes_at)}.`;
+      host.querySelector('[data-hh-ships]').replaceChildren(...holidayShipRows(closure).map((cells) => {
+        const tr = document.createElement('tr');
+        tr.append(...cells.map((text) => {
+          const td = document.createElement('td');
+          td.textContent = text;
+          return td;
+        }));
+        return tr;
+      }));
+      renderHolidayDays(host.querySelector('[data-hh-list]'), closure);
+      details.hidden = false;
+      const { by, ships } = holidayNext(closure);
+      status.textContent = by
+        ? `We are open for orders. Order before ${nzTime(by)} ${nzLongDay(by)} to ship before our break. After that, orders ship ${nzLongDay(ships)}.`
+        : `We are open for orders. Order now and it ships ${nzLongDay(ships)}.`;
     } else {
       status.textContent = lock
-        ? 'No holiday closures are scheduled. We are open as normal.'
+        ? 'No holiday breaks are scheduled. We are open and shipping as normal.'
         : "We could not load our holiday hours just now. Please refresh the page, or contact us.";
     }
   }
 
   function showHolidayNotice(c) {
+    const t = holidayNoticeText(c);
+    // Checkout has no strip: it carries this line in the Delivery section.
+    const note = document.getElementById('holiday-ship-note');
+    if (note) {
+      note.textContent = `Holiday shipping: ${t.long}`;
+      note.hidden = false;
+    }
     const strip = document.getElementById('value-strip');
     const list = document.getElementById('value-strip-list');
     if (!strip || !list) return; // checkout/payment/confirmation carry no strip
     // ValueProps.renderStrip checks this flag and leaves the strip alone.
     strip.dataset.holiday = '1';
     strip.setAttribute('aria-label', 'Holiday hours');
-    const t = holidayNoticeText(c);
     const li = document.createElement('li');
     li.className = 'value-strip__item';
-    // The whole line is the link to the day-by-day page.
+    // The whole line is the link to the holiday hours page.
     const a = document.createElement('a');
     a.className = 'sg-hs-link';
     a.href = '/holiday-hours';
-    const cta = document.createElement('span');
-    cta.className = 'sg-hs-cta';
-    cta.textContent = 'See holiday hours';
-    const long = document.createElement('span');
-    long.className = 'value-strip__long';
-    long.textContent = t.long;
-    const short = document.createElement('span');
-    short.className = 'value-strip__short';
-    short.textContent = t.short;
+    // layout.css shows __long on wide screens and __short on phones.
+    const span = (cls, text) => {
+      const s = document.createElement('span');
+      s.className = cls;
+      s.textContent = text;
+      return s;
+    };
+    const cta = span('sg-hs-cta', '');
+    cta.append(span('value-strip__long', 'Press here for holiday hours'), span('value-strip__short', 'Press for hours'));
     // Decoration only: white reindeer + bells on a red, lightly snowy strip.
     const deco = (cls, svg) => {
       const s = document.createElement('span');
@@ -423,13 +501,15 @@
       s.innerHTML = svg;
       return s;
     };
-    a.append(deco('sg-hs-deer', REINDEER_SVG + REINDEER_SVG), long, short, cta, deco('sg-hs-bells', BELLS_SVG));
+    a.append(deco('sg-hs-deer', REINDEER_SVG + REINDEER_SVG), span('value-strip__long', t.long), span('value-strip__short', t.short), cta, deco('sg-hs-bells', BELLS_SVG));
     li.append(a);
     list.replaceChildren(li);
     injectHolidayStripStyles();
     strip.classList.add('sg-holiday-strip');
+    // A failed value-props read may have blanked the strip first (visibility).
+    strip.classList.remove('value-strip--idle');
     strip.hidden = false;
-    // Not dismissible: a closure notice is short-lived, and the strip's close
+    // Not dismissible: a holiday notice is short-lived, and the strip's close
     // button would also hide the value strip for good.
     const close = document.getElementById('value-strip-close');
     if (close) close.hidden = true;
@@ -484,6 +564,7 @@
       .sg-hs-bell { width: 38px; height: 23px; transform-origin: 50% 0; animation: sg-hs-ring 2.4s ease-in-out infinite; }
       @keyframes sg-hs-ring { 0%, 70%, 100% { transform: rotate(0); } 78% { transform: rotate(9deg); } 86% { transform: rotate(-7deg); } 93% { transform: rotate(3deg); } }
       @media (prefers-reduced-motion: reduce) { .sg-hs-bell { animation: none; } }
+      @media (min-width: 768px) and (max-width: 1023.98px) { .sg-hs-deer { display: none; } }
       @media (max-width: 767.98px) {
         .sg-holiday-strip .value-strip__list { justify-content: center; }
         .sg-holiday-strip .value-strip__item, .sg-holiday-strip .sg-hs-link { gap: 8px; }
@@ -493,116 +574,6 @@
       @media (max-width: 359.98px) { .sg-hs-bells { display: none; } .value-strip.sg-holiday-strip { font-size: 0.75rem; } }
     `;
     document.head.appendChild(style);
-  }
-
-  // Ink-colour baubles (brand cyan, magenta, yellow, black) — [x, drop, radius, colour]
-  const BAUBLES = [[70, 92, 30, '#267FB5'], [190, 138, 38, '#C71F6E'], [310, 72, 28, '#F4C430'], [430, 120, 34, '#2A2A2A'], [530, 84, 24, '#267FB5']];
-
-  function baublesSvg() {
-    const parts = BAUBLES.map(([x, y, r, fill], i) => `
-      <g class="sg-bauble" style="transform-origin:${x}px 0;animation-delay:-${i * 0.7}s">
-        <line x1="${x}" y1="0" x2="${x}" y2="${y - r - 8}" stroke="#94A3B8" stroke-width="1.5"/>
-        <rect x="${x - 7}" y="${y - r - 10}" width="14" height="10" rx="2" fill="#CBD5E1"/>
-        <circle cx="${x}" cy="${y}" r="${r}" fill="${fill}"/>
-        <path d="M${x - r} ${y} Q${x} ${y + r * 0.45} ${x + r} ${y}" stroke="#fff" stroke-opacity="0.35" stroke-width="3" fill="none"/>
-        <ellipse cx="${x - r * 0.35}" cy="${y - r * 0.4}" rx="${r * 0.22}" ry="${r * 0.13}" fill="#fff" fill-opacity="0.55" transform="rotate(-30 ${x - r * 0.35} ${y - r * 0.4})"/>
-      </g>`).join('');
-    return `<svg class="sg-h-baubles" viewBox="0 0 600 180" aria-hidden="true" focusable="false">${parts}</svg>`;
-  }
-
-  function injectHolidayStyles() {
-    if (document.getElementById('sg-holiday-styles')) return;
-    const style = document.createElement('style');
-    style.id = 'sg-holiday-styles';
-    style.textContent = `
-      #sg-holiday {
-        position: fixed; inset: 0; z-index: 999998; overflow: auto;
-        background: radial-gradient(ellipse at 50% 0%, #EAF3FA 0%, #FBF8F3 55%, #F6EFE6 100%);
-        color: #111111; text-align: center;
-        display: flex; flex-direction: column; align-items: center; justify-content: safe center;
-        padding: 0 20px 40px; box-sizing: border-box;
-        font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      }
-      #sg-holiday .sg-h-baubles { width: min(600px, 100%); height: auto; flex-shrink: 0; }
-      #sg-holiday .sg-bauble { animation: sg-sway 3.6s ease-in-out infinite alternate; }
-      @keyframes sg-sway { from { transform: rotate(-3deg); } to { transform: rotate(3deg); } }
-      #sg-holiday .sg-h-drop {
-        position: absolute; top: -12px; width: 7px; height: 10px; border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
-        opacity: 0.5; animation: sg-fall linear infinite; pointer-events: none;
-      }
-      @keyframes sg-fall { to { transform: translateY(110vh); } }
-      @media (prefers-reduced-motion: reduce) {
-        #sg-holiday .sg-bauble, #sg-holiday .sg-h-drop { animation: none; }
-        #sg-holiday .sg-h-drop { display: none; }
-      }
-      #sg-holiday .sg-h-body { position: relative; max-width: 560px; }
-      #sg-holiday .sg-h-brand {
-        font-size: 14px; font-weight: 700; letter-spacing: 0.02em; color: #1A5A82; margin: 8px 0 14px;
-      }
-      #sg-holiday h1 {
-        font-size: clamp(30px, 6vw, 46px); line-height: 1.1; letter-spacing: -0.02em;
-        font-weight: 800; margin: 0 0 14px; outline: none; color: #111111;
-      }
-      #sg-holiday .sg-h-msg { font-size: 17px; line-height: 1.6; color: #334155; margin: 0 0 24px; }
-      #sg-holiday .sg-h-days { list-style: none; margin: 0 auto 24px; padding: 0; max-width: 420px; text-align: left; font-size: 15px; }
-      #sg-holiday .sg-h-days li { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; border-bottom: 1px solid #E2E8F0; }
-      #sg-holiday .sg-h-days .hh-days { font-weight: 600; }
-      #sg-holiday .sg-h-days li.is-closed .hh-hours { color: #B91C1C; }
-      #sg-holiday .sg-h-back {
-        display: inline-block; padding: 12px 22px; border-radius: 999px;
-        background: #111111; color: #fff; font-size: 16px; font-weight: 700;
-      }
-      #sg-holiday .sg-h-back span { color: #F4C430; }
-      #sg-holiday .sg-h-wish { font-size: 15px; color: #64748B; margin: 22px 0 0; }
-      #sg-holiday .sg-h-staff {
-        margin-top: 28px; background: none; border: 0; padding: 8px; cursor: pointer;
-        font: inherit; font-size: 12px; color: #94A3B8; text-decoration: underline;
-      }
-    `;
-    document.head.appendChild(style);
-  }
-
-  function showHolidayClosed(c) {
-    injectHolidayStyles();
-    const custom = typeof c.closed_message === 'string' && c.closed_message.trim();
-    const msg = custom || 'We’re taking a holiday break, so the shop is closed and orders are paused. Here are our holiday hours. Thank you for shopping with us this year.';
-    const el = document.createElement('div');
-    el.id = 'sg-holiday';
-    el.setAttribute('role', 'dialog');
-    el.setAttribute('aria-modal', 'true');
-    el.setAttribute('aria-labelledby', 'sg-h-title');
-    // Keep "closed" out of Google's result snippets while the page is covered.
-    el.setAttribute('data-nosnippet', '');
-    const colours = ['#267FB5', '#C71F6E', '#F4C430', '#94A3B8'];
-    let drops = '';
-    for (let i = 0; i < 18; i++) {
-      drops += `<i class="sg-h-drop" style="left:${(i * 37 + 11) % 100}%;background:${colours[i % 4]};animation-duration:${9 + (i * 7) % 8}s;animation-delay:-${(i * 13) % 11}s"></i>`;
-    }
-    el.innerHTML = `
-      ${drops}
-      ${baublesSvg()}
-      <div class="sg-h-body">
-        <p class="sg-h-brand">InkCartridges.co.nz</p>
-        <h1 id="sg-h-title" tabindex="-1">Closed for the holidays</h1>
-        <p class="sg-h-msg"></p>
-        <ul class="sg-h-days" aria-label="Holiday hours"></ul>
-        <p class="sg-h-back">Back <span></span></p>
-        <p class="sg-h-wish">Merry Christmas and a happy New Year from all of us.</p>
-        <button type="button" class="sg-h-staff">Staff sign in</button>
-      </div>
-    `;
-    el.querySelector('.sg-h-msg').textContent = msg;
-    renderHolidayDays(el.querySelector('.sg-h-days'), c);
-    el.querySelector('.sg-h-back span').textContent = nzLongDay(c.reopens_at);
-    el.querySelector('.sg-h-staff').addEventListener('click', () => {
-      el.remove();
-      document.documentElement.style.overflow = '';
-      showOverlay('Staff only: sign in to use the site while the shop is closed.');
-    });
-    document.body.appendChild(el);
-    document.documentElement.style.overflow = 'hidden';
-    el.querySelector('#sg-h-title').focus();
-    return el;
   }
 
   async function run() {
@@ -619,29 +590,11 @@
     const closure = isPreview
       ? Object.assign({}, PREVIEW_DEFAULTS, lock && lock.closure, { phase: preview })
       : (lock && lock.closure);
-    if (closure && closure.phase === 'notice') showHolidayNotice(closure);
+    if (closure && (closure.phase === 'notice' || closure.phase === 'closed')) showHolidayNotice(closure);
     const hoursPage = document.getElementById('holiday-hours');
     if (hoursPage) showHolidayPage(hoursPage, lock, closure);
 
-    // The site lock (maintenance) wins over the holiday page.
-    if (!lock?.enabled && closure && closure.phase === 'closed') {
-      // Cover the page first, THEN look for an admin: a shopper never sees
-      // the shop flash up while the admin check runs.
-      const cover = showHolidayClosed(closure);
-      if (isPreview) return;
-      if (!window.supabase?.createClient && window.Auth && typeof window.Auth._loadSdk === 'function') {
-        try { await window.Auth._loadSdk(); } catch { /* stays covered */ }
-      }
-      const sb = window.supabase?.createClient ? initClient() : null;
-      if (sb) {
-        const { data: { session } } = await sb.auth.getSession();
-        if (await isAdminSession(session)) {
-          cover.remove();
-          document.documentElement.style.overflow = '';
-        }
-      }
-      return;
-    }
+    // Holidays never block the shop: only the maintenance lock does.
     if (!lock?.enabled) return;
 
     // Browsing pages no longer ship the SDK tag (mobile-speed fix 4): load it

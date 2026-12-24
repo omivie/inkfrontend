@@ -1,19 +1,19 @@
 /**
- * Holiday Closure — owner-only (Settings → Holiday Closure), owner 2026-12-09.
+ * Holiday Shipping — owner-only (Settings → Holiday Shipping). Was "Holiday
+ * Closure" (2026-12-09); since owner 2026-12-25 the shop ALWAYS takes orders
+ * and this only tells shoppers when their order ships.
  *
  * One `site_settings` row, key `holiday_closure`:
  *   { notice_from, periods: [{ closes_at, reopens_at }, ...], closes_at,
  *     reopens_at, notice_message, closed_message }
  * (ISO UTC instants; messages null = default wording). `periods` are the
- * closed spells (owner 2026-12-21: open Tue 29 – 12pm Thu 31 Dec between two
- * closures); the top-level closes_at / reopens_at are written as the OVERALL
- * span, so a backend that predates `periods` stays closed throughout instead
- * of opening early. Written straight to
+ * breaks: no order ships inside one. The top-level closes_at / reopens_at are
+ * the OVERALL span, for a backend that predates `periods`. Written straight to
  * Supabase like site-lock.js. The BACKEND turns it into a phase for shoppers
- * (GET /api/site/lock → `closure`), and refuses new orders while closed
- * (POST /api/orders → 409 STORE_CLOSED). js/site-guard.js renders it:
- *   notice  — a line in the value strip under the header
- *   closed  — a full-page "Closed for the holidays" screen (admins get through)
+ * (GET /api/site/lock → `closure`); js/site-guard.js renders it as a line
+ * under the header linking to /holiday-hours, and a line on checkout:
+ *   notice  — shipping now, a break is coming (notice_message)
+ *   closed  — inside a break: orders are taken and ship later (closed_message)
  * The status shown here is this browser's reading of the same rules, for
  * display only.
  */
@@ -22,8 +22,8 @@ import { Toast } from '../components/toast.js';
 
 const KEY = 'holiday_closure';
 const NZ = 'Pacific/Auckland';
-// This year's closure (owner 2026-12-09, open spell 2026-12-21): notice from
-// 10 Dec; closed 12:00pm Wed 23 Dec to 12:01am Tue 29 Dec, and 12:00pm Thu
+// This year's breaks (owner 2026-12-09, 2026-12-21): notice from 10 Dec; no
+// shipping 12:00pm Wed 23 Dec to 12:01am Tue 29 Dec, and 12:00pm Thu
 // 31 Dec to 12:01am Tue 5 Jan 2027 (NZDT, UTC+13).
 const DEFAULTS = {
   notice_from: '2026-12-09T11:00:00Z',
@@ -77,14 +77,14 @@ export function phaseAt(c, now = Date.now()) {
 
 export function validate(c) {
   const ps = periodsOf(c);
-  if (!ps.length) return 'Add at least one closed period.';
+  if (!ps.length) return 'Add at least one break.';
   for (let i = 0; i < ps.length; i++) {
-    const p = ps[i], n = ps.length > 1 ? `Closed period ${i + 1}: ` : '';
-    if (!p.closes_at || !p.reopens_at) return `${n}Set both "Close at" and "Reopen at".`;
-    if (Date.parse(p.reopens_at) <= Date.parse(p.closes_at)) return `${n}"Reopen at" must be after "Close at".`;
-    if (i > 0 && Date.parse(p.closes_at) < Date.parse(ps[i - 1].reopens_at)) return `${n}it must close after period ${i} reopens (put them in date order).`;
+    const p = ps[i], n = ps.length > 1 ? `Break ${i + 1}: ` : '';
+    if (!p.closes_at || !p.reopens_at) return `${n}Set both "Last shipping cutoff" and "Shipping starts again".`;
+    if (Date.parse(p.reopens_at) <= Date.parse(p.closes_at)) return `${n}"Shipping starts again" must be after "Last shipping cutoff".`;
+    if (i > 0 && Date.parse(p.closes_at) < Date.parse(ps[i - 1].reopens_at)) return `${n}it must start after break ${i} ends (put them in date order).`;
   }
-  if (c.notice_from && Date.parse(c.notice_from) > Date.parse(ps[0].closes_at)) return '"Show notice from" must be on or before the first "Close at".';
+  if (c.notice_from && Date.parse(c.notice_from) > Date.parse(ps[0].closes_at)) return '"Show notice from" must be on or before the first "Last shipping cutoff".';
   return null;
 }
 
@@ -95,11 +95,11 @@ function nz(iso) {
 }
 
 const STATUS = {
-  none:      ['Not scheduled', '#f1f5f9', '#475569', 'The shop is open as normal. Nothing is shown to shoppers.'],
-  scheduled: ['Scheduled', '#eff6ff', '#1d4ed8', 'The shop is open. The notice starts showing at the "Show notice from" time.'],
-  notice:    ['Notice showing', '#fffbeb', '#b45309', 'The shop is open. Shoppers see the holiday notice under the header, linking to the /holiday-hours page.'],
-  closed:    ['Shop closed', '#fef2f2', '#dc2626', 'Shoppers see the "Closed for the holidays" page and cannot order. Signed-in admins can still use the site.'],
-  ended:     ['Ended', '#f0fdf4', '#16a34a', 'The closure is over and the shop is open. You can turn it off or schedule the next one.'],
+  none:      ['Not scheduled', '#f1f5f9', '#475569', 'Orders ship as normal. Nothing is shown to shoppers.'],
+  scheduled: ['Scheduled', '#eff6ff', '#1d4ed8', 'Orders ship as normal. The notice starts showing at the "Show notice from" time.'],
+  notice:    ['Notice showing', '#fffbeb', '#b45309', 'Orders ship as normal. Shoppers see the next cutoff under the header, linking to the /holiday-hours page.'],
+  closed:    ['On a break', '#fffbeb', '#b45309', 'Shoppers can still order. The line under the header tells them the day their order ships.'],
+  ended:     ['Ended', '#f0fdf4', '#16a34a', 'The holidays are over and orders ship as normal. You can turn it off or schedule the next one.'],
 };
 
 async function load() {
@@ -108,7 +108,7 @@ async function load() {
   if (!sb) { renderError('Not signed in. Please reload the page.'); return; }
   const { data, error } = await sb.from('site_settings').select('value').eq('key', KEY).maybeSingle();
   if (!_container) return;
-  if (error) { renderError(`Could not read the holiday closure settings: ${error.message || error}`); return; }
+  if (error) { renderError(`Could not read the holiday shipping settings: ${error.message || error}`); return; }
   _saved = data?.value && data.value.closes_at ? data.value : null;
   _draft = null;
   render();
@@ -135,14 +135,14 @@ function render() {
 
   _container.innerHTML = `
     <div class="admin-page-header">
-      <h1>Holiday Closure</h1>
-      <p class="admin-page-header__sub">Close the shop over a holiday. Before closing, shoppers see a notice under the header. While closed, every shop page shows a "Closed for the holidays" page and new orders are refused. It switches on and off by itself at the times below. Changes reach shoppers within about a minute.</p>
+      <h1>Holiday Shipping</h1>
+      <p class="admin-page-header__sub">Tell shoppers when their order ships over a holiday. The shop always takes orders. A line under the header names the ship day and links to the Holiday Hours page, which lists every date. It switches on and off by itself at the times below. Changes reach shoppers within about a minute.</p>
     </div>
 
     <div class="admin-card" style="padding:var(--spacing-md);margin-bottom:var(--spacing-md);background:${bg};border:1.5px solid ${fg}33">
       <span style="display:inline-block;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:0.05em;color:${fg};border:1.5px solid ${fg}">${esc(label.toUpperCase())}</span>
       <p style="margin:10px 0 0;font-size:13px;color:var(--text-secondary)">${esc(hint)}</p>
-      ${_saved ? `<p style="margin:6px 0 0;font-size:13px">Saved: notice from <strong>${esc(nz(_saved.notice_from))}</strong>; ${periodsOf(_saved).map((p) => `closed <strong>${esc(nz(p.closes_at))}</strong> until <strong>${esc(nz(p.reopens_at))}</strong>`).join('; ')}.</p>`
+      ${_saved ? `<p style="margin:6px 0 0;font-size:13px">Saved: notice from <strong>${esc(nz(_saved.notice_from))}</strong>; ${periodsOf(_saved).map((p) => `no shipping <strong>${esc(nz(p.closes_at))}</strong> until <strong>${esc(nz(p.reopens_at))}</strong>`).join('; ')}.</p>`
                : `<p style="margin:6px 0 0;font-size:13px">Nothing saved yet. The form below is filled with this year's dates. Press Save to schedule them.</p>`}
     </div>
 
@@ -151,31 +151,32 @@ function render() {
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-bottom:16px">
         ${field('notice', 'Show notice from', c.notice_from)}
       </div>
-      <p style="font-size:13px;font-weight:600;margin:0 0 6px">Closed periods</p>
-      <p style="font-size:12px;color:var(--text-secondary);margin:0 0 10px">The shop is closed inside each period and open between them (the notice keeps showing, about the next closing).</p>
+      <p style="font-size:13px;font-weight:600;margin:0 0 6px">Breaks (no shipping)</p>
+      <p style="font-size:12px;color:var(--text-secondary);margin:0 0 10px">Orders placed inside a break ship on the day it ends (or the next weekday). Between breaks, orders ship as normal. Set the cutoff to 12pm on your last shipping day, and the restart to 12:01am on the day you ship again.</p>
       ${periodsOf(c).map((p, i, all) => `
       <div class="hc-period" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;align-items:end;margin-bottom:12px;padding:12px;border:1px solid var(--border-color,#e2e8f0);border-radius:8px">
-        ${field(`closes-${i}`, `Close at${all.length > 1 ? ` (period ${i + 1})` : ''}`, p.closes_at)}
-        ${field(`reopens-${i}`, 'Reopen at', p.reopens_at)}
-        ${all.length > 1 ? `<div><button type="button" class="admin-btn admin-btn--sm hc-remove" data-i="${i}">Remove period</button></div>` : ''}
+        ${field(`closes-${i}`, `Last shipping cutoff${all.length > 1 ? ` (break ${i + 1})` : ''}`, p.closes_at)}
+        ${field(`reopens-${i}`, 'Shipping starts again', p.reopens_at)}
+        ${all.length > 1 ? `<div><button type="button" class="admin-btn admin-btn--sm hc-remove" data-i="${i}">Remove break</button></div>` : ''}
       </div>`).join('')}
-      <button type="button" id="hc-add" class="admin-btn admin-btn--sm" style="margin-bottom:16px">+ Add closed period</button>
-      <label style="display:block;font-size:13px;font-weight:600;margin-bottom:12px">Notice text (before closing)
+      <button type="button" id="hc-add" class="admin-btn admin-btn--sm" style="margin-bottom:16px">+ Add break</button>
+      <label style="display:block;font-size:13px;font-weight:600;margin-bottom:12px">Line under the header, before a break
         <textarea id="hc-notice-msg" class="admin-input" rows="2" style="width:100%;box-sizing:border-box;margin-top:4px;font-family:inherit;font-weight:400"
-          placeholder="Leave blank for: Holiday hours: last orders 12pm Wed 23 Dec, back Tue 29 Dec. (Names the next closing; the strip links to /holiday-hours.)">${esc(c.notice_message || '')}</textarea>
+          placeholder="Leave blank for: Order before 12pm Thu 31 Dec, or it ships Tue 5 Jan. (Dates update by themselves.)">${esc(c.notice_message || '')}</textarea>
       </label>
-      <label style="display:block;font-size:13px;font-weight:600;margin-bottom:16px">Closed page message
-        <textarea id="hc-closed-msg" class="admin-input" rows="3" style="width:100%;box-sizing:border-box;margin-top:4px;font-family:inherit;font-weight:400"
-          placeholder="Leave blank for: We're taking a holiday break, so the shop is closed and orders are paused. Here are our holiday hours. Thank you for shopping with us this year. (The day-by-day hours are listed under it.)">${esc(c.closed_message || '')}</textarea>
+      <label style="display:block;font-size:13px;font-weight:600;margin-bottom:16px">Line under the header, during a break
+        <textarea id="hc-closed-msg" class="admin-input" rows="2" style="width:100%;box-sizing:border-box;margin-top:4px;font-family:inherit;font-weight:400"
+          placeholder="Leave blank for: We are open for orders. Order now and it ships Tue 29 Dec. (The date updates by itself.)">${esc(c.closed_message || '')}</textarea>
       </label>
       <p id="hc-error" role="alert" style="display:none;color:#b91c1c;font-size:13px;margin:0 0 12px"></p>
       <div style="display:flex;flex-wrap:wrap;gap:8px">
         <button id="hc-save" class="admin-btn admin-btn--primary admin-btn--sm">Save</button>
         <button id="hc-off" class="admin-btn admin-btn--sm" ${_saved ? '' : 'disabled'}>Turn off</button>
-        <a class="admin-btn admin-btn--sm" href="/?holiday-preview=notice" target="_blank" rel="noopener">Preview notice</a>
-        <a class="admin-btn admin-btn--sm" href="/?holiday-preview=closed" target="_blank" rel="noopener">Preview closed page</a>
+        <a class="admin-btn admin-btn--sm" href="/?holiday-preview=notice" target="_blank" rel="noopener">Preview before a break</a>
+        <a class="admin-btn admin-btn--sm" href="/?holiday-preview=closed" target="_blank" rel="noopener">Preview during a break</a>
+        <a class="admin-btn admin-btn--sm" href="/holiday-hours" target="_blank" rel="noopener">Open Holiday Hours page</a>
       </div>
-      <p style="font-size:12px;color:var(--text-secondary);margin:10px 0 0">Previews use the saved settings (up to a minute after Save). Remember to pause Google Ads and Microsoft Ads while the shop is closed.</p>
+      <p style="font-size:12px;color:var(--text-secondary);margin:10px 0 0">Previews use the saved settings (up to a minute after Save).</p>
     </div>
   `;
 
@@ -244,11 +245,11 @@ async function save() {
   _saved = value;
   _draft = null;
   render();
-  Toast.success('Holiday closure saved. Shoppers see it within about a minute.');
+  Toast.success('Holiday shipping saved. Shoppers see it within about a minute.');
 }
 
 async function turnOff() {
-  if (!confirm('Turn off the holiday closure? The notice and the closed page stop showing within about a minute.')) return;
+  if (!confirm('Turn off holiday shipping? The line under the header stops showing within about a minute.')) return;
   const sb = getSb();
   if (!sb) { Toast.error('Not signed in. Please reload the page.'); return; }
   const { error } = await sb.from('site_settings').delete().eq('key', KEY);
@@ -257,11 +258,11 @@ async function turnOff() {
   _saved = null;
   _draft = null;
   render();
-  Toast.success('Holiday closure turned off. Shoppers see it within about a minute.');
+  Toast.success('Holiday shipping turned off. Shoppers see it within about a minute.');
 }
 
 export default {
-  title: 'Holiday Closure',
+  title: 'Holiday Shipping',
   async init(container) {
     FilterState.showBar(false);
     _container = container;

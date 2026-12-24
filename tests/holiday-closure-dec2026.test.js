@@ -1,7 +1,8 @@
-// Holiday closure (owner 2026-12-09): closed 12:00pm Wed 23 Dec 2026 to
-// 12:01am Tue 5 Jan 2027 NZT, notice before that, all set from
-// Settings → Holiday Closure. The backend decides the phase (GET /api/site/lock
-// `closure`) and refuses orders while closed; site-guard.js only renders.
+// Holiday shipping (owner 2026-12-25; first built 2026-12-09 as a closure).
+// The shop always takes orders. Over the breaks set in Settings → Holiday
+// Shipping, a line under the header says when an order ships and links to
+// /holiday-hours. The backend decides the phase (GET /api/site/lock
+// `closure`); site-guard.js only renders.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -12,27 +13,56 @@ const JS = path.join(__dirname, '../inkcartridges/js');
 const read = (f) => fs.readFileSync(path.join(JS, f), 'utf8');
 const guard = read('site-guard.js');
 
+// Run the pure helpers out of the IIFE.
+const pick = (name) => guard.match(new RegExp(`  function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n  \\}\\n`))[0];
+const NAMES = ['nzFormat', 'nzTime', 'nzShortDay', 'nzLongDay', 'nzKey', 'shipCutoff', 'holidayShipDays', 'holidayNext', 'holidayNoticeText', 'holidayDays', 'holidayShipRows'];
+const H = new Function(`const NZ = 'Pacific/Auckland'; const SHIP_CUTOFF_HOUR = 12;${NAMES.map(pick).join('')}; return { ${NAMES.join(', ')} };`)();
+
+// Owner's dates: ship until 12pm Wed 23 Dec, again Tue 29 Dec to 12pm Thu
+// 31 Dec, then from Tue 5 Jan 2027 (NZDT, UTC+13).
+const TWO = [
+  { closes_at: '2026-12-22T23:00:00Z', reopens_at: '2026-12-28T11:01:00Z' },
+  { closes_at: '2026-12-30T23:00:00Z', reopens_at: '2027-01-04T11:01:00Z' },
+];
+// What the backend sends in each spell.
+const BEFORE = { phase: 'notice', ...TWO[0], periods: TWO };
+const XMAS = { phase: 'closed', ...TWO[0], periods: TWO };
+const OPEN = { phase: 'notice', ...TWO[1], periods: TWO };
+const NEW_YEAR = { phase: 'closed', ...TWO[1], periods: TWO };
+
 test('site-guard renders the backend phase and never computes it from the clock', () => {
-  assert.match(guard, /closure\.phase === 'notice'\) showHolidayNotice\(closure\)/);
-  assert.match(guard, /closure && closure\.phase === 'closed'\) \{/);
+  assert.match(guard, /closure\.phase === 'notice' \|\| closure\.phase === 'closed'\)\) showHolidayNotice\(closure\)/);
+  assert.match(guard, /const SHIP_CUTOFF_HOUR = 12;/);
   assert.doesNotMatch(guard, /Date\.now\(\)/, 'phase comes from the backend, not the shopper clock');
 });
 
-test('closed page covers first, then lets a verified admin through', () => {
-  const block = guard.slice(guard.indexOf("closure.phase === 'closed') {"), guard.indexOf('if (!lock?.enabled) return;'));
-  assert.ok(block.indexOf('showHolidayClosed(closure)') < block.indexOf('isAdminSession(session)'));
-  assert.match(block, /cover\.remove\(\)/);
-  assert.match(block, /if \(isPreview\) return;/, 'preview never runs the admin check');
+test('a holiday never covers the shop: only the maintenance lock does', () => {
+  assert.doesNotMatch(guard, /showHolidayClosed|sg-holiday'|Closed for the holidays|orders are paused/);
+  const run = guard.slice(guard.indexOf('async function run()'));
+  assert.strictEqual(run.split('showOverlay(').length - 1, 1);
+  assert.ok(run.indexOf('if (!lock?.enabled) return;') < run.indexOf('showOverlay('));
 });
 
-test('closed page: messages via textContent, kept out of snippets, reopen day in NZ time', () => {
-  assert.match(guard, /querySelector\('\.sg-h-msg'\)\.textContent = msg/);
-  assert.match(guard, /setAttribute\('data-nosnippet', ''\)/);
-  assert.match(guard, /const NZ = 'Pacific\/Auckland'/);
+test('ship dates: every order time in the break has one clear row', () => {
+  const rows = (c) => H.holidayShipRows(c).map((r) => r.join(' | '));
+  const tail = [
+    'After 12pm Thu 31 Dec, before 12pm Tue 5 Jan | Tue 5 Jan',
+    'After 12pm Tue 5 Jan | Back to normal',
+  ];
+  const spell = ['Before 12pm Tue 29 Dec | Tue 29 Dec', 'Before 12pm Wed 30 Dec | Wed 30 Dec', 'Before 12pm Thu 31 Dec | Thu 31 Dec'];
+  assert.deepStrictEqual(rows(XMAS), [...spell, ...tail]);
+  assert.deepStrictEqual(rows(OPEN), [...spell, ...tail]);
+  assert.deepStrictEqual(rows(NEW_YEAR), ['Before 12pm Tue 5 Jan | Tue 5 Jan', tail[1]]);
+  assert.deepStrictEqual(rows(BEFORE).slice(0, 2), ['Before 12pm Wed 23 Dec | Wed 23 Dec', 'After 12pm Wed 23 Dec, before 12pm Tue 29 Dec | Tue 29 Dec']);
+  // One break without `periods`; reopening on a Saturday ships on Monday, in
+  // winter time (UTC+12) too.
+  const winter = { phase: 'closed', closes_at: '2027-06-23T00:00:00Z', reopens_at: '2027-06-25T12:01:00Z' };
+  assert.deepStrictEqual(rows(winter), ['Before 12pm Mon 28 Jun | Mon 28 Jun', 'After 12pm Mon 28 Jun | Back to normal']);
 });
 
 test('notice owns the value strip and renderStrip steps aside', () => {
   assert.match(guard, /strip\.dataset\.holiday = '1'/);
+  assert.match(guard, /classList\.remove\('value-strip--idle'\)/, 'a failed value-props read must not leave the holiday line invisible');
   const utils = read('utils.js');
   const render = utils.slice(utils.indexOf('ValueProps.renderStrip = async function'), utils.indexOf('if (typeof window !== \'undefined\') window.ValueProps'));
   const guards = render.split('if (strip.dataset.holiday) return').length - 1;
@@ -40,23 +70,20 @@ test('notice owns the value strip and renderStrip steps aside', () => {
   assert.ok(render.lastIndexOf('if (strip.dataset.holiday) return') > render.indexOf('await this.load()'));
 });
 
-test('notice default wording for this year', async () => {
-  // Run the formatting helpers out of the IIFE.
-  const pick = (name) => guard.match(new RegExp(`  function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n  \\}\\n`))[0];
-  const src = `const NZ = 'Pacific/Auckland';${pick('nzFormat')}${pick('nzTime')}${pick('nzShortDay')}${pick('nzLongDay')}${pick('holidayNoticeText')}`;
-  const fn = new Function(`${src}; return { holidayNoticeText, nzLongDay };`)();
-  const c = { closes_at: '2026-12-22T23:00:00Z', reopens_at: '2027-01-04T11:01:00Z', notice_message: null };
-  assert.deepStrictEqual(fn.holidayNoticeText(c), {
-    long: 'Holiday hours: last orders 12pm Wed 23 Dec, back Tue 5 Jan.',
-    short: 'Last orders 12pm Wed 23 Dec',
-  });
-  assert.strictEqual(fn.nzLongDay(c.reopens_at), 'Tuesday 5 January 2027');
-  assert.deepStrictEqual(fn.holidayNoticeText({ ...c, notice_message: ' Closing soon ' }), { long: 'Closing soon', short: 'Closing soon' });
+test('line under the header: names the ship day, or the next cutoff', () => {
+  const closed = (day) => ({ long: `We are open for orders. Order now and it ships ${day}.`, short: `Orders ship ${day}` });
+  assert.deepStrictEqual(H.holidayNoticeText(XMAS), closed('Tue 29 Dec'));
+  assert.deepStrictEqual(H.holidayNoticeText(NEW_YEAR), closed('Tue 5 Jan'));
+  assert.deepStrictEqual(H.holidayNoticeText(OPEN), { long: 'Order before 12pm Thu 31 Dec, or it ships Tue 5 Jan.', short: 'Order by 12pm Thu 31 Dec' });
+  // The owner's own text wins, each in its own phase only.
+  assert.strictEqual(H.holidayNoticeText({ ...OPEN, notice_message: ' Hello ' }).long, 'Hello');
+  assert.deepStrictEqual(H.holidayNoticeText({ ...XMAS, notice_message: 'Hello' }), closed('Tue 29 Dec'));
+  assert.strictEqual(H.holidayNoticeText({ ...XMAS, closed_message: 'Hi' }).short, 'Hi');
 });
 
 test('admin tab is registered and writes the holiday_closure row', () => {
   const settings = read('admin/pages/settings.js');
-  assert.match(settings, /\{ id: 'holiday',\s+label: 'Holiday Closure', module: '\.\/holiday-closure\.js' \}/);
+  assert.match(settings, /\{ id: 'holiday',\s+label: 'Holiday Shipping', module: '\.\/holiday-closure\.js' \}/);
   const page = read('admin/pages/holiday-closure.js');
   assert.match(page, /const KEY = 'holiday_closure'/);
   assert.match(page, /from\('site_settings'\)\.upsert\(\{\s*key: KEY/);
@@ -78,23 +105,13 @@ test('admin phase + validation rules match the backend', async () => {
   assert.strictEqual(at('2027-01-04T11:01:00Z'), 'ended');
   assert.strictEqual(m.phaseAt(null), 'none');
   assert.strictEqual(m.validate(row), null);
-  assert.match(m.validate({ ...row, reopens_at: row.closes_at }), /after "Close at"/);
+  assert.match(m.validate({ ...row, reopens_at: row.closes_at }), /after "Last shipping cutoff"/);
   assert.match(m.validate({ ...row, notice_from: '2026-12-30T00:00:00Z' }), /on or before/);
   assert.strictEqual(m.fromLocalInput(m.toLocalInput(row.closes_at)), '2026-12-22T23:00:00.000Z');
 });
 
-// Open spell (owner 2026-12-21): open Tue 29 – 12pm Thu 31 Dec between two
-// closed periods. The backend sends `periods`; site-guard lists every day.
-const TWO = [
-  { closes_at: '2026-12-22T23:00:00Z', reopens_at: '2026-12-28T11:01:00Z' },
-  { closes_at: '2026-12-30T23:00:00Z', reopens_at: '2027-01-04T11:01:00Z' },
-];
-
 test('day-by-day holiday hours from the closed periods', () => {
-  const pick = (name) => guard.match(new RegExp(`  function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n  \\}\\n`))[0];
-  const src = `const NZ = 'Pacific/Auckland';${['nzFormat', 'nzTime', 'nzShortDay', 'nzKey', 'holidayDays'].map(pick).join('')}`;
-  const { holidayDays } = new Function(`${src}; return { holidayDays };`)();
-  assert.deepStrictEqual(holidayDays(TWO).map((r) => `${r.days}: ${r.hours}`), [
+  assert.deepStrictEqual(H.holidayDays(TWO).map((r) => `${r.days}: ${r.hours}`), [
     'Wed 23 Dec: Open until 12pm',
     'Thu 24 Dec – Mon 28 Dec: Closed',
     'Tue 29 Dec – Wed 30 Dec: Open',
@@ -102,17 +119,23 @@ test('day-by-day holiday hours from the closed periods', () => {
     'Fri 1 Jan – Mon 4 Jan: Closed',
     'Tue 5 Jan: Open, normal hours',
   ]);
-  assert.deepStrictEqual(holidayDays([]), []);
+  assert.deepStrictEqual(H.holidayDays([]), []);
 });
 
-test('strip links to /holiday-hours; page and closed cover list the days', () => {
+test('strip links to /holiday-hours; the page has its slots; checkout carries the line', () => {
   assert.match(guard, /a\.href = '\/holiday-hours'/);
-  assert.match(guard, /renderHolidayDays\(el\.querySelector\('\.sg-h-days'\), c\)/);
+  assert.match(guard, /Press here for holiday hours/);
+  assert.match(guard, /getElementById\('holiday-ship-note'\)/);
+  const checkout = fs.readFileSync(path.join(__dirname, '../inkcartridges/html/checkout.html'), 'utf8');
+  assert.match(checkout, /<p id="holiday-ship-note"[^>]* hidden><\/p>/);
   assert.match(guard, /closure\.periods \|\| \[closure\]/, 'old backend without periods = one period');
   const page = fs.readFileSync(path.join(__dirname, '../inkcartridges/html/holiday-hours.html'), 'utf8');
   assert.match(page, /id="holiday-hours"/);
   assert.match(page, /data-hh-status/);
+  assert.match(page, /data-hh-details hidden/);
+  assert.match(page, /data-hh-ships/);
   assert.match(page, /data-hh-list/);
+  assert.doesNotMatch(page, /cannot take orders/);
   assert.match(page, /\/js\/site-guard\.js\?v=/);
   for (const f of ['vercel.json', 'serve.json']) {
     assert.match(fs.readFileSync(path.join(__dirname, '../inkcartridges', f), 'utf8'), /"holiday-hours"|"\/holiday-hours"/);

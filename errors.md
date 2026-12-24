@@ -40,6 +40,19 @@ since `.claude/` is gitignored and absent in a fresh clone — that ERR-126+ app
 describing the same incident.
 
 ---
+## ERR-423 — The holiday closure locked the whole shop; the owner wants orders to stay open and customers to see their ship date — **BUILT, NOT DEPLOYED (backend PR #13 + FE branch `holiday-orders-open-dec2026`)** (2026-12-25)
+
+**Ask.** Owner, 25 Dec: remove the holiday site lock. Orders before 12pm Tue 29 Dec ship that day, shipping runs to 12pm Thu 31 Dec, later orders ship Tue 5 Jan 2027 (in before 12pm). Keep the line under the header, but make it say "press here" and open a page with the holiday hours. This replaces the 2026-12-09 decision to cover the site (ERR-420).
+
+**Change.** `site-guard.js`: the closed cover is deleted. The red strip shows in both phases, names the ship day and links to `/holiday-hours`. `holidayShipRows()` builds the "When your order ships" table from the saved breaks and the 12pm cutoff, and skips weekends. Checkout shows the same line under "Shipping method". Admin tab renamed to Settings, Holiday Shipping. Backend: `POST /api/orders` no longer reads the holiday row, so `STORE_CLOSED` is gone. The phase name `closed` stays in the API but now means "not shipping". The admin site-wide lockdown is a separate feature and is unchanged.
+
+**Found while checking.** When `/api/site/value-props` fails, `ValueProps.renderStrip` adds `value-strip--idle` (`visibility: hidden`). If that ran first, the holiday line was there but invisible. `showHolidayNotice` now removes the class.
+
+**Order of release.** Backend first, then frontend, then the owner saves the dates. The old backend refuses orders during a saved break and does not know `periods`.
+
+**Checked.** `npm test`, backend jest, and a local browser at 320, 390, 768, 1024 and 1366 px in both phases: the line fits, no page overflow, no cover. **Not measured:** nothing on production, and no real order was placed.
+
+---
 ## ERR-421 — Holiday closure had one closed window, but the shop opens Tue 29 to 12pm Thu 31 Dec 2026 — **BUILT, NOT DEPLOYED (backend branch `holiday-open-spell-dec2026` + FE working tree)** (2026-12-21)
 
 **Ask.** Owner, 21 Dec: open the three days both suppliers (Dynamic Supplies, Augmento) are open. Closed 12pm Wed 23 Dec to 12:01am Tue 29 Dec, open Tue 29 and Wed 30, open Thu 31 until 12pm, closed to 12:01am Tue 5 Jan 2027. Turn the red strip into a link to a page of dates, and list the hours on the closed page.

@@ -5,22 +5,26 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#267FB5">
     <meta name="color-scheme" content="light">
-    <meta name="description" content="Christmas and New Year holiday hours for InkCartridges.co.nz: the days we are open, closed, and when we are back to normal.">
+    <meta name="description" content="Christmas and New Year holiday hours for InkCartridges.co.nz: order any time, see when your order ships, and when we are back to normal.">
     <meta name="robots" content="noindex, follow">
     <link rel="canonical" href="https://www.inkcartridges.co.nz/holiday-hours">
     <link rel="alternate" hreflang="en-NZ" id="hreflang-en" href="https://www.inkcartridges.co.nz/holiday-hours">
     <link rel="alternate" hreflang="x-default" id="hreflang-default" href="https://www.inkcartridges.co.nz/holiday-hours">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="Holiday Hours | InkCartridges.co.nz">
-    <meta name="twitter:description" content="Christmas and New Year holiday hours for InkCartridges.co.nz: the days we are open, closed, and when we are back to normal.">
+    <meta name="twitter:description" content="Christmas and New Year holiday hours for InkCartridges.co.nz: order any time, see when your order ships, and when we are back to normal.">
     <meta name="twitter:image" content="https://api.inkcartridges.co.nz/og-default.png">
     <link rel="icon" type="image/png" href="/favicon.png">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <title>Holiday Hours | InkCartridges.co.nz</title>
     <style>
-        .holiday-hours__status { font-size: 1.05rem; font-weight: 600; margin: 0 0 16px; }
-        .holiday-hours__list { list-style: none; margin: 0 0 32px; padding: 0; max-width: 560px; border-top: 1px solid #E2E8F0; }
-        .holiday-hours__list li { display: flex; justify-content: space-between; gap: 16px; padding: 12px 4px; border-bottom: 1px solid #E2E8F0; font-size: 1rem; }
+        .holiday-hours__status { font-size: 1.125rem; font-weight: 600; line-height: 1.5; margin: 0 0 24px; padding: 16px 20px; max-width: 640px; background: #EAF3FA; border-left: 4px solid #267FB5; border-radius: 6px; }
+        .holiday-hours__ships { width: 100%; max-width: 640px; border-collapse: collapse; margin: 0 0 32px; font-size: 1rem; }
+        .holiday-hours__ships th, .holiday-hours__ships td { padding: 14px 8px; border-bottom: 1px solid #E2E8F0; text-align: left; vertical-align: top; }
+        .holiday-hours__ships th { font-size: 0.875rem; color: #475569; }
+        .holiday-hours__ships td:last-child { font-weight: 700; white-space: nowrap; }
+        .holiday-hours__list { list-style: none; margin: 0 0 32px; padding: 0; max-width: 640px; border-top: 1px solid #E2E8F0; }
+        .holiday-hours__list li { display: flex; justify-content: space-between; gap: 16px; padding: 12px 8px; border-bottom: 1px solid #E2E8F0; font-size: 1rem; }
         .holiday-hours__list .hh-days { font-weight: 600; }
         .holiday-hours__list li.is-closed .hh-hours { color: #B91C1C; font-weight: 600; }
     </style>
@@ -182,18 +186,31 @@
                 <header class="legal-page__hero">
                     <h1 class="legal-page__title">Holiday Hours</h1>
                     <p class="legal-page__lead">
-                        Our Christmas and New Year hours. While we are closed the shop is paused and cannot take orders.
+                        You can order any time over Christmas and New Year. This page shows when your order ships.
                     </p>
                 </header>
 
-                <!-- Filled by js/site-guard.js from the backend's closure dates (GET /api/site/lock). -->
+                <!-- Filled by js/site-guard.js from the backend's holiday dates (GET /api/site/lock). -->
                 <article class="legal-page__body holiday-hours" id="holiday-hours">
                     <p class="holiday-hours__status" data-hh-status role="status">Loading our holiday hours&hellip;</p>
-                    <ul class="holiday-hours__list" data-hh-list aria-label="Holiday hours by day"></ul>
+                    <div data-hh-details hidden>
+                        <section class="policy-section">
+                            <h2>When your order ships</h2>
+                            <table class="holiday-hours__ships">
+                                <thead><tr><th scope="col">When you order</th><th scope="col">When it ships</th></tr></thead>
+                                <tbody data-hh-ships></tbody>
+                            </table>
+                        </section>
+                        <section class="policy-section">
+                            <h2>Our open and closed days</h2>
+                            <p>The website takes orders every day, even when our team is away.</p>
+                            <ul class="holiday-hours__list" data-hh-list aria-label="Holiday hours by day"></ul>
+                        </section>
+                    </div>
                     <section class="policy-section">
-                        <h2>Orders and delivery</h2>
-                        <p>Orders placed on an open day are packed and sent as usual. Couriers are busier over the holidays, so deliveries may take a little longer than normal.</p>
-                        <p>For delivery times on a normal day, see our <a href="/shipping">Shipping &amp; Delivery Policy</a>.</p>
+                        <h2>Delivery times</h2>
+                        <p>The ship date is the day your order leaves us. The courier then needs time to deliver it. Couriers are busier over the holidays, so delivery may take a little longer than normal.</p>
+                        <p>On a normal weekday, orders placed before 12pm ship the same day. See our <a href="/shipping">Shipping &amp; Delivery Policy</a>.</p>
                     </section>
                     <section class="policy-section">
                         <h2>Questions</h2>
@@ -227,6 +244,6 @@
     <script defer src="/js/footer.js?v=d7f5af09"></script>
     <script defer src="/js/mega-nav.js?v=b842893a"></script>
     <script defer src="/js/legal-page.js?v=661193e1"></script>
-    <script defer src="/js/site-guard.js?v=2c0fe3af"></script>
+    <script defer src="/js/site-guard.js?v=91fb6f0d"></script>
 </body>
 </html>
