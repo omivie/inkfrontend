@@ -284,17 +284,20 @@ function openBulk(kind, ids = selectedIds()) {
   });
   if (!m) return;
   let previewed = null; // the exact body the preview ran on — Apply sends THAT
+  let edits = 0;        // bumped on every input: a preview that lands after an edit is stale
   const out = m.body.querySelector('#pricing-preview');
   const apply = m.footer.querySelector('[data-action="apply"]');
-  m.body.addEventListener('input', () => { previewed = null; apply.disabled = true; out.innerHTML = ''; });
+  m.body.addEventListener('input', () => { edits++; previewed = null; apply.disabled = true; out.innerHTML = ''; });
   m.footer.querySelector('[data-action="cancel"]').addEventListener('click', () => m.close());
   m.footer.querySelector('[data-action="preview"]').addEventListener('click', async (e) => {
     const built = bulkBody({ ...k.read(m.body), lock: kind !== 'clear-manual', ids });
     if (built.error) { Toast.warning(built.error); return; }
     e.target.disabled = true;
     out.innerHTML = '<p class="cc2-tiers__muted">Previewing… (nothing is saved)</p>';
+    const mine = edits;
     try {
       const res = await AdminAPI.controlCenter.pricingBulk(built.body, true);
+      if (mine !== edits) return; // inputs changed while previewing — keep Apply off
       previewed = built.body;
       out.innerHTML = bulkOutcomeHtml(res, true);
       const n = Number(res && res.affected) || 0;
@@ -513,17 +516,20 @@ function openNewRule() {
 // Shared by New rule and Turn on/off: preview (no confirm) → confirm.
 function wirePreviewApply(m, { preview, apply: save, read, applyLabel }) {
   let previewed = null;
+  let edits = 0; // a preview that lands after an edit is stale
   const out = m.body.querySelector('#pricing-preview');
   const apply = m.footer.querySelector('[data-action="apply"]');
-  m.body.addEventListener('input', () => { previewed = null; apply.disabled = true; out.innerHTML = ''; });
+  m.body.addEventListener('input', () => { edits++; previewed = null; apply.disabled = true; out.innerHTML = ''; });
   m.footer.querySelector('[data-action="cancel"]').addEventListener('click', () => m.close());
   const run = async (btn) => {
     const built = read();
     if (built.error) { Toast.warning(built.error); return; }
     if (btn) btn.disabled = true;
     out.innerHTML = '<p class="cc2-tiers__muted">Previewing… (nothing is saved)</p>';
+    const mine = edits;
     try {
       const res = await preview(built.body);
+      if (mine !== edits) return; // inputs changed while previewing — keep Apply off
       previewed = built.body;
       out.innerHTML = rulePreviewHtml(res);
       apply.disabled = false;
@@ -660,11 +666,15 @@ export default {
     _container = container;
     FilterState.showBar(false); // the global date/brand bar does not drive this page
     _filters = { search: '', brand: '', source: '', type: '', active: 'true', manual: '', cost_min: '', cost_max: '', price_min: '', price_max: '', sort: '', order: 'asc' };
+    // `#pricing?search=SKU` — the read-only reports (Margins) link here to change a price.
+    const hashQuery = (window.location.hash.split('?')[1] || '');
+    _filters.search = (new URLSearchParams(hashQuery).get('search') || '').slice(0, 100);
     _rowsById = new Map();
     _page = 1;
     _brands = (await AdminAPI.getBrands() || []).filter((b) => b && b.id && b.name).sort((a, b) => a.name.localeCompare(b.name));
     if (_container !== container) return;
     renderShell(_brands);
+    if (_filters.search) _container.querySelector('[data-f="search"]').value = _filters.search;
     _container.querySelector('.pricing-filters').addEventListener('input', onFilter);
     _container.querySelector('.pricing-filters').addEventListener('change', (e) => { if (e.target.tagName === 'SELECT') onFilter(e); });
     _container.querySelector('#pricing-selection').addEventListener('click', onClick);

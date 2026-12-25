@@ -63,7 +63,10 @@ for (const slug of ['consumables_co_nz', 'okin', 'unknown', 'internal']) {
 test('[CONTROL] listed suppliers and the create modal behave as before', () => {
   assert.equal(submittedSupplier(sourcingFieldsHtml(formGroup, { supplier: 'dsnz' })), 'dsnz');
   assert.equal(submittedSupplier(sourcingFieldsHtml(formGroup, { supplier: 'augmento' })), 'augmento');
-  assert.equal(submittedSupplier(sourcingFieldsHtml(formGroup)), '', 'new product: "— not recorded —"');
+  // ERR-424: '' became `supplier: null`, which the backend 500s on create too.
+  assert.equal(submittedSupplier(sourcingFieldsHtml(formGroup)), 'unknown', 'new product: "Unassigned"');
+  assert.doesNotMatch(sourcingFieldsHtml(formGroup), /not recorded/, 'create cannot submit an empty supplier');
+  assert.equal(submittedSupplier(sourcingFieldsHtml(formGroup, {})), '', 'edit without a supplier is not rewritten');
   assert.match(sourcingFieldsHtml(formGroup), /class="admin-select" id="edit-supplier"/);
 });
 

@@ -243,7 +243,9 @@ test('an unavailable list never reads as an all-clear (review 2026-11-26)', () =
   // dashboard-summary down ⇒ trackingOrders null ⇒ both tracking surfaces say "could not load",
   // even when the customer tracking-request list loaded (it alone would undercount).
   assert.match(DASH_ONLY, /const tracking = d\.trackingOrders == null \? null : computeTrackingAlert/);
-  assert.match(DASH_ONLY, /d\.trackingOrders == null[\s\S]{0,400}Could not load the orders awaiting tracking — this is not a zero/);
+  // The Operations "Needs tracking" list left with the chart rows (Today page, 2026-12-21); the
+  // to-do card still says it could not load.
+  assert.match(DASH_ONLY, /tracking == null\s*\? todo\(null, failCard\('Orders needing tracking', 'the list of orders awaiting tracking could not load'/);
   // An expense list cut short by its limit is "not loaded", so the to-dos never say "None found" on part of it.
   assert.match(DASH_ONLY, /expResp\.items\.length >= expTotal\) \? expResp\.items : null/);
 });
@@ -361,5 +363,5 @@ test('the dashboard fetches the traffic time-series and parses it null-honestly'
   assert.match(src, /AdminAPI\.getTrafficTimeseries\(from, to, signal\)/);
   assert.match(src, /const \{ from, to \} = FilterState\.getDateRange\(\)/);
   // Parsed through the shared normalizer → [] when absent (→ lines omit), never a fabricated zero.
-  assert.match(src, /sTraffic: normalizeSeries\(val\(11\)\)/);
+  assert.match(src, /sTraffic: normalizeSeries\(val\(9\)\)/);
 });

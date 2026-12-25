@@ -77,12 +77,10 @@ test('Out of Stock: a failed fetch stays unknown, never 0', () => {
   assert.equal(outOfStockCount(null), null);
 });
 
-test('Returning % shows "—" on All, the backend 0 is by construction', () => {
-  const tile = src.slice(src.indexOf("label: 'Returning %'"));
-  const body = tile.slice(0, tile.indexOf('},'));
-  assert.match(body, /value: noDelta \? null/);
-  assert.match(body, /raw: noDelta \? null/);
-  assert.match(body, /no earlier period to return from/);
+test('Returning % and New Customers left the dashboard (Today page, 2026-12-21; they live in Insights)', () => {
+  assert.doesNotMatch(src, /label: 'Returning %'/);
+  assert.doesNotMatch(src, /label: 'New Customers'/);
+  assert.doesNotMatch(src, /AdminAPI\.getCustomerStats\(/);
 });
 
 test('Refund Rate tooltip names the count basis the backend uses', () => {
@@ -102,7 +100,7 @@ test('traffic-by-source footnotes: offshore count only when the key is a number;
   assert.match(dc, /offshore bounce views excluded/);
   assert.match(dc, /Google Ads visits now count as Paid, not Organic, so Organic is lower than before\./);
   assert.match(dc, /typeof n === 'number' && Number\.isFinite\(n\)/);
-  for (const f of ['dashboard.js', 'trends.js']) {
+  for (const f of ['trends.js']) {   // the traffic-by-source chart left the dashboard (Today page, 2026-12-21)
     assert.match(fs.readFileSync(path.resolve(__dirname, '..', 'inkcartridges', 'js', 'admin', 'pages', f), 'utf8'), /trafficSourceNotes\(d\.trafficSource\)/, f);
   }
 });

@@ -127,21 +127,21 @@ test('admin phase + validation rules match the backend', async () => {
   assert.strictEqual(m.fromLocalInput(m.toLocalInput(row.closes_at)), '2026-12-22T23:00:00.000Z');
 });
 
-test('day-by-day holiday hours from the closed periods', () => {
+test('day-by-day shipping: the shop never says it is closed', () => {
   assert.deepStrictEqual(H.holidayDays(TWO).map((r) => `${r.days}: ${r.hours}`), [
-    'Wed 23 Dec: Open until 12pm',
-    'Thu 24 Dec – Mon 28 Dec: Closed',
-    'Tue 29 Dec – Wed 30 Dec: Open',
-    'Thu 31 Dec: Open until 12pm',
-    'Fri 1 Jan – Mon 4 Jan: Closed',
-    'Tue 5 Jan: Open, normal hours',
+    'Wed 23 Dec: Shipping until 12pm',
+    'Thu 24 Dec – Mon 28 Dec: No shipping',
+    'Tue 29 Dec – Wed 30 Dec: Shipping',
+    'Thu 31 Dec: Shipping until 12pm',
+    'Fri 1 Jan – Mon 4 Jan: No shipping',
+    'Tue 5 Jan: Shipping as normal',
   ]);
   assert.deepStrictEqual(H.holidayDays([]), []);
 });
 
 test('strip links to /holiday-hours; the page has its slots; checkout carries the line', () => {
   assert.match(guard, /a\.href = '\/holiday-hours'/);
-  assert.match(guard, /Press here for holiday hours/);
+  assert.match(guard, /Press here for shipping dates/);
   assert.match(guard, /getElementById\('holiday-ship-note'\)/);
   const checkout = fs.readFileSync(path.join(__dirname, '../inkcartridges/html/checkout.html'), 'utf8');
   assert.match(checkout, /<p id="holiday-ship-note"[^>]* hidden><\/p>/);
@@ -152,7 +152,8 @@ test('strip links to /holiday-hours; the page has its slots; checkout carries th
   assert.match(page, /data-hh-details hidden/);
   assert.match(page, /data-hh-ships/);
   assert.match(page, /data-hh-list/);
-  assert.doesNotMatch(page, /cannot take orders/);
+  assert.doesNotMatch(page.slice(page.indexOf('<main'), page.indexOf('</main>')), /cannot take orders|\bclosed\b|holiday hours/i);
+  assert.doesNotMatch(guard, /'Closed'|`Open |'Open'/);
   assert.match(page, /\/js\/site-guard\.js\?v=/);
   for (const f of ['vercel.json', 'serve.json']) {
     assert.match(fs.readFileSync(path.join(__dirname, '../inkcartridges', f), 'utf8'), /"holiday-hours"|"\/holiday-hours"/);

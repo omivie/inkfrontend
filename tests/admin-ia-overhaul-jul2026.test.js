@@ -43,7 +43,7 @@ const SRC = fs.readFileSync(APP, 'utf8');
 const OWNER_PAGES = [
   // formerly in the hardcoded array:
   'settings', 'control-center', 'sync-report', 'invoices', 'quick-order',
-  'demand-ranking', 'expenses', 'product-codes',
+  'expenses', 'product-codes',
   // formerly nav-hidden but reachable by direct hash without the central stub:
   'promotions', 'analytics', 'price-monitor', 'genuine-image-audit',
   'pending-changes', 'segments', 'abuse', 'recovery',
@@ -56,11 +56,11 @@ test('§1 sidebar uses the business-workflow section headers', () => {
   // 'Analytics' joined them in Sep 2026 (see admin-analytics-section-sep2026.test.js).
   // Note this is not the OLD build-order "Analytics" section the July pass retired: that
   // one routed to a page titled "Finance"; this one is the dedicated reporting home.
-  for (const expected of ['Overview', 'Analytics', 'Sales', 'Catalog', 'Data Operations', 'Finance', 'Marketing', 'System']) {
+  for (const expected of ['Home', 'Sales', 'Catalogue', 'Money', 'Insights', 'Marketing', 'Site']) {
     assert.ok(sections.includes(expected), `NAV_ITEMS is missing the "${expected}" section — got: ${sections.join(', ')}`);
   }
   // The old build-order section names must be gone (they were the confusing ones).
-  for (const retired of ['Sell', 'Catalog & Data Ops']) {
+  for (const retired of ['Sell', 'Catalog & Data Ops', 'Overview', 'Analytics', 'Data Operations', 'Finance', 'Catalog', 'System', 'Content']) {
     assert.ok(!sections.includes(retired), `The retired section "${retired}" is still present in NAV_ITEMS`);
   }
 });
@@ -96,14 +96,14 @@ test('§4 route keys preserved — no broken deep links', () => {
   // The overhaul relabelled/regrouped only; these keys must still exist as nav routes.
   const keys = new Set([...SRC.matchAll(/key:\s*'([^']+)'/g)].map(m => m[1]));
   for (const k of ['dashboard', 'orders', 'products', 'customers', 'invoices', 'analytics',
-                   'control-center', 'promotions', 'expenses', 'demand-ranking', 'segments',
+                   'control-center', 'promotions', 'expenses', 'segments',
                    'tracking-requests', 'price-monitor', 'sync-report', 'pending-changes']) {
     assert.ok(keys.has(k), `Route key "${k}" disappeared from NAV_ITEMS — deep links to #${k} would break`);
   }
 });
 
 test('§5 Control Center renamed to "Site Health" but keeps the control-center key', () => {
-  assert.ok(/key:\s*'control-center',\s*label:\s*'Site Health'/.test(SRC),
+  assert.ok(/key:\s*'control-center',\s*label:\s*'Site health'/.test(SRC),
     'The control-center item must be labelled "Site Health" while keeping key:"control-center" ' +
     '(so #control-center?tab=… deep links and cc2-topbar keep working).');
   assert.ok(!/label:\s*'Control Center'/.test(SRC),
@@ -112,7 +112,7 @@ test('§5 Control Center renamed to "Site Health" but keeps the control-center k
 
 test('§6 legacy ROUTE_REDIRECTS still map old hashes (bookmarks survive)', () => {
   const block = SRC.slice(SRC.indexOf('ROUTE_REDIRECTS'));
-  for (const old of ['refunds', 'margin', 'coupons', 'website-traffic', 'financial-health', 'image-audit']) {
+  for (const old of ['refunds', 'margin', 'coupons', 'website-traffic', 'image-audit']) {
     assert.ok(new RegExp(`'${old}'\\s*:`).test(block),
       `ROUTE_REDIRECTS lost the "${old}" alias — an old bookmark to #${old} would 404 in-app`);
   }

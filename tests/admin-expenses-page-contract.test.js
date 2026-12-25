@@ -34,10 +34,10 @@ test('the page module + four utils exist', () => {
   }
 });
 
-test('nav registers an owner-only Expenses item under Finance', () => {
+test('nav registers an owner-only Expenses item under Money', () => {
   assert.match(appJs, /key:\s*'expenses'[^}]*ownerOnly:\s*true/, 'NAV_ITEMS must have an owner-only expenses entry');
-  // July 2026 IA overhaul: Expenses moved from "Analytics" into the "Finance" section.
-  const financeIdx = appJs.indexOf("section: 'Finance'");
+  // Dec 2026 rebuild: the "Finance" section became "Money".
+  const financeIdx = appJs.indexOf("section: 'Money'");
   const expensesIdx = appJs.indexOf("key: 'expenses'");
   assert.ok(financeIdx > 0 && expensesIdx > financeIdx, 'expenses nav item belongs to the Finance section');
 });

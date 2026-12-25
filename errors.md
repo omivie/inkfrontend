@@ -40,6 +40,45 @@ since `.claude/` is gitignored and absent in a fresh clone — that ERR-126+ app
 describing the same incident.
 
 ---
+
+## ERR-425 — Planner calendar sat one day out in New Zealand, and the "next day" button did nothing — **FIXED, DEPLOYED** (2026-12-25)
+
+**Symptom.** A task due 25 Dec showed on the 26 Dec cell, the wrong day was marked as today, and "next day" stayed on the same day.
+
+**Cause.** `isoDate()` in `pages/planner.js` returned `date.toISOString().slice(0, 10)`. That is the UTC date. Local midnight in New Zealand is still the day before in UTC.
+
+**Fix.** `isoDate()` builds the date from the local year, month and day. Every planner date goes through it, so repeating tasks are fixed too: before this, each copy was saved one day early. Copies already saved are not changed.
+
+**Same change, owner request.** The planner is one "Business tasks" list. The Vieland and Jackson columns, the Column choice in the task form and the owner dots are gone. Tasks saved under those two owners stay in `planner_tasks` and are hidden, not deleted.
+
+**Measured.** Browser on `localhost:3000` in the Pacific/Auckland time zone with made-up tasks: today is marked on 25, "next day" goes to 26 and back, and a new task is sent with `owner: general`. No live row was read or written.
+
+**Files.** `inkcartridges/js/admin/pages/planner.js`, `css/admin.css`, `js/admin/app.js` (version), `tests/planner-last-day-dec2026.test.js`.
+
+## ERR-424 — Add Product created nothing: the Create click threw before any request was sent — **FIXED, DEPLOYED 2026-12-25** (2026-12-25)
+
+**Symptom.** On `/admin#products`, a complete New Product form did nothing when Create Product was clicked: no request, no message. Live code was byte-identical to `HEAD`, so production has the same fault until this is deployed.
+
+**Cause.** `pages/products.js` calls `forUseInCreateValue()` but never imported it. The call arrived with ERR-272 (`f5a3d663`, 2026-09-20). A missing import is an error only when the line runs, so `node --check` and the source-reading tests all stayed green.
+
+**Also wrong behind it, and fixed:**
+
+| Fault | Fix |
+|---|---|
+| The default supplier ("— not recorded —") sent `supplier: null`, the value that made Save answer 500 in ERR-315 | Create starts on "Unassigned" (`unknown`) and has no empty option. Edit keeps the empty option, so an unrelated save never rewrites a supplier |
+| A price of 0 was refused with no message | `requireField` takes the rule for what counts as filled in; the message now shows on the Pricing tab |
+| `requireField` removed whatever element followed a valid field, including its hint | It removes only its own `.field-error` |
+| The SKU example `LC-3317BK` is one the backend refuses | `GLC3317BK` |
+| New products got 100 stock (the backend default) with nothing on the form saying so | "Stock on hand" on the Inventory tab, prefilled 100, whole numbers 0 to 100000 |
+| `loadProducts()` threw when the product table was not on screen (create, save or delete from Browse) | It returns when there is no table |
+| Ink type and ink volume were dropped by the live backend with a 200 | Create and edit now show an error naming the fields that were not stored |
+
+**Still open.** Ink type and volume are stored only after migrations 263 and 264 are applied and backend branch `ink-type-dec2026` is merged, in that order. Row in `backend-docs/STATUS.md`.
+
+**Measured.** Real browser on `localhost:3000` with every write answered locally and the backend's own `createProductSchema`: the form sends one POST, gets 201, and opens the new product with no page errors. The supplier 500 and the SKU rule in that run were simulated. No product was created in the live database. The new test's control removes the import and the scan reports exactly `forUseInCreateValue`.
+
+**Files.** `inkcartridges/js/admin/pages/products.js`, `js/admin/app.js` (version), `html/admin/index.html` (token), `tests/admin-add-product-dec2026.test.js` (new), `tests/admin-product-supplier-legacy-oct2026.test.js`, `tests/admin-only-test-product-sep2026.test.js`.
+
 ## ERR-423 — The holiday closure locked the whole shop; the owner wants orders to stay open and customers to see their ship date — **DEPLOYED (backend PR #13 `245c4fe8` + FE `484706e6`); the owner's dates are built into `site-guard.js`** (2026-12-25)
 
 **Ask.** Owner, 25 Dec: remove the holiday site lock. Orders before 12pm Tue 29 Dec ship that day, shipping runs to 12pm Thu 31 Dec, later orders ship Tue 5 Jan 2027 (in before 12pm). Keep the line under the header, but make it say "press here" and open a page with the holiday hours. This replaces the 2026-12-09 decision to cover the site (ERR-420).
@@ -48,6 +87,8 @@ describing the same incident.
 
 **Found while checking.** When `/api/site/value-props` fails, `ValueProps.renderStrip` adds `value-strip--idle` (`visibility: hidden`). If that ran first, the holiday line was there but invisible. `showHolidayNotice` now removes the class.
 
+**Wording.** Owner, later on 25 Dec: we do not close, only shipping is delayed. The page is now titled "Holiday Shipping" (same URL), the day list says "Shipping" / "No shipping" instead of "Open" / "Closed", and the strip button says "Press here for shipping dates".
+
 **Built-in dates.** The live line waited for the owner to press Save in admin. The owner confirmed the dates and asked to push them, so `builtInHoliday()` uses `HOLIDAY_DATES` when the backend has none, and stops by itself at 12:01am Tue 5 Jan 2027. Saved dates win. Limit: clearing the dates in admin does not hide the line before then; remove the constant for that.
 
 **Order of release.** Backend first, then frontend, then the owner saves the dates. The old backend refuses orders during a saved break and does not know `periods`.
@@ -55,6 +96,44 @@ describing the same incident.
 **Checked.** `npm test`, backend jest, and a local browser at 320, 390, 768, 1024 and 1366 px in both phases: the line fits, no page overflow, no cover. After the deploy, the live site was read in a browser: `?holiday-preview=closed` shows the line and the ship table, with no page errors at 390 and 1366 px. **Not measured:** the admin tab in a browser, and no real order was placed.
 
 ---
+
+## ERR-422 — Admin showed controls that did nothing: a filter bar on pages that ignore it, a "/" shortcut with no handler, two `g s` shortcuts on Site Health — **FIXED (phases 1-7), DEPLOYED 2026-12-25** (2026-12-21)
+
+Phase 1 of the admin rebuild (plan approved by the owner 21 Dec 2026; old→new map in `ADMIN_CENTRE_AUDIT.md` §11).
+
+**What was wrong**
+- `app.js` `navigate()` called `FilterState.showBar(true)` on every page. A page that never called `setVisibleFilters` still showed brand, supplier and status pickers. Margins, Market Intel, Retention, Acquisition and others ignore them, so the controls did nothing.
+- The help panel listed "/ Focus Search" and "Esc Clear Search". Neither has a handler; the shell has no search input.
+- Site Health layered its own `g`+letter tab keys. `g s` opened the SEO tab and the global Settings shortcut at the same time.
+- The palette's "Toggle Theme" flipped `data-theme` without saving it. The admin is light-only (`admin-theme-init.js`), so the toggle reset on reload.
+- Four page modules had no route: `cc-monitoring.js`, `cc-seo.js`, `cc-inventory.js`, `product-review.js`. The last one could not load at all after 2026-04-09. `customers.js renderOwnerIntel` was never called, and its 5 API wrappers were stubs that returned `null`.
+
+**Fix**
+- The filter bar is opt-in. `navigate()` hides it. `FilterState.setVisibleFilters()` shows it. Every page that reads FilterState already calls `setVisibleFilters`. The Analytics hub calls it with `null`, so its tabs keep the full bar until the Insights merge in phase 5.
+- Removed the dead help lines and added the missing `g s` line. Removed the Site Health key layer, its tab hints and their CSS. Removed the theme item.
+- Deleted the 4 files, `renderOwnerIntel`, and `getUnreviewedProducts` / `reviewProduct` plus the 5 intel stubs from `api.js`. Repointed `tests/backend-response-fe-replies-sep2026.test.js` §1/§2.
+- Bumped `APP_VERSION`, so lazy page imports re-fetch. Restamped the `app.js` / `admin.css` tokens in `html/admin/*.html`.
+
+**Not done:** the `onSearch` handlers stay. No shell code calls them, but they are harmless, `admin-orders-search-aug2026` pins the orders one, and `products.js` belongs to a peer session today.
+
+**Measured:** `npm test` 7756 pass, 0 fail. NOT measured in a browser: the Playwright browser was in use by another session.
+
+**Phases 2-7 (same day, 2026-12-21).**
+- **Sidebar:** 7 sections (Home, Sales, Catalogue, Money, Insights, Marketing, Site). Merged pages are CHILD routes: a NAV_ITEMS entry with `parent:` stays a real route, so old bookmarks need no redirect. The sidebar lists only heads. `renderRouteTabs` draws a head + children tab strip above the page. Badges are generalised (`BADGE_SOURCES`), owner badges load only for owners, and a failed count shows "?". `getPendingTrackingRequestCount` now returns null on failure (it used to return 0).
+- **Today (dashboard):** order is to-do queue, 8 KPI tiles, performance chart, 8 recent orders. The chart-row block, New customers and Returning % are removed (they live in Insights). Owner requests went from 15 to 12. Money is untouched: still `getDashboardSummary` → `dashboardMoney`. Staff get their own Today (orders to ship, tracking requests, reviews, recent orders; no money, no filter bar). Before, staff saw "Owner access required".
+- **Pricing:** Margins is read-only. "Apply" became "Open in Pricing" (`#pricing?search=SKU`) and the Top Profit tab is removed. cc-profit (offset), price-monitor and market-intel are Pricing children. `matchPrice` now throws on `{ok:false}`: before, a refused Match showed "Price matched". Pricing previews that land after an edit no longer re-enable Apply. These money paths had a chief verify at effort max: a-e PASS.
+- **Insights:** 5 groups (Sales, Products, Margins, Customers, Traffic & search) with sub-views. Every old `?tab=` id still works. health, pricing and market-intel redirect to their routes. demand-ranking and catalog-engagement are now hub tabs, and their old routes redirect.
+- **Sales:** the Orders "New Order" drawer is deleted; the button opens `#quick-order?new=1`. Compliance shows only the audit log (Payment breakdown and raw-ID invoice preview are deleted). `#customers?tab=reviews|contacts` opens that tab.
+- **Site:** Site Health tabs are Overview · Links · SEO slugs · Packs · Data checks · Technical. The ids did not change.
+- **Profit & loss:** the expenses card is one line. A failed bill read says so instead of "$0 overdue".
+- **Filter bar:** `setVisibleFilters([])` now keeps the bar hidden.
+
+**Deviations from the plan:** child routes instead of redirects. Match is kept (it now lives under Pricing). Contacts stays in Customers. `onSearch` handlers stay. No new dashboard count cards (the sidebar badges cover them). Refunds keeps its Analytics tab. Recovery is a Site Health child, not merged into Data checks.
+
+**Not done:** Phase 8 (Settings Store status + Audit log) waits until after 5 Jan 2027, because the holiday closure is live. Open owner question: the backend lets `stock_manager` write `retail_price` via PUT /api/admin/products/:id (`productUpdateFields.js:74` has no isOwner check). The UI cannot reach it, because stock_manager is refused at sign-in.
+
+**Measured:** `npm test` 7780 pass, 0 fail. NOT measured in a browser.
+
 ## ERR-421 — Holiday closure had one closed window, but the shop opens Tue 29 to 12pm Thu 31 Dec 2026 — **BUILT, NOT DEPLOYED (backend branch `holiday-open-spell-dec2026` + FE working tree)** (2026-12-21)
 
 **Ask.** Owner, 21 Dec: open the three days both suppliers (Dynamic Supplies, Augmento) are open. Closed 12pm Wed 23 Dec to 12:01am Tue 29 Dec, open Tue 29 and Wed 30, open Thu 31 until 12pm, closed to 12:01am Tue 5 Jan 2027. Turn the red strip into a link to a page of dates, and list the hours on the closed page.

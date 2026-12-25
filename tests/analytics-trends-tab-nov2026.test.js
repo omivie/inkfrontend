@@ -25,7 +25,7 @@ const MOVED = [
 const defRe = (n) => new RegExp(`^(?:export\\s+)?(?:async\\s+)?function\\s+${n}\\s*\\(`, 'm');
 
 test("'trends' is in the manifest right after 'revenue', lazy ./trends.js", () => {
-  assert.match(tabs, /id: 'revenue',[^\n]*\n\s*\{ id: 'trends',\s*label: 'Trends',\s*lazy: '\.\/trends\.js' \}/);
+  assert.match(tabs, /id: 'revenue',[^\n]*\n\s*\{ id: 'trends',\s*group: 'sales',\s*label: 'Trends',\s*lazy: '\.\/trends\.js' \}/);
 });
 
 test('trends.js renders every canvas id the dashboard rows used', () => {

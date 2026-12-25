@@ -226,7 +226,7 @@ test('§39 retention cells: "—" for null, counts beside every rate, small samp
 });
 
 test('§39 one tab in the shared manifest; one named GET; never beside the cohorts stub', () => {
-    assert.match(read('js/admin/utils/analytics-tabs.js'), /\{ id: 'retention',\s+label: 'Retention',\s+lazy: '\.\/retention\.js' \}/);
+    assert.match(read('js/admin/utils/analytics-tabs.js'), /\{ id: 'retention',\s+group: 'customers',\s+label: 'Retention',\s+lazy: '\.\/retention\.js' \}/);
     assert.match(stripComments(read('js/admin/api.js')), /async getRetention\(signal = null\) \{\s*return analyticsHttpGetNamed\('\/api\/admin\/analytics\/retention', signal\);/);
     const page = stripComments(read('js/admin/pages/retention.js'));
     assert.doesNotMatch(page, /cohorts/i);

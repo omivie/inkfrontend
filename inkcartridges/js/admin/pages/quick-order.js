@@ -1216,6 +1216,11 @@ export default {
     });
 
     container.querySelector('#qo-new').addEventListener('click', () => openEditor(freshDraft()));
+    // `#quick-order?new=1` — Orders' "New order" button lands here with the form open.
+    if (/[?&]new=1\b/.test(window.location.hash)) {
+      history.replaceState(null, '', '#quick-order');
+      openEditor(freshDraft());
+    }
     container.querySelector('#qo-search').addEventListener('input', (e) => {
       clearTimeout(_searchDebounce);
       const v = e.target.value;

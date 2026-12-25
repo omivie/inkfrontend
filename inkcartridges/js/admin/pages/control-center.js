@@ -19,25 +19,24 @@ import { FilterState, AdminAuth, esc, icon } from '../app.js';
 import { Charts } from '../components/charts.js';
 
 const TABS = [
-  { id: 'overview',   label: 'Overview',  shortcut: 'h', module: './cc2-overview.js' },
-  { id: 'packs',      label: 'Packs',     shortcut: 'k', module: './cc2-packs.js' },
-  { id: 'integrity',  label: 'Integrity', shortcut: 'i', module: './cc2-integrity.js' },
-  { id: 'seo',        label: 'SEO',       shortcut: 's', module: './cc2-seo-slug.js' },
-  { id: 'links',      label: 'Links',     shortcut: 'l', module: './cc2-links.js' },
-  { id: 'infra',      label: 'Infra',     shortcut: 'f', module: './cc2-infra.js' },
+  { id: 'overview',   label: 'Overview',    module: './cc2-overview.js' },
+  { id: 'links',      label: 'Links',       module: './cc2-links.js' },
+  { id: 'seo',        label: 'SEO slugs',   module: './cc2-seo-slug.js' },
+  { id: 'packs',      label: 'Packs',       module: './cc2-packs.js' },
+  { id: 'integrity',  label: 'Data checks', module: './cc2-integrity.js' },
+  { id: 'infra',      label: 'Technical',   module: './cc2-infra.js' },
 ];
 
 const COPY = {
-  title: 'Control Center',
+  title: 'Site Health',
   subtitle: 'Health, packs, integrity, SEO & links',
-  keyboard_hint: 'Press ⌘K for commands · g + letter to navigate tabs',
+  keyboard_hint: 'Press ⌘K for commands',
 };
 
 let _container = null;
 let _activeTab = 'overview';
 const _tabModules = {};
 let _currentTabInstance = null;
-let _gKeyHandler = null;
 let _hashHandler = null;
 let _topBarRefreshTimer = null;
 
@@ -98,9 +97,8 @@ function render() {
         <button class="admin-tab cc2-tab${t.id === _activeTab ? ' active' : ''}"
                 data-tab="${esc(t.id)}"
                 role="tab"
-                aria-selected="${t.id === _activeTab ? 'true' : 'false'}"
-                aria-keyshortcuts="g ${t.shortcut}">
-          ${esc(t.label)}<span class="cc2-tab__hint">g${t.shortcut}</span>
+                aria-selected="${t.id === _activeTab ? 'true' : 'false'}">
+          ${esc(t.label)}
         </button>
       `).join('')}
     </div>
@@ -163,41 +161,8 @@ async function switchTab(tabId) {
   }
 }
 
-function installKeyboardShortcuts() {
-  // `g + <letter>` — switch tab. We listen on document so it works while the
-  // user's focus is anywhere on the page (except inside an input field).
-  // Pairs with the global g-shortcut in app.js: page nav uses g + d/p/o/...,
-  // and inside the control-center we layer g + h/p/k/i/s/f for tabs.
-  let gPending = false;
-  let gTimer = null;
-  _gKeyHandler = (e) => {
-    if (e.target.closest('input, textarea, select, [contenteditable]')) return;
-    if (e.key === 'g' && !e.metaKey && !e.ctrlKey && !e.altKey && !gPending) {
-      gPending = true;
-      clearTimeout(gTimer);
-      gTimer = setTimeout(() => { gPending = false; }, 600);
-      return;
-    }
-    if (gPending) {
-      gPending = false;
-      clearTimeout(gTimer);
-      const target = TABS.find(t => t.shortcut === e.key);
-      if (target) {
-        e.preventDefault();
-        switchTab(target.id);
-      }
-    }
-  };
-  document.addEventListener('keydown', _gKeyHandler);
-}
-
-function uninstallKeyboardShortcuts() {
-  if (_gKeyHandler) document.removeEventListener('keydown', _gKeyHandler);
-  _gKeyHandler = null;
-}
-
 export default {
-  title: 'Control Center',
+  title: 'Site Health',
 
   async init(container) {
     _container = container;
@@ -217,7 +182,6 @@ export default {
     }
 
     render();
-    installKeyboardShortcuts();
 
     _hashHandler = () => {
       const t = readTabFromHash();
@@ -231,7 +195,6 @@ export default {
       try { _currentTabInstance.destroy(); } catch (_) {}
     }
     Charts.destroyAll();
-    uninstallKeyboardShortcuts();
     if (_hashHandler) window.removeEventListener('hashchange', _hashHandler);
     _hashHandler = null;
     clearInterval(_topBarRefreshTimer);

@@ -458,7 +458,8 @@ test('§8 admin_only is NOT yet added to any PostgREST select', () => {
 });
 
 test('§8 the retail-price > 0 guard is untouched — $0.50 passes it already', () => {
-  assert.match(ADMIN_PRODUCTS_SRC, /if \(!retailPrice \|\| retailPrice <= 0\)/,
+  // Moved into requireField by ERR-424 so a price of 0 also shows its message.
+  assert.match(ADMIN_PRODUCTS_SRC, /requireField\('edit-retail-price'.*\(v\) => parseFloat\(v\) > 0\)\) return;/,
     'the guard protects real products and the test product does not need it relaxed');
 });
 

@@ -817,6 +817,7 @@
             // the SPA mirrors the copy the backend already serves to bots
             // (parity = no cloaking). Genuine / unknown-source render nothing.
             this.renderComplianceDisclaimer(info);
+            this.renderChipNotice(info);
 
             // Value-pack upsell from the backend's pack_suggestion field
             // (IA reorg Jul 2026). Fail-soft: stays hidden unless the payload
@@ -1117,6 +1118,8 @@
 
             // Ribbon description — render below related products
             this.renderRibbonDescription(info);
+            // Pigment / dye paragraph (products.ink_type, backend mig 263).
+            this.renderInkType(info);
 
             // FAQ accordion from API JSON-LD
             this.renderFaqAccordion();
@@ -1160,6 +1163,13 @@
             const yieldN = this.plausibleYield(info.pageYield);
             if (yieldN) {
                 rows.push(`<li class="product-info__spec"><span class="product-info__spec-label">Page yield</span><span class="product-info__spec-value">${yieldN.toLocaleString()} pages (approx.)</span></li>`);
+            }
+            // Ink fill in ml (backend migration 264, admin "Ink volume"). Null,
+            // 0 or junk = no row: an unknown volume is never guessed. The label
+            // is visually hidden (pill), so the value names itself: "72 ml of ink".
+            const inkMl = Number(info.ink_volume_ml);
+            if (info.ink_volume_ml != null && Number.isFinite(inkMl) && inkMl > 0) {
+                rows.push(`<li class="product-info__spec"><span class="product-info__spec-label">Ink volume</span><span class="product-info__spec-value">${Security.escapeHtml(String(inkMl))} ml of ink</span></li>`);
             }
             for (const [label, value] of this.rollSpecRows(info)) {
                 rows.push(`<li class="product-info__spec"><span class="product-info__spec-label">${Security.escapeHtml(label)}</span><span class="product-info__spec-value">${Security.escapeHtml(value)}</span></li>`);
@@ -1354,6 +1364,32 @@
                     Compatible (third-party) ${type} for ${oem} printers — not made or endorsed by ${oem}. Sold by Office Consumables Ltd.
                 </div>`;
             pricingEl.insertAdjacentHTML('afterend', html);
+        },
+
+        /**
+         * Chip serial-number notice for compatible Brother LC436 / LC436XL
+         * cartridges (owner, 21 Dec 2026). Each chip carries a serial label
+         * (e.g. A1N2); the printer refuses a new cartridge whose serial matches
+         * the one it last used. Compatible LC436 rows only; genuine Brother
+         * cartridges never hit this. Static copy, always open (owner: never
+         * collapsed). Left column, under Pack contents (owner, 21 Dec 2026: it
+         * was 354px of the right column and left the left side empty); phones
+         * show it after the buy box (CSS order 1).
+         */
+        renderChipNotice(info) {
+            if (!info || info.source !== 'compatible' || document.getElementById('chip-notice')) return;
+            if (!/LC436/i.test(`${info.sku || ''} ${info.name || ''}`)) return;
+            // Last child of the left column, i.e. after Pack contents.
+            const gallery = document.querySelector('.product-detail__layout .product-gallery');
+            if (!gallery) return;
+            gallery.insertAdjacentHTML('beforeend', `
+                <div class="chip-notice" id="chip-notice">
+                    <p class="chip-notice__title">Before you install: chip serial numbers</p>
+                    <p><strong>LC436 and LC436XL</strong> cartridges have an authentication chip with a serial number. Brother uses it to check for genuine cartridges. If you install a cartridge with the same serial number too soon after the last one, the printer can show an error and refuse the cartridge.</p>
+                    <p><strong>New users:</strong> if you have only used genuine Brother cartridges before, your first compatible cartridge will work without any problem.</p>
+                    <p><strong>Tracking serial numbers:</strong> the serial is printed on the box and on the cartridge chip (for example <span class="chip-notice__code">A1N2</span>).</p>
+                    <p><strong>Example:</strong> your printer has compatible cartridges labelled <span class="chip-notice__code">A1N2</span>. New cartridges also labelled <span class="chip-notice__code">A1N2</span> will be rejected, but cartridges labelled <span class="chip-notice__code chip-notice__code--ok">A1N3</span> will work. After you have used <span class="chip-notice__code chip-notice__code--ok">A1N3</span>, new <span class="chip-notice__code">A1N2</span> cartridges work again, because the printer only remembers the last serial number.</p>
+                </div>`);
         },
 
         /**
@@ -2237,6 +2273,38 @@
         // — exists in zero HTML files. They were found during the wrong-family
         // audit and removed rather than left to imply the PDP has a
         // compatibility tab that it does not have.
+
+        /**
+         * Ink type paragraph for compatible ink (owner, 21 Dec 2026). The owner
+         * sets `ink_type` (pigment | dye) per product in admin; null or any
+         * other value renders nothing (genuine rows, rows not set yet, a
+         * backend without the column). Static copy only. Inserted after
+         * .product-info__header (a direct .product-info child) so CSS order 1
+         * puts it below Add, like #chip-notice. LC436 pigment rows get the
+         * owner's exact LC436 wording.
+         */
+        renderInkType(info) {
+            if (!info || info.source !== 'compatible' || document.getElementById('ink-type')) return;
+            let title, text;
+            if (info.ink_type === 'pigment') {
+                title = 'Ink type: Pigment-based';
+                text = /LC436/i.test(`${info.sku || ''} ${info.name || ''}`)
+                    ? 'Our pigment-based compatible LC436 ink range has some important advantages over genuine Brother LC437 ink cartridges. A pigment-based ink is more durable than dye-based ink because it resists fading for longer and doesn\'t smudge as much when drying. Pigment-based ink also has good long term durability in the form of water-fastness and UV resistance.'
+                    : 'This is a pigment-based ink. Pigment-based ink is more durable than dye-based ink because it resists fading for longer and doesn\'t smudge as much when drying. It also has good long term durability in the form of water-fastness and UV resistance.';
+            } else if (info.ink_type === 'dye') {
+                title = 'Ink type: Dye-based';
+                text = 'This is a dye-based ink. Dye-based ink gives bright, vivid colours and smooth photo prints. Prints can fade sooner in direct sunlight and can smudge if they get wet, so keep important prints away from light and moisture.';
+            } else {
+                return;
+            }
+            const anchor = document.querySelector('.product-info__header');
+            if (!anchor) return;
+            anchor.insertAdjacentHTML('afterend', `
+                <div class="ink-type" id="ink-type">
+                    <p class="ink-type__title">${title}</p>
+                    <p>${text}</p>
+                </div>`);
+        },
 
         renderRibbonDescription(info) {
             if (!info.description_html) return;

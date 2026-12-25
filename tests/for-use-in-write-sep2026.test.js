@@ -377,11 +377,15 @@ test('§7b the drawer hands the panel AdminAPI — window.AdminAPI does not exis
 // 8. The margin page no longer reports a refusal as a success
 // ─────────────────────────────────────────────────────────────────────────────
 
-test('§8 the Margin page writes through AdminAPI, not a raw PUT', () => {
+test('§8 the Margin page writes no price at all — it links to Pricing (admin rebuild 2026-12-21, ERR-422)', () => {
   const MARGIN_CODE = codeOnly(read('inkcartridges/js/admin/pages/margin.js'));
   assert.ok(MARGIN_CODE.length > 2000, 'margin.js stripped too small to trust');
-  assert.match(MARGIN_CODE, /AdminAPI\.updateProduct\(id, \{ retail_price: price \}\)/,
-    'the Apply button must go through the client that throws on {ok:false}');
+  assert.doesNotMatch(MARGIN_CODE, /AdminAPI\.updateProduct\(/,
+    'a price has one home (Pricing, previewed); the report must not write one');
+  assert.match(MARGIN_CODE, /href="#pricing\?search=\$\{encodeURIComponent\(p\.sku/,
+    'the Recommended row must hand the SKU to Pricing');
+  const PRICING = read('inkcartridges/js/admin/pages/pricing.js');
+  assert.match(PRICING, /get\('search'\)/, 'Pricing must read ?search= from the hash');
   assert.doesNotMatch(MARGIN_CODE, /_fetchWithAuth\([^)]*\/api\/admin\/products/,
     'a raw _fetchWithAuth PUT resolves for a refusal — the button went green on a failed write');
 });

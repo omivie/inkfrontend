@@ -422,7 +422,7 @@ test('§6 api.js exposes all four endpoints through the LOUD helper', () => {
 });
 
 test('§6b the hub registers the Acquisition tab and can load it', () => {
-  assert.match(HUB_TABS, /\{ id: 'acquisition',\s+label: 'Acquisition',\s+lazy: '\.\/acquisition\.js' \}/,
+  assert.match(HUB_TABS, /\{ id: 'acquisition',\s+group: 'traffic',\s+label: 'Acquisition',\s+lazy: '\.\/acquisition\.js' \}/,
     "the Acquisition tab must carry its own module path. It used to be listed in a TABS " +
     'array with `lazy: true` and named again in a separate moduleMap; a tab that appeared ' +
     'in the first and was forgotten in the second rendered a permanent spinner. One object ' +

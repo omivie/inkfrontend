@@ -1,7 +1,7 @@
 /**
  * Admin pending audit decisions (30 Nov 2026), items 1, 2, 5 and 6.
  *
- *  1. "New Order" drawer posts to POST /api/admin/quick-orders (the backend's
+ *  1. "New Order" creates through POST /api/admin/quick-orders (the backend's
  *     one atomic, audit-logged order path for phone / walk-in sales). The old
  *     AdminAPI.createOrder posted to /api/admin/orders, which has no POST route.
  *  2. Deleting an order is owner-only on the backend (both doors are
@@ -26,20 +26,17 @@ const apiJs = read('api.js');
 const productsJs = read('pages/products.js');
 const load = (p) => import('file://' + path.join(ADMIN, p));
 
-const drawerSrc = () => {
-  const start = ordersJs.indexOf('function openCreateOrderDrawer');
-  assert.ok(start > 0, 'openCreateOrderDrawer exists');
-  return ordersJs.slice(start, ordersJs.indexOf('\nfunction ', start + 10));
-};
+// Admin rebuild 2026-12-21 (ERR-422): the Orders drawer was a thin copy of the Quick
+// orders form on the same POST /api/admin/quick-orders. "New Order" now opens that form.
+const quickOrderJs = read('pages/quick-order.js');
 
-test('item 1: the New Order drawer creates a quick order with the backend field names', () => {
-  const src = drawerSrc();
-  assert.match(src, /AdminAPI\.createQuickOrder\(\{/);
-  assert.match(src, /line_items: items/);
-  assert.match(src, /customer_name: customerName/);
-  assert.match(src, /customer_email: customerEmail/);
-  assert.match(src, /quantity: qty, unit_price_excl_gst: unit_price/);
-  assert.doesNotMatch(src, /AdminAPI\.createOrder\(/);
+test('item 1: New Order opens the ONE quick-order form (the duplicate drawer is gone)', () => {
+  assert.doesNotMatch(ordersJs, /function openCreateOrderDrawer/);
+  assert.doesNotMatch(ordersJs, /AdminAPI\.createQuickOrder\(/);
+  assert.match(ordersJs, /window\.location\.hash = 'quick-order\?new=1'/);
+  assert.match(quickOrderJs, /\[\?&\]new=1/);
+  assert.match(quickOrderJs, /AdminAPI\.createQuickOrder\(/);
+  assert.doesNotMatch(ordersJs, /AdminAPI\.createOrder\(/);
 });
 
 test('item 1: AdminAPI no longer posts to the non-existent POST /api/admin/orders', () => {

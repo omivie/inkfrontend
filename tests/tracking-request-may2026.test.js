@@ -222,7 +222,7 @@ test('admin app.js registers the tracking-requests nav item + badge wiring', () 
   assert.match(app, /key:\s*'tracking-requests'.*badge:\s*true/, 'nav item must exist with badge:true');
   assert.match(app, /function refreshTrackingRequestsBadge\(/, 'badge refresher must be defined');
   assert.match(app, /export \{[^}]*refreshTrackingRequestsBadge[^}]*\}/, 'badge refresher must be exported');
-  assert.match(app, /refreshTrackingRequestsBadge\(\);/, 'badge refresher must be invoked on boot');
+  assert.match(app, /refreshNavBadges\(\);/, 'badge refresher (generalised, covers tracking requests) must be invoked on boot');
   // Tracking Requests is for all admins, not owner-only.
   assert.ok(!/key:\s*'tracking-requests'[^}]*ownerOnly/.test(app), 'tracking-requests must NOT be owner-only');
 });

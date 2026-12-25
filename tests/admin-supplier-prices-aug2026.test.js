@@ -747,7 +747,7 @@ test('NAV_ITEMS carries an owner-only supplier-prices entry', () => {
   assert.match(appJs, /key: 'supplier-prices'[^}]*ownerOnly: true/,
     'the router derives its gate from NAV_ITEMS via isOwnerOnlyRoute() — without ownerOnly '
     + 'a direct #supplier-prices would load supplier cost for any admin');
-  assert.match(appJs, /key: 'supplier-prices', label: 'Supplier Prices', icon: 'suppliers'/,
+  assert.match(appJs, /key: 'supplier-prices', label: 'Suppliers', icon: 'suppliers'/,
     'the `suppliers` icon already exists in the registry — no new icon was added');
 });
 

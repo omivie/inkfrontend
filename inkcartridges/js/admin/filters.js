@@ -162,6 +162,8 @@ const FilterState = {
   setVisibleFilters(keys) {
     this._visibleFilters = keys; // null resets to "show all"
     this._render();
+    // The bar is opt-in (app.js navigate hides it); an empty list means "no filters" — keep it hidden.
+    this.showBar(!(Array.isArray(keys) && keys.length === 0));
   },
 
   // Set the store's earliest-data date (YYYY-MM-DD) — the 'all' period starts here.

@@ -2952,6 +2952,7 @@
     .product-gallery__compat { order: 1; }
     .product-gallery > #pack-upsell { order: 1; }
     .product-gallery__contents { order: 1; }
+    .product-gallery > #chip-notice { order: 1; }
 }
 
 
@@ -8738,6 +8739,42 @@ a.account-review-card__product:focus-visible {
     color: var(--color-text-muted, #6b7280);
 }
 
+/* Compatible LC436 chip serial notice (owner, 21 Dec 2026). Below Add at
+   every width (order 1 in .product-info) so it never pushes Add down. */
+.chip-notice {
+    border: 1px solid var(--color-border);
+    border-left: 4px solid #e8892b;
+    border-radius: var(--radius-md);
+    padding: var(--spacing-sm) var(--spacing-md);
+    margin: 12px 0 var(--spacing-md);
+    font-size: var(--font-size-sm);
+    line-height: 1.6;
+    color: var(--color-text);
+}
+.chip-notice p { margin: 0 0 6px; }
+.chip-notice p:last-child { margin-bottom: 0; }
+.chip-notice__title { font-weight: var(--font-weight-semibold, 600); color: var(--color-text-heading); }
+.chip-notice__code { font-weight: var(--font-weight-semibold, 600); color: #b45309; }
+.chip-notice__code--ok { color: #1d6fb8; }
+/* Left column under Pack contents (owner, 21 Dec 2026). The gallery's flex
+   gap spaces it, so no outer margin. */
+.product-gallery > #chip-notice { margin: 0; }
+
+/* Ink type paragraph (pigment / dye), compatible ink only (owner, 21 Dec 2026).
+   Below Add like #chip-notice (order 1), so it never pushes Add down. */
+.ink-type {
+    border-left: 4px solid var(--color-primary, #1d6fb8);
+    padding: 2px 0 2px var(--spacing-md);
+    margin: 12px 0 var(--spacing-md);
+    font-size: var(--font-size-sm);
+    line-height: 1.6;
+    color: var(--color-text);
+}
+.ink-type p { margin: 0 0 4px; }
+.ink-type p:last-child { margin-bottom: 0; }
+.ink-type__title { font-weight: var(--font-weight-semibold, 600); color: var(--color-text-heading); }
+.product-info > #ink-type { order: 1; }
+
 .product-printers-banner strong {
     color: var(--color-text-heading);
     margin-right: var(--spacing-sm);
@@ -14239,10 +14276,9 @@ html[data-landing="toner"] .drilldown-title__landing--toner { display: inline; }
     display: flex;
     flex-direction: column;
 }
-.product-info > #volume-pricing,
-.product-info > #product-terms {
-    order: 1;   /* every price break, then Delivery / Returns, below Add */
-}
+/* Owner, 21 Dec 2026: the price breaks sit in the DOM directly under Add +
+   free shipping + countdown, and Delivery / Returns follow the reassurance
+   lines, so neither needs an order value any more (DOM order = visual order). */
 .product-info > #product-value-lines {
     order: 2;   /* programme facts, one screen down */
 }
@@ -14256,9 +14292,20 @@ html[data-landing="toner"] .drilldown-title__landing--toner { display: inline; }
     /* Tighter ladder box: same chips (each still >= 48px tall), less air.
        Together with the reorder this is what brings Add to Cart back above
        the consent bar at scroll 0 on a 900px window. */
-    .volume-pricing { margin-top: 10px; padding: 10px 14px; }
+    .volume-pricing { margin-top: 10px; padding: 8px 12px; }
     .volume-pricing__eyebrow { margin-bottom: 6px; }
     .volume-pricing__status { margin-top: 6px; }
+    /* Slim tiles (owner, 21 Dec 2026): qty, price and saving on ONE line
+       each, still a 48px tap target. */
+    .volume-pricing__chip { padding: 4px 8px; gap: 0; }
+}
+/* Tighter trail above the product on a mouse: a 32px row (WCAG 2.5.8 asks
+   24px) instead of 44px + 12px padding. Touch keeps 44px. */
+@media (min-width: 1100px) and (pointer: fine) {
+    .breadcrumb--pdp { padding: 0; }
+    .breadcrumb--pdp .breadcrumb__item a { min-height: 32px; }
+    .breadcrumb--pdp .breadcrumb__item--current { line-height: 32px; min-height: 32px; }
+    .product-detail { padding-top: 4px; }
     .product-info__pricing { margin-bottom: 0; }
     .product-detail { padding-top: 12px; }
 }

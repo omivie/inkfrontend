@@ -1,5 +1,8 @@
 /**
- * Dashboard — small KPI cards on top, the analytics rows below (owner layout, 2026-11-26)
+ * Today (route `dashboard`) — what needs the owner now first: the to-do queue, 8 KPI tiles, the
+ * Performance overview, recent orders (2026-12-21). The chart rows live on Insights → Trends.
+ * Staff get their own Today (orders to ship, tracking requests, reviews, recent orders) from
+ * staff-visible endpoints only, with no money on it.
  *
  * Money comes from ONE backend call, GET /api/admin/analytics/dashboard-summary (backend reply
  * 2026-11-25 §6), on the owner's definitions: invoices on their issue date, processed refunds off
@@ -22,9 +25,9 @@ import { Drawer } from '../components/drawer.js';
 import {
   formatPrice, MISSING, timeAgo, firstArray, resolveGranularity,
   rangeLabel, rowMarginPct, normalizeWorstMargin, drawPerformanceOverview, buildOverviewBuckets,
-  drawSeries, drawRanked, drawShare, drawRevenueProfit, drawForecast, bundleToGraphs, fillPassThroughProfit, renderFunnelCard, trafficSourceNotes,
-  chartCard, row, rowN, renderFulfillmentCard, fmtPct, planProfitLine,
-  renderRecentOrdersCard, wireOrderRowClicks, renderTopProductsCard, wireTopProductsToggle,
+  bundleToGraphs, fillPassThroughProfit,
+  rowN, fmtPct, planProfitLine,
+  renderRecentOrdersCard, wireOrderRowClicks,
   setEffectiveGranularity,
 } from '../utils/dash-charts.js';
 import {
@@ -75,7 +78,7 @@ function wholeList(resp, keys) {
 
 // BUMP DASH_CACHE_SCHEMA whenever the `payload` object shape (in loadDashboard) changes, so
 // a stale-shape blob from a previous deploy is ignored rather than fed to render().
-const DASH_CACHE_SCHEMA = 6; // 6: payload.profitFills (ERR-404); 2: added payload.sTraffic (Performance overview traffic overlay); 3: topProducts is getBestSellers()' object, not a row array; 4: its rows are server-grouped (BF-089) and a failure is { error }; 5: money from dashboard-summary (payload.dsum), no kpi-summary / missing-cost scan
+const DASH_CACHE_SCHEMA = 7; // 7: Today page — no custStats / topProducts / funnel; 6: payload.profitFills (ERR-404); 2: added payload.sTraffic (Performance overview traffic overlay); 3: topProducts is getBestSellers()' object, not a row array; 4: its rows are server-grouped (BF-089) and a failure is { error }; 5: money from dashboard-summary (payload.dsum), no kpi-summary / missing-cost scan
 function _dashCacheKey() {
   const uid = (typeof Auth !== 'undefined' && Auth.user && Auth.user.id) ? Auth.user.id : 'anon';
   return `admin_dash_cache:${uid}`;
@@ -133,40 +136,10 @@ function missingValue(tooltip = 'Data unavailable') {
 
 
 
+// Only the Performance overview is drawn here; the chart rows live on Insights → Trends.
 function drawAllCharts(d) {
   try {
-    // Performance overview (real numbers, above the rest) — replaces the old normalized chart
     drawPerformanceOverview(d);
-    // Row 1 — Money: revenue + gross profit merged (left), forecast (right)
-    drawRevenueProfit(d);
-    drawForecast('dash-c-forecast', d.forecast);
-    // Row 2 — Products (3-up): top by revenue, top by profit, worst margin
-    drawRanked('dash-c-sku-revenue', d.topSkusRev, { listKeys: ['products', 'skus'], labelKey: 'sku', valueKey: 'revenue', color: 'success', isMoney: true });
-    drawRanked('dash-c-sku-profit', d.topSkusProfit, { listKeys: ['products', 'skus'], labelKey: 'sku', valueKey: 'gross_profit', color: 'cyan', isMoney: true });
-    // Worst-margin SKUs come pre-sorted ascending from getUnderMarginProducts (sort:false here).
-    drawRanked('dash-c-sku-worst-margin', d.worstMarginSkus, { listKeys: ['products', 'rows', 'data'], labelKey: '_label', valueKey: '_marginPct', color: 'danger', isMoney: false, isPercent: true, sort: false, limit: 8 });
-    // Row 3 — Sales
-    drawSeries('dash-c-orders', d.sOrders, { type: 'line', additive: true, metrics: [{ label: 'Orders', key: 'orders', color: 'yellow' }], isMoney: false });
-    drawSeries('dash-c-aov', d.sAov, { type: 'line', metrics: [{ label: 'AOV', key: 'aov', color: 'cyan' }], isMoney: true });
-    // Row 4 — Margin
-    drawRanked('dash-c-margin-brand', d.marginBrand, { listKeys: ['brands'], labelKey: 'brand', valueKey: 'margin_pct', color: 'magenta', isMoney: false, isPercent: true });
-    drawRanked('dash-c-margin-category', d.marginCategory, { listKeys: ['categories'], labelKey: 'category', valueKey: 'margin_pct', color: 'magenta', isMoney: false, isPercent: true });
-    // Row 5 — Marketing (traffic only). Conversion-by-source is HIDDEN: the backend
-    // conversion_pct returns >100% (bad sessions↔orders attribution, see handoff doc).
-    // Restore the card in render() + uncomment below once the backend math is fixed:
-    //   drawRanked('dash-c-conversion-source', d.conversionSource, { listKeys: ['sources'], labelKey: 'source', valueKey: 'conversion_pct', color: 'success', isMoney: false, isPercent: true });
-    drawShare('dash-c-traffic-source', d.trafficSource, { listKeys: ['sources'], labelKey: 'source', valueKey: 'sessions' });
-    // Row 6 — Customers
-    drawSeries('dash-c-cust-type', d.custType, { type: 'bar', stacked: true, additive: true, isMoney: true, metrics: [{ label: 'New', key: 'new_revenue', color: 'cyan' }, { label: 'Returning', key: 'returning_revenue', color: 'success' }] });
-    drawRanked('dash-c-reorder', d.reorder, { listKeys: ['buckets'], labelKey: 'days_label', valueKey: 'customer_count', color: 'cyan', isMoney: false, horizontal: false, sort: false, limit: 24 });
-    // Row 8 — Search
-    // search→purchase attribution isn't tracked yet (backend data_gap: orders/
-    // conversion_pct are null), so rank by search volume until it lands.
-    drawRanked('dash-c-search-top', d.searchTop, { listKeys: ['terms', 'searches'], labelKey: 'term', valueKey: 'searches', color: 'success', isMoney: false });
-    drawRanked('dash-c-search-zero', d.searchZero, { listKeys: ['terms', 'searches'], labelKey: 'term', valueKey: 'searches', color: 'yellow', isMoney: false });
-    // Row 9 — Risk
-    drawSeries('dash-c-refund-rate', d.sRefundRate, { type: 'line', metrics: [{ label: 'Refund rate', key: 'refund_rate_pct', color: 'danger' }], isMoney: false, isPercent: true });
-    drawShare('dash-c-refund-reasons', d.refunds, { listKeys: ['reasons'], labelKey: 'reason_code', valueKey: 'count' });
   } catch (e) {
     if (window.DebugLog) DebugLog.warn('[Dashboard] chart draw error:', e?.message);
   }
@@ -176,7 +149,7 @@ function drawAllCharts(d) {
 
 function dashboardSkeleton() {
   return `
-    <div class="admin-page-header admin-page-header--dash"><h1>Dashboard</h1></div>
+    <div class="admin-page-header admin-page-header--dash"><h1>Today</h1></div>
     <div class="admin-loader" role="status" aria-label="Loading dashboard">
       <span class="admin-sr-only">Loading dashboard…</span>
       <div class="admin-loading__spinner" aria-hidden="true"></div>
@@ -244,9 +217,18 @@ async function runDashboardLoad(mySeq) {
   }
 
   if (!isOwner) {
+    // Staff "Today": only methods the staff pages already call (STAFF_API). Never an
+    // owner/super_admin endpoint — a 403 there opens the MFA step-up dialog.
+    const staff = await Promise.allSettled([
+      AdminAPI.getOrders({ statuses: ['paid', 'processing'] }, 1, 50, signal),   // orders to ship (pages/orders.js)
+      AdminAPI.getTrackingRequests({ status: 'pending' }, signal),            // pages/tracking-requests.js
+      AdminAPI.getOrders({}, 1, 8, signal),                                    // recent orders
+      AdminAPI.getReviews({ status: 'pending' }, 1, 20),                      // pages/reviews.js (Customers → Reviews)
+    ]);
     if (mySeq !== _loadSeq || !_container) return;
+    const sv = (i) => staff[i]?.status === 'fulfilled' ? staff[i].value : null;
     _container.classList.remove('admin-page--reloading');
-    render({ isOwner: false });
+    render({ isOwner: false, toShip: sv(0), trackingReq: sv(1), recentOrders: sv(2), reviews: sv(3) });
     return;
   }
 
@@ -258,31 +240,25 @@ async function runDashboardLoad(mySeq) {
   // The bundle needs a real grain; the 'all' bar width is FE-only (cumulative plot).
   const g = resolveGranularity();
   const dsumGrain = ['day', 'week', 'month'].includes(g) ? g : 'month';
-  // 18 requests, none of them per-order (the old "sales missing a cost" scan made ~120 GETs).
+  // 12 requests (+ a rare getOrder per pass-through candidate), none of them per-order scans.
   const promises = [
-    AdminAPI.getDashboardBundle(rangeParams, g, signal),     // 0  all graph charts
+    AdminAPI.getDashboardBundle(rangeParams, g, signal),     // 0  overview series + zero-search / brand-margin to-dos
     AdminAPI.getDashboardSummary(range, dsumGrain, signal),  // 1  money tiles + action lists (§6)
-    AdminAPI.getCustomerStats(rangeParams, signal),          // 2  new / returning KPI
-    AdminAPI.getRefundAnalytics(rangeParams, signal),        // 3  refund reasons + refund count
-    // 4  invoice cost-over-price to-do. (This slot was the supplier-feed out-of-stock read, 608;
-    // the Out of Stock tile now uses dashboard-summary's shopper view, 813 — backend reply
-    // 2026-11-26 §3: "use 813 for a can't-be-bought to-do, 608 for a supplier view".)
+    AdminAPI.getRefundAnalytics(rangeParams, signal),        // 2  refund count for the Refund Rate tile
+    // 3  invoice cost-over-price to-do + ERR-404 pass-through fill. (The Out of Stock tile uses
+    // dashboard-summary's shopper view, 813 — backend reply 2026-11-26 §3.)
     AdminAPI.listInvoices({}, 1, 100),
-    AdminAPI.getOrders({ from, to }, 1, 8, signal),          // 5  recent orders table
-    AdminAPI.getBestSellers(rangeParams, signal),            // 6  most-bought card
-    AdminAPI.getTrackingRequests({ status: 'pending' }, signal), // 7  customer tracking requests
-    // 8, 9  Worst-margin SKUs + low-margin alert (< LOW_MARGIN_PCT net). NOT dashboard-summary's
-    // `under_margin_floor`: that is "under its pricing rule's floor" (80% on compatibles ⇒ 4,125
-    // products), a different question. The endpoint needs a concrete source, so fetch both.
+    AdminAPI.getOrders({ from, to }, 1, 8, signal),          // 4  recent orders table
+    AdminAPI.getTrackingRequests({ status: 'pending' }, signal), // 5  customer tracking requests
+    // 6, 7  Low-margin to-do (< LOW_MARGIN_PCT net). NOT dashboard-summary's `under_margin_floor`:
+    // that is "under its pricing rule's floor" (80% on compatibles ⇒ 4,125 products), a different
+    // question. The endpoint needs a concrete source, so fetch both.
     AdminAPI.getUnderMarginProducts('genuine', 1, 60, 'under-margin', 'net_margin', 'asc', signal),
     AdminAPI.getUnderMarginProducts('compatible', 1, 60, 'under-margin', 'net_margin', 'asc', signal),
-    AdminAPI.expenses.list({ limit: 1000 }, signal),          // 10 expense rows: unpaid-bills line, to-dos, chart fallback
-    AdminAPI.getTrafficTimeseries(from, to, signal),         // 11 Performance overview traffic overlay
-    // 12 Conversion funnel. Takes NO params — its window is fixed at 30 days server-side and
-    // every filter it appears to accept is a decoy. The card says so on its face.
-    AdminAPI.getConversionFunnel(signal),
-    AdminAPI.getRefunds({}, 1, 100),                         // 13 pending refunds to-do
-    AdminAPI.getProductDiagnostics(),                        // 14 products missing information
+    AdminAPI.expenses.list({ limit: 1000 }, signal),          // 8  expense rows: unpaid-bills line, to-dos, chart fallback
+    AdminAPI.getTrafficTimeseries(from, to, signal),         // 9  Performance overview traffic overlay
+    AdminAPI.getRefunds({}, 1, 100),                         // 10 pending refunds to-do
+    AdminAPI.getProductDiagnostics(),                        // 11 products missing information
   ];
 
   const results = await Promise.allSettled(promises);
@@ -300,7 +276,7 @@ async function runDashboardLoad(mySeq) {
   // ERR-404 stop-gap (owner 2026-11-29): a product-less invoice (pass-through freight) makes $0
   // profit. Only an EMPTY shadow order qualifies, so measure each candidate (rare: INV-3275 today).
   // Stops running by itself once the backend counts the invoice's cost (outbox 11-26 §7).
-  const invoiceRows = wholeList(val(4), ['invoices', 'data', 'items']);
+  const invoiceRows = wholeList(val(3), ['invoices', 'data', 'items']);
   const candidates = (dsum?.current?.cogs_unknown_orders || [])
     .filter(o => String(o?.order_number || '').startsWith('INV-') && !(o.skus && o.skus.length));
   const emptyOrderIds = new Set();
@@ -318,7 +294,7 @@ async function runDashboardLoad(mySeq) {
   _container.classList.remove('admin-page--reloading');
 
   const UM_LIMIT = 60;
-  const umResponses = [val(8), val(9)];
+  const umResponses = [val(6), val(7)];
   const worstMargin = normalizeWorstMargin(umResponses);
   // The low-margin count is truncated (show "N+") when a source returned a full page whose
   // every row is still under the alert threshold — i.e. there are more below it than we fetched.
@@ -331,7 +307,7 @@ async function runDashboardLoad(mySeq) {
 
   // Whole list or nothing: the to-dos scan these rows, so a list cut short by the 1000 limit
   // must read "could not load", never "None found" (the unpaid-bills line also proves its total).
-  const expResp = val(10);
+  const expResp = val(8);
   const expTotal = Number(expResp?.pagination?.total);
   const expenseRows = Array.isArray(expResp?.items) && !expResp?._legacy
     && (!Number.isFinite(expTotal) || expResp.items.length >= expTotal) ? expResp.items : null;
@@ -350,10 +326,9 @@ async function runDashboardLoad(mySeq) {
     // The Performance overview's drift guard compares the net-profit series with the backend's
     // own total; dashboard-summary's `current` is that total (same field names as kpi-summary).
     kpis: dsum ? { current: dsum.current, previous: dsum.previous } : null,
-    custStats: val(2), refunds: val(3),
-    recentOrders: val(5), topProducts: val(6),
-    funnel: val(12),
-    trackingReq: val(7),
+    refunds: val(2),
+    recentOrders: val(4),
+    trackingReq: val(5),
     // Orders still needing a tracking number (dashboard-summary: paid/processing, not invoice or
     // test, no tracking number). The rows don't repeat the empty field, so it is restated here
     // for the shared tracking card. null = the list was unavailable — said so, never "all clear".
@@ -364,13 +339,13 @@ async function runDashboardLoad(mySeq) {
     // Raw expense rows (backend `category`). null = the list failed: the unpaid-bills line and
     // the expense to-dos then say "could not load", and the chart drops its expense lines.
     expenseRows,
-    refundRows: wholeList(val(13), ['refunds', 'data', 'items']),
+    refundRows: wholeList(val(10), ['refunds', 'data', 'items']),
     invoiceRows,
-    productDiag: val(14),   // null = failed; the card says so (computeMissingInfoAlert)
+    productDiag: val(11),   // null = failed; the card says so (computeMissingInfoAlert)
     profitFills: passThrough.fills,   // ERR-404: named on the Performance card
     // Daily traffic rows for the Performance overview overlay; [] when the fetch failed or the
     // range has no data → both traffic lines omit and the card notes it (never a misleading zero).
-    sTraffic: normalizeSeries(val(11)),
+    sTraffic: normalizeSeries(val(9)),
     ...graphs,
   };
 
@@ -395,72 +370,30 @@ function render(d) {
 
   if (!d.isOwner) {
     _container.innerHTML = `
-      <div class="admin-page-header"><h1>Dashboard</h1></div>
-      <div class="admin-empty">
-        <div class="admin-empty__title">Owner access required</div>
-        <div class="admin-empty__text">The dashboard is available to store owners only.</div>
-      </div>
+      <div class="admin-page-header admin-page-header--dash"><h1>Today</h1></div>
+      ${renderStaffToday(d)}
     `;
+    wireOrderRowClicks(_container);
+    wireAlertToggles(_container);
     return;
   }
 
+  // Today, top to bottom: what needs the owner now, the 8 KPI tiles, the overview, recent orders.
   _container.innerHTML = `
     <div class="admin-page-header admin-page-header--dash">
-      <h1>Dashboard</h1>
+      <h1>Today</h1>
       <span class="admin-dash__updated">Updated ${esc(timeAgo(d._loadedAt))}</span>
     </div>
     ${adsSyncHtml(d.dsum, d.bundleMeta)}
+    <div id="${ALERTS_MOUNT_ID}">${renderAlertsSection(d)}</div>
     ${renderKpiStrip(d)}
     ${renderOverviewSection(d)}
-    <div id="${ALERTS_MOUNT_ID}">${renderAlertsSection(d)}</div>
-    ${rowN('Products', 'cyan', [
-      chartCard('Top SKUs by revenue', 'top 8', 'dash-c-sku-revenue', 4),
-      chartCard('Top SKUs by gross profit', 'top 8', 'dash-c-sku-profit', 4),
-      chartCard('Worst-margin SKUs', 'lowest net %', 'dash-c-sku-worst-margin', 4),
-    ])}
-    ${row('Search', 'magenta', chartCard('Top searches', 'by volume', 'dash-c-search-top'), chartCard('Zero-result searches', 'demand gaps', 'dash-c-search-zero'))}
-    <section class="admin-dash-row">
-      <div class="admin-dash-row__label admin-dash-row__label--success">Operations <small>${esc(rangeLabel())}</small></div>
-      <div class="admin-dash">
-        ${renderRecentOrdersCard(d.recentOrders)}
-        ${d.trackingOrders == null
-          // Fail-soft LOUD: an unavailable list is not "Nothing awaiting tracking 🎉".
-          ? `<div class="admin-dash__cell--6 admin-card"><div class="admin-card__title">Needs tracking <small>paid · processing</small></div>
-              <div class="admin-dash-inline-empty">Could not load the orders awaiting tracking — this is not a zero. Reload to retry.</div></div>`
-          : renderFulfillmentCard(d)}
-      </div>
-    </section>
-    <section class="admin-dash-row">
-      <div class="admin-dash-row__label admin-dash-row__label--success">Money <small>${esc(rangeLabel())}</small></div>
-      <div class="admin-dash">
-        <div class="admin-dash__cell--6 admin-card">
-          <div class="admin-card__title"><span>Revenue &amp; gross profit <small>over time</small></span></div>
-          <div class="admin-chart-box"><canvas id="dash-c-revenue-profit"></canvas></div>
-        </div>
-        <div class="admin-dash__cell--6 admin-card">
-          <div class="admin-card__title"><span>30-day revenue estimate <small>actual + projection · trend only, bands pending</small></span></div>
-          <div class="admin-chart-box"><canvas id="dash-c-forecast"></canvas></div>
-        </div>
-      </div>
-    </section>
-    ${row('Sales', 'yellow', chartCard('Orders', 'over time', 'dash-c-orders'), chartCard('Average order value', 'over time', 'dash-c-aov'))}
-    ${row('Margin', 'magenta', chartCard('Gross margin by brand', '%', 'dash-c-margin-brand'), chartCard('Gross margin by category', '%', 'dash-c-margin-category'))}
-    ${row('Customers', 'cyan', chartCard('New vs returning revenue', 'over time', 'dash-c-cust-type'), chartCard('Reorder interval', 'days between orders', 'dash-c-reorder'))}
-    <section class="admin-dash-row">
-      <div class="admin-dash-row__label admin-dash-row__label--success">Marketing <small>${esc(rangeLabel())}</small></div>
-      <div class="admin-dash">
-        ${chartCard('Traffic by source', 'sessions · approx', 'dash-c-traffic-source', 6, trafficSourceNotes(d.trafficSource))}
-        ${renderTopProductsCard(d.topProducts)}
-        ${renderFunnelCard(d.funnel)}
-      </div>
-    </section>
-    ${row('Risk', 'danger', chartCard('Refund rate', 'over time', 'dash-c-refund-rate'), chartCard('Refund reasons', 'share', 'dash-c-refund-reasons'))}
+    ${rowN('Recent orders', 'success', [renderRecentOrdersCard(d.recentOrders).replace('admin-dash__cell--6', 'admin-dash__cell--12')])}
   `;
 
   drawAllCharts(d);
   wireHow(_container, d);
   wireOrderRowClicks(_container);
-  wireTopProductsToggle(_container);
   wireAlertToggles(_container);
 }
 
@@ -494,62 +427,126 @@ const ALERTS_MOUNT_ID = 'dash-alerts-mount';
 // A to-do whose list did not load. Neutral count, and it says it is not a zero.
 const failCard = (title, why, span) => alertCard(title, '—', `${why} — this is not a zero. Reload to retry.`, [], 'warning', '', span);
 
+// A to-do entry: [count, html]. count null = its list failed (failCard, always shown); a count
+// of 0 is hidden — the queue lists only what needs someone now.
+const todo = (count, html) => [count, html];
+const shownTodos = (entries) => entries.filter(([n]) => n !== 0).map(([, html]) => html);
+const ALL_CLEAR = '<p class="fh-pnl-note">Nothing needs you right now.</p>';
+
 function renderAlertsSection(d) {
   const span = 3;
   // The orders list is the core of this card; without it the count would silently cover only
   // customer requests, so the card says it could not load (even if the requests did).
   const tracking = d.trackingOrders == null ? null : computeTrackingAlert(d.trackingReq, d.trackingOrders);
-  const zero = computeZeroSearchAlert(d.searchZero);
+  const zero = d.searchZero == null ? null : computeZeroSearchAlert(d.searchZero);
   const missingInfo = computeMissingInfoAlert(d.productDiag);
-  const lowMargin = computeLowMarginAlert(d.worstMarginSkus, d.marginBrand, d.worstMarginTruncated);
-  const lowUnit = lowMargin.grain === 'brand' ? 'brands' : 'SKUs';
-  const lowCount = `${lowMargin.count}${lowMargin.capped ? '+' : ''}`;
+  const lowMargin = d.worstMarginSkus == null && d.marginBrand == null
+    ? null : computeLowMarginAlert(d.worstMarginSkus, d.marginBrand, d.worstMarginTruncated);
+  const lowUnit = lowMargin?.grain === 'brand' ? 'brands' : 'SKUs';
   // dashboard-summary's own list of sales with no cost of goods (replaces the old ~120-GET scan).
   // Order links go through the ONE order-number vocabulary (ERR-198).
   const orderRefFor = (n) => window.OrderNumber.forDisplay(n) || n;
   const missing = missingCostItems(d.dsum?.actions?.missing_cost, orderRefFor);
   const todos = moneyTodos({ range: d.range, expenses: d.expenseRows, refunds: d.refundRows, invoices: d.invoiceRows, orderRef: orderRefFor });
+  const list = (rows, title, why, sev, failWhy) => rows == null
+    ? todo(null, failCard(title, failWhy, span))
+    : todo(rows.length, alertCard(title, rows.length, why, rows, sev, 'None found', span));
 
   const cards = [
     tracking == null
-      ? failCard('Orders needing tracking', 'the list of orders awaiting tracking could not load', span)
-      : alertCard('Orders needing tracking', tracking.count,
-        'paid/processing orders with no tracking number, plus customer tracking requests', tracking.items, tracking.count > 0 ? 'danger' : null, 'All caught up', span),
+      ? todo(null, failCard('Orders needing tracking', 'the list of orders awaiting tracking could not load', span))
+      : todo(tracking.count, alertCard('Orders needing tracking', tracking.count,
+        'paid/processing orders with no tracking number, plus customer tracking requests', tracking.items, 'danger', 'All caught up', span)),
     missing == null
-      ? failCard('Sales missing a cost', 'the backend could not list sales with no cost of goods', span)
-      : alertCard('Sales missing a cost', `${missing.count}`,
+      ? todo(null, failCard('Sales missing a cost', 'the backend could not list sales with no cost of goods', span))
+      : todo(missing.count, alertCard('Sales missing a cost', `${missing.count}`,
         'these sales have no cost of goods recorded, so profit for any range containing them is AT MOST the figure shown — add the cost',
-        missing.items, missing.count > 0 ? 'danger' : null, 'Every sale has a cost', span),
-    alertCard('Low-margin products', lowCount,
-      `${lowUnit} under ${LOW_MARGIN_PCT}% net margin — reprice or drop`, lowMargin.items, lowMargin.count > 0 ? 'warning' : null, 'None under threshold', span),
-    alertCard('Zero-result searches', zero.count,
-      `searches with ≥${ZERO_SEARCH_MIN} hits returning nothing — add products/synonyms`, zero.items, zero.count > 0 ? 'warning' : null, 'No high-volume misses', span),
+        missing.items, 'danger', 'Every sale has a cost', span)),
+    lowMargin == null
+      ? todo(null, failCard('Low-margin products', 'the margin lists could not load', span))
+      : todo(lowMargin.count, alertCard('Low-margin products', `${lowMargin.count}${lowMargin.capped ? '+' : ''}`,
+        `${lowUnit} under ${LOW_MARGIN_PCT}% net margin — reprice or drop`, lowMargin.items, 'warning', 'None under threshold', span)),
+    zero == null
+      ? todo(null, failCard('Zero-result searches', 'the search report could not load', span))
+      : todo(zero.count, alertCard('Zero-result searches', zero.count,
+        `searches with ≥${ZERO_SEARCH_MIN} hits returning nothing — add products/synonyms`, zero.items, 'warning', 'No high-volume misses', span)),
     missingInfo.error
-      ? failCard('Products missing information', missingInfo.error, 12)
-      : alertCard('Products missing information', `${missingInfo.count}${missingInfo.truncated ? '+' : ''}`,
+      ? todo(null, failCard('Products missing information', missingInfo.error, 12))
+      : todo(missingInfo.count, alertCard('Products missing information', `${missingInfo.count}${missingInfo.truncated ? '+' : ''}`,
         'live products with no cost, price, image or weight, and hidden new products waiting for a price — fill them in before they go on sale',
-        missingInfo.items, missingInfo.count > 0 ? 'warning' : null, 'Every product is complete', 12),
+        missingInfo.items, 'warning', 'Every product is complete', 12)),
+    // Money housekeeping, read from lists the page already has. Each list that failed says so.
+    list(todos.taxAsExpense, 'Tax payment filed as an expense',
+      'it is subtracted from net profit until it is moved to “GST / tax payment to IRD”', 'danger', 'the expense list could not load'),
+    list(todos.duplicates, 'Possible duplicate expenses',
+      'same payee, similar amount, within 5 days — check before it doubles a cost', 'warning', 'the expense list could not load'),
+    list(todos.pendingRefunds, 'Refunds still pending',
+      'not taken off revenue until processed', 'warning', 'the refunds list could not load'),
+    list(todos.invoiceCostOverPrice, 'Invoices costing more than their price',
+      'our cost is above the invoice price, both excl. GST', 'danger', 'the invoice list could not load'),
   ];
-  // Money housekeeping, read from lists the page already has. Each list that failed says so.
-  const moneyCards = [
-    todos.taxAsExpense == null
-      ? failCard('Tax payment filed as an expense', 'the expense list could not load', span)
-      : alertCard('Tax payment filed as an expense', todos.taxAsExpense.length,
-        'it is subtracted from net profit until it is moved to “GST / tax payment to IRD”', todos.taxAsExpense, todos.taxAsExpense.length ? 'danger' : null, 'None found', span),
-    todos.duplicates == null
-      ? failCard('Possible duplicate expenses', 'the expense list could not load', span)
-      : alertCard('Possible duplicate expenses', todos.duplicates.length,
-        'same payee, similar amount, within 5 days — check before it doubles a cost', todos.duplicates, todos.duplicates.length ? 'warning' : null, 'None found', span),
-    todos.pendingRefunds == null
-      ? failCard('Refunds still pending', 'the refunds list could not load', span)
-      : alertCard('Refunds still pending', todos.pendingRefunds.length,
-        'not taken off revenue until processed', todos.pendingRefunds, todos.pendingRefunds.length ? 'warning' : null, 'None pending', span),
-    todos.invoiceCostOverPrice == null
-      ? failCard('Invoices costing more than their price', 'the invoice list could not load', span)
-      : alertCard('Invoices costing more than their price', todos.invoiceCostOverPrice.length,
-        'our cost is above the invoice price, both excl. GST', todos.invoiceCostOverPrice, todos.invoiceCostOverPrice.length ? 'danger' : null, 'None found', span),
+  const shown = shownTodos(cards);
+  return shown.length ? rowN('To do', 'danger', shown) : rowN('To do', 'success', [ALL_CLEAR]);
+}
+
+// ---------- staff Today ----------
+
+// Every AdminAPI method the staff branch may call — each one is already called by a page staff
+// can open (pages/orders.js, pages/tracking-requests.js, pages/reviews.js via Customers → Reviews).
+// tests/dashboard-today-dec2026.test.js holds the staff branch to this list.
+const STAFF_API = ['getOrders', 'getTrackingRequests', 'getReviews'];
+
+const listTotal = (resp, rows) => {
+  const n = Number(resp?.pagination?.total ?? resp?.meta?.total ?? resp?.total);
+  return Number.isFinite(n) ? n : rows.length;
+};
+
+// alertCard with a link to its page in the title bar.
+const linked = (html, href, text) => html.replace('</span></div>', `</span><a href="#${href}" class="admin-mini-card__sub">${esc(text)} →</a></div>`);
+
+function staffCard(resp, keys, title, why, href, toItem, failWhy) {
+  if (resp == null) return todo(null, linked(failCard(title, failWhy, 4), href, 'Open'));
+  const rows = firstArray(resp, keys);
+  const n = listTotal(resp, rows);
+  return todo(n, linked(alertCard(title, n, why, rows.map(toItem), 'warning', 'None', 4), href, 'Open'));
+}
+
+// No money anywhere on the staff page: counts, order numbers, status and age only.
+function staffRecentOrders(resp) {
+  const head = `<div class="admin-card__title"><span>Recent orders <small>latest</small></span><a href="#orders" class="admin-mini-card__sub">View all →</a></div>`;
+  if (resp == null) return `<div class="admin-dash__cell--12 admin-card">${head}<div class="admin-dash-inline-empty">Could not load recent orders — reload to retry.</div></div>`;
+  const orders = firstArray(resp, ['orders', 'data', 'items']).slice(0, 8);
+  if (!orders.length) return `<div class="admin-dash__cell--12 admin-card">${head}<div class="admin-dash-inline-empty">No recent orders</div></div>`;
+  const rows = orders.map((o) => {
+    const num = o.order_number || o.id || '';
+    const status = (o.status || 'pending').toLowerCase();
+    return `<tr data-order-id="${esc(String(o.id || num))}" data-order-number="${esc(window.OrderNumber.forDisplay(o.order_number))}">
+        <td class="cell-mono cell-ordernum">${esc(window.OrderNumber.forDisplay(num) || num)}</td>
+        <td class="cell-truncate">${esc(o.customer_name || o.customer_email || o.email || 'Guest')}</td>
+        <td><span class="admin-badge admin-badge--${esc(status)}">${esc(status)}</span></td>
+        <td class="cell-muted cell-mono">${esc(timeAgo(o.created_at || o.createdAt))}</td>
+      </tr>`;
+  }).join('');
+  return `<div class="admin-dash__cell--12 admin-card">${head}
+    <table class="admin-dash-table"><thead><tr><th>Order</th><th>Customer</th><th>Status</th><th>When</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function renderStaffToday(d) {
+  const ref = (n) => `#${window.OrderNumber.forDisplay(n) || n}`;
+  const cards = [
+    staffCard(d.toShip, ['orders', 'data', 'items'], 'Orders to ship', 'paid or processing — pack and ship these', 'orders',
+      (o) => ({ label: ref(o.order_number || o.id), href: `orders?focus=${encodeURIComponent(window.OrderNumber.forDisplay(o.order_number) || o.id)}` }),
+      'the orders list could not load'),
+    staffCard(d.trackingReq, ['requests', 'data', 'items'], 'Tracking requests', 'customers asking where their order is', 'tracking-requests',
+      (r) => ({ label: ref(r.order_number || r.order?.order_number || r.id), href: 'tracking-requests' }),
+      'the tracking requests could not load'),
+    staffCard(d.reviews, ['reviews', 'items', 'data'], 'Reviews to approve', 'customer reviews waiting for a yes or no', 'customers?tab=reviews',
+      (r) => ({ label: `${r.rating != null ? `${r.rating}★ ` : ''}${r.product_name || r.title || 'Review'}`, href: 'customers?tab=reviews' }),
+      'the reviews list could not load'),
   ];
-  return rowN('Action needed', 'danger', cards) + rowN('Money housekeeping', 'danger', moneyCards);
+  const shown = shownTodos(cards);
+  return (shown.length ? rowN('To do', 'danger', shown) : rowN('To do', 'success', [ALL_CLEAR]))
+    + rowN('Recent orders', 'success', [staffRecentOrders(d.recentOrders)]);
 }
 
 // ---------- KPI band ----------
@@ -586,14 +583,10 @@ const money = (v) => (v == null ? null : formatPrice(v));
 function renderKpiStrip(d) {
   const m = dashboardMoney(d.dsum);
   const f = m.figures;
-  const cc = d.custStats?.current ?? {};
-  const cp = d.custStats?.previous ?? {};
   const noDelta = FilterState.get('period') === 'all';   // all-time → deltas are meaningless
   // What a shopper sees as out of stock — active, stock 0, packs included (dashboard-summary
   // `actions.out_of_stock`, backend reply 2026-11-26 §3). null = that list was unavailable.
   const oosCount = d.dsum?.actions?.out_of_stock?.count ?? null;
-  const newCustomers = cc.new_customers ?? cc.new ?? null;
-  const newCustomersPrev = cp.new_customers ?? cp.new ?? null;
   // Processed refunds in range (refunds-series, dated on refunded_at) ÷ the orders the money
   // counts. Since 2026-11-26 (backend §2) kpi-summary's `refund_rate` uses this same definition
   // (October 0.0, 26 Oct–25 Nov 1.9 — measured equal); this page reads it from the two lists it
@@ -627,22 +620,10 @@ function renderKpiStrip(d) {
       tooltip: f.orders.note },
     { label: 'Avg Order Value', how: 'aov', value: money(f.aov.value), raw: f.aov.value, prev: f.aov.prev, gst: GST_INCL,
       tooltip: f.aov.note },
-    { label: 'New Customers', value: newCustomers != null ? String(newCustomers) : null, raw: newCustomers, prev: newCustomersPrev,
-      tooltip: 'First-time buyers in the range.' },
-    {
-      // The backend counts a buyer as returning when they ordered BEFORE the range. All time
-      // has no "before", so it answers 0 by construction (ERR-366): show "—" and say why.
-      label: 'Returning %',
-      value: noDelta ? null : (cc.returning_pct != null ? `${cc.returning_pct}%` : null),
-      raw: noDelta ? null : cc.returning_pct, prev: cp.returning_pct,
-      tooltip: noDelta
-        ? 'Share of buyers who had ordered before the range. All time has no earlier period to return from, so pick a bounded range to see it.'
-        : 'Share of buyers who had ordered before the range.',
-    },
     { label: 'Refund Rate', value: refundPct != null ? `${refundPct.toFixed(1)}%` : null,
       alert: refundPct != null && refundPct > 3,
       tooltip: 'Refunds processed in the range (on the refund date) ÷ orders. A count, not a value. Flagged above 3%.' },
-    { label: 'Owed to us', how: 'owed', value: money(f.owed.value), raw: f.owed.value, prev: undefined, gst: GST_INCL,
+    { label: 'Owed to us', how: 'owed', value: money(f.owed.value), raw: f.owed.value, prev: undefined, gst: GST_INCL, stackNext: true,
       alert: f.owed.value != null && f.owed.value > 0, tooltip: f.owed.note },
     { label: 'Overdue invoices', value: money(f.overdue.value), raw: f.overdue.value, prev: undefined, gst: GST_INCL,
       sub: f.overdue.value != null ? `${f.overdue.count} overdue` : null,
@@ -653,11 +634,11 @@ function renderKpiStrip(d) {
   ] : [];
 
   if (!f) {
-    return `<div class="admin-kpi-grid admin-kpi-grid--9"></div>
+    return `<div class="admin-kpi-grid admin-kpi-grid--8"></div>
       <p class="fh-pnl-note admin-dash-note--alert">${esc(m.warnings[0])}</p>`;
   }
-  // Each profit tile (stackNext) shares one grid cell with the margin tile that follows it.
-  let html = '<div class="admin-kpi-grid admin-kpi-grid--10">';
+  // 8 cells: each profit tile (stackNext) shares one cell with its margin, Owed with Overdue.
+  let html = '<div class="admin-kpi-grid admin-kpi-grid--8">';
   for (let i = 0; i < tiles.length; i++) {
     const t = tiles[i];
     const next = tiles[i + 1];
@@ -733,7 +714,7 @@ function wireHow(root, d) {
 // ---------- page lifecycle ----------
 
 export default {
-  title: 'Dashboard',
+  title: 'Today',
 
   async init(container) {
     _container = container;
@@ -743,8 +724,11 @@ export default {
     // Money is whole-business (dashboard-summary takes no brand/supplier/status filter), so
     // only the period and bar-width controls are shown — a filter that changed nothing above
     // it would be a lie.
-    FilterState.setVisibleFilters(['period']);
-    FilterState.setGranularityVisible(true);
+    // Staff Today ignores the date range, so staff get no filter bar (opt-in, ERR-422).
+    if (AdminAuth.isOwner()) {
+      FilterState.setVisibleFilters(['period']);
+      FilterState.setGranularityVisible(true);
+    }
     await loadDashboard();
   },
 

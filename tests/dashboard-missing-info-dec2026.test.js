@@ -79,8 +79,9 @@ test('a null key (backend read failed) is an error card, never zero', () => {
 });
 
 test('the dashboard fetches the list and renders the card through failCard on error', () => {
-  assert.match(dashSrc, /AdminAPI\.getProductDiagnostics\(\),\s*\/\/ 14/);
-  assert.match(dashSrc, /productDiag: val\(14\)/);
+  // slot 11 since the Today page (2026-12-21) dropped three dashboard-only requests
+  assert.match(dashSrc, /AdminAPI\.getProductDiagnostics\(\),\s*\/\/ 11/);
+  assert.match(dashSrc, /productDiag: val\(11\)/);
   assert.match(dashSrc, /computeMissingInfoAlert\(d\.productDiag\)/);
-  assert.match(dashSrc, /missingInfo\.error\s*\?\s*failCard\('Products missing information'/);
+  assert.match(dashSrc, /missingInfo\.error\s*\?\s*todo\(null, failCard\('Products missing information'/);
 });

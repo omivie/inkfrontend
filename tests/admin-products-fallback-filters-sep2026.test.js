@@ -130,7 +130,7 @@ async function withState(overrides) {
  */
 const NOT_ON_THIS_PAGE = {
   category: 'the list filters by product_type, not the legacy category column',
-  is_reviewed: 'the review queue is its own page (getUnreviewedProducts)',
+  is_reviewed: 'no admin page filters on it (the unroutable review-queue page was deleted 2026-12-21)',
   color: 'the list has no colour filter; pack-ness is the pack_type filter (ERR-286)',
 };
 

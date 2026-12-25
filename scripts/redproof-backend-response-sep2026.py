@@ -34,7 +34,7 @@ IMP = 'inkcartridges/js/admin/utils/importStatus.js'
 INV = 'inkcartridges/js/admin/pages/invoices.js'
 GIA = 'inkcartridges/js/admin/pages/genuine-image-audit.js'
 PRD = 'inkcartridges/js/admin/pages/products.js'
-REV = 'inkcartridges/js/admin/pages/product-review.js'
+# REV (product-review.js) mutations removed: page deleted 2026-12-21 (ERR-422)
 LCK = 'inkcartridges/js/admin/pages/site-lock.js'
 UTL = 'inkcartridges/js/utils.js'
 PRB = 'scripts/probe-bundle-response-sep2026.mjs'
@@ -61,9 +61,6 @@ M = [
  (GIA, "  _listFailed = data === null;", "  _listFailed = false;"),
  # BF-070 c — brand on /api/admin/products
  (PRD, "      return { ...filters, brand: hit.id };", "      return { ...filters, brand: (hit && hit.slug) || name };"),
- (REV, "        ${_brands.map(b => `<option value=\"${esc(b.slug)}\">${esc(b.name)}</option>`).join('')}", "        ${_brands.map(b => `<option value=\"${esc(b.name)}\">${esc(b.name)}</option>`).join('')}"),
- (API, "      if (!resp || resp.ok === false) throw invoiceError(resp, 'The review queue request was refused');\n", ""),
- (REV, "import { AdminAPI, FilterState, icon, esc } from '../app.js';", "import { AdminAPI, FilterState, icon, esc, updateReviewBadge } from '../app.js';"),
  # BF-069 — the admin copy
  (LCK, "    : 'Site unlocked. Shoppers see it within about a minute.');", "    : 'Site unlocked — open to all visitors.');"),
  # BF-070 e — yield tier

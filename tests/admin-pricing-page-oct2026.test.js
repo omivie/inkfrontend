@@ -38,11 +38,11 @@ async function loadUtil() {
 }
 
 // §1 ─────────────────────────────────────────────────────────────────────────
-test('§1 pricing is a Catalog item, owner-only', () => {
-  const a = APP.indexOf("section: 'Catalog'");
-  const b = APP.indexOf("section: 'Analytics'");
+test('§1 pricing is a Catalogue item, owner-only', () => {
+  const a = APP.indexOf("section: 'Catalogue'");
+  const b = APP.indexOf("section: 'Money'");
   const k = APP.indexOf("key: 'pricing'");
-  assert.ok(a !== -1 && b > a && k > a && k < b, 'pricing must sit between the Catalog and Analytics markers');
+  assert.ok(a !== -1 && b > a && k > a && k < b, 'pricing must sit between the Catalogue and Money markers');
   assert.match(APP, /\{ key: 'pricing', label: 'Pricing', icon: 'finance', ownerOnly: true \}/);
 });
 

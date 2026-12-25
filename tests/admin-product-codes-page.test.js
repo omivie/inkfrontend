@@ -43,8 +43,8 @@ test('nav registers an owner-only Product Codes item under Catalog', () => {
 
   // July 2026 IA overhaul: product-codes lives in the "Catalog" section. Upper bound is the
   // section that immediately follows Catalog — "Analytics" since the Oct 2026 reorder.
-  const catalogIdx = appJs.indexOf("section: 'Catalog'");
-  const nextIdx = appJs.indexOf("section: 'Analytics'");
+  const catalogIdx = appJs.indexOf("section: 'Catalogue'");
+  const nextIdx = appJs.indexOf("section: 'Money'");
   const pageIdx = appJs.indexOf("key: 'product-codes'");
   assert.ok(catalogIdx > 0 && nextIdx > catalogIdx && pageIdx > catalogIdx && pageIdx < nextIdx,
     'product-codes belongs to the Catalog section');

@@ -93,8 +93,8 @@ test('§1 #page-copy is registered in NAV_ITEMS as owner-only', () => {
     const app = read('inkcartridges/js/admin/app.js');
     assert.match(app, /\{\s*key:\s*'page-copy',[^}]*ownerOnly:\s*true[^}]*\}/,
         'NAV_ITEMS must carry page-copy with ownerOnly: true, so isOwnerOnlyRoute() gates it');
-    assert.match(app, /\{\s*section:\s*'Content'\s*\}/,
-        'the Content sidebar group must exist');
+    assert.match(app, /\{\s*section:\s*'Site'\s*\}/,
+        'the Site sidebar group (home of Page copy) must exist');
 });
 
 test('§1 the owner gate is documented as UI-only, not the real control', () => {

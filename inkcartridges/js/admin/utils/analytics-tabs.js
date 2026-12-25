@@ -19,6 +19,11 @@
  * So: `label` and `lazy` live here, together, once. A tab with no `lazy` is rendered
  * inline by analytics.js itself.
  *
+ * Dec 2026: the hub shows GROUPS (ANALYTICS_GROUPS) on its top bar and the active
+ * group's tabs as a second row. `health`, `pricing` and `market-intel` left the hub —
+ * they are real routes now (financial-health, cc-profit, cc-market-intel); the hub
+ * aliases the old `?tab=` ids to them. demand-ranking and catalog-engagement joined it.
+ *
  * `id` is a PUBLIC identifier — it is the `?tab=` value in `#analytics?tab=<id>`, it
  * appears in ROUTE_REDIRECTS (`website-traffic` → `analytics?tab=traffic`), and it is
  * bookmarked. Renaming one breaks links exactly the way renaming a NAV_ITEMS `key`
@@ -31,17 +36,25 @@
  */
 
 export const ANALYTICS_TABS = [
-  { id: 'revenue',      label: 'Revenue' },
-  { id: 'trends',       label: 'Trends',           lazy: './trends.js' },
-  { id: 'best-sellers', label: 'Best Sellers',     lazy: './best-sellers.js' },
-  { id: 'health',       label: 'Financial Health', lazy: './financial-health.js' },
-  { id: 'margins',      label: 'Margins',          lazy: './margin.js' },
-  { id: 'pricing',      label: 'Pricing',          lazy: './cc-profit.js' },
-  { id: 'market-intel', label: 'Market Intel',     lazy: './cc-market-intel.js' },
-  { id: 'traffic',      label: 'Traffic',          lazy: './website-traffic.js' },
-  { id: 'acquisition',  label: 'Acquisition',      lazy: './acquisition.js' },
+  { id: 'revenue',            group: 'sales',     label: 'Revenue' },
+  { id: 'trends',             group: 'sales',     label: 'Trends',               lazy: './trends.js' },
+  { id: 'best-sellers',       group: 'products',  label: 'Best Sellers',         lazy: './best-sellers.js' },
+  { id: 'demand-ranking',     group: 'products',  label: 'Demand ranking',       lazy: './demand-ranking.js' },
+  { id: 'catalog-engagement', group: 'products',  label: 'Catalogue engagement', lazy: './catalog-engagement.js' },
+  { id: 'margins',            group: 'margins',   label: 'Margins',              lazy: './margin.js' },
   // Item 39 (ERR-372): do customers come back? Owner only (the hub is too).
-  { id: 'retention',    label: 'Retention',        lazy: './retention.js' },
+  { id: 'retention',          group: 'customers', label: 'Retention',            lazy: './retention.js' },
+  { id: 'traffic',            group: 'traffic',   label: 'Traffic',              lazy: './website-traffic.js' },
+  { id: 'acquisition',        group: 'traffic',   label: 'Acquisition',          lazy: './acquisition.js' },
+];
+
+/** The hub's top bar, in order. Each tab's `group` must be one of these ids. */
+export const ANALYTICS_GROUPS = [
+  { id: 'sales',     label: 'Sales' },
+  { id: 'products',  label: 'Products' },
+  { id: 'margins',   label: 'Margins' },
+  { id: 'customers', label: 'Customers' },
+  { id: 'traffic',   label: 'Traffic & search' },
 ];
 
 export const ANALYTICS_TAB_IDS = ANALYTICS_TABS.map(t => t.id);

@@ -95,8 +95,8 @@ test('delete goes through a confirmation dialog', () => {
 
 test('app.js NAV_ITEMS has a ribbon-brands entry', () => {
   assert.match(APP_SRC, /key:\s*'ribbon-brands'/, 'NAV_ITEMS must include ribbon-brands');
-  assert.match(APP_SRC, /key:\s*'ribbon-brands',\s*label:\s*'Ribbon Brands'/,
-    'the nav item must be labelled "Ribbon Brands"');
+  assert.match(APP_SRC, /key:\s*'ribbon-brands',\s*label:\s*'Ribbon brands'/,
+    'the nav item must be labelled "Ribbon brands"');
 });
 
 test('legacy "ribbons" → "products" redirect is still preserved', () => {

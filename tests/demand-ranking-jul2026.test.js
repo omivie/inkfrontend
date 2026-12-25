@@ -93,27 +93,12 @@ test('getDemandRanking does NOT route through the date/brand analyticsQuery conv
 // 2. app.js — registration + owner gate
 // ─────────────────────────────────────────────────────────────────────────────
 
-test('app.js registers the demand-ranking nav item under Analytics, owner-only', () => {
-    assert.ok(/key:\s*'demand-ranking'/.test(APP_JS),
-        'NAV_ITEMS must include a demand-ranking entry');
-    // July 2026 put demand-ranking in "Catalog"; Sep 2026 gathered every read-only
-    // reporting surface into a dedicated "Analytics" section — see
-    // tests/admin-analytics-section-sep2026.test.js for that contract.
-    // The bound is the section that FOLLOWS Analytics. That was Sales until the owner
-    // asked for Sales above Analytics, then Catalog until Oct 2026 put Catalog above
-    // Analytics; it is now Data Operations. Re-point it on any reorder —
-    // a bound naming a section further down would keep passing while this row drifted.
-    const analyticsIdx = APP_JS.indexOf("section: 'Analytics'");
-    const nextSectionIdx = APP_JS.indexOf("section: 'Data Operations'");
-    const drIdx = APP_JS.indexOf("key: 'demand-ranking'");
-    assert.ok(analyticsIdx !== -1 && nextSectionIdx > analyticsIdx,
-        'the Analytics section must still be followed by Data Operations — otherwise the bound ' +
-        'below measures nothing');
-    assert.ok(drIdx > analyticsIdx && drIdx < nextSectionIdx,
-        'demand-ranking nav item must live under the Analytics section');
-    const navLine = APP_JS.slice(drIdx, drIdx + 120);
-    assert.ok(navLine.includes('ownerOnly: true'),
-        'demand-ranking nav item must be ownerOnly: true');
+test('demand-ranking is an owner-only Insights hub tab; #demand-ranking redirects to it', () => {
+    // Dec 2026: left NAV_ITEMS, became a hub tab. The hub (analytics) is ownerOnly.
+    assert.ok(!/key:\s*'demand-ranking'/.test(APP_JS), 'demand-ranking must no longer be a NAV_ITEMS entry');
+    assert.ok(/'demand-ranking':\s*'analytics\?tab=demand-ranking'/.test(APP_JS),
+        'ROUTE_REDIRECTS must send #demand-ranking to its hub tab');
+    assert.ok(/key:\s*'analytics'[^}]*ownerOnly: true/.test(APP_JS), 'the hub must stay ownerOnly');
 });
 
 test('app.js owner-gates demand-ranking via the derived isOwnerOnlyRoute rule', () => {

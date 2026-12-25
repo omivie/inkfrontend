@@ -1709,13 +1709,6 @@ const AdminAPI = {
     return resp?.data ?? null;
   },
 
-  // ---- Customer Intelligence (stubs — backend endpoints not yet implemented) ----
-  async getCustomerLTV() { return null; },
-  async getCohorts() { return null; },
-  async getChurn() { return null; },
-  async getNPS() { return null; },
-  async getRepeatPurchase() { return null; },
-
   // ---- Products ----
   async getProducts(filters = {}, page = 1, limit = 200) {
     try {
@@ -1750,31 +1743,6 @@ const AdminAPI = {
     const d = resp.data || {};
     if (!Array.isArray(d.ids)) throw new Error('The server sent no id list');
     return { ids: d.ids.map(String), total: Number.isFinite(Number(d.total)) ? Number(d.total) : null };
-  },
-
-  // ---- Product Review ----
-  async getUnreviewedProducts(filters = {}, page = 1, limit = 20) {
-    try {
-      const params = new URLSearchParams();
-      params.set('page', page);
-      params.set('limit', limit);
-      params.set('is_reviewed', 'false');
-      if (filters.brand) params.set('brand', filters.brand);
-      if (filters.search) params.set('search', filters.search);
-      const resp = await window.API.get(`/api/admin/products?${params}`);
-      // /api/admin/products is strictQuery: a refusal RESOLVES as {ok:false}
-      // (e.g. 400 UNKNOWN_BRAND). null = "could not load", so the page never
-      // reads a refusal as "All products reviewed".
-      if (!resp || resp.ok === false) throw invoiceError(resp, 'The review queue request was refused');
-      return resp.data ?? null;
-    } catch (e) {
-      adminApiWarn('Failed to load products', e);
-      return null;
-    }
-  },
-
-  async reviewProduct(productId, isReviewed = true) {
-    return this.updateProduct(productId, { is_reviewed: isReviewed });
   },
 
   // ---- Product CRUD ----
@@ -3544,9 +3512,10 @@ const AdminAPI = {
       const resp = await window.API.get('/api/admin/tracking-requests?status=pending');
       const data = resp?.data ?? null;
       if (typeof data?.total === 'number') return data.total;
-      return Array.isArray(data?.requests) ? data.requests.length : 0;
+      // null = could not count (sidebar badge shows "?"), never a silent 0.
+      return Array.isArray(data?.requests) ? data.requests.length : null;
     } catch (e) {
-      return 0;
+      return null;
     }
   },
 
@@ -3668,13 +3637,6 @@ const AdminAPI = {
       const qs = new URLSearchParams(params).toString();
       return await window.API.get(`/api/admin/margin/out-of-stock${qs ? '?' + qs : ''}`, signal ? { signal } : {});
     } catch (e) { adminApiWarn('Out of stock', e); return null; }
-  },
-
-  async getTopProfit(params = {}) {
-    try {
-      const qs = new URLSearchParams(params).toString();
-      return await window.API.get(`/api/admin/margin/top-profit${qs ? '?' + qs : ''}`);
-    } catch (e) { adminApiWarn('Top profit', e); return null; }
   },
 
   // ---- Data Export (streaming from backend) ----
@@ -3814,33 +3776,7 @@ const AdminAPI = {
     }
   },
 
-  // ---- Control Center: Orders & Compliance ----
-  async getPaymentBreakdown(startDate, endDate) {
-    try {
-      const qs = new URLSearchParams();
-      if (startDate) qs.set('start_date', startDate);
-      if (endDate) qs.set('end_date', endDate);
-      const resp = await window.API.get(`/api/admin/audit/payment-breakdown?${qs}`);
-      return resp?.data ?? null;
-    } catch (e) { adminApiWarn('Payment breakdown', e); return null; }
-  },
-
-  async getInvoicePreviewUrl(orderId) {
-    try {
-      const token = window.Auth?.session?.access_token;
-      if (!token) throw new Error('Not authenticated');
-      const resp = await fetch(`${Config.API_URL}/api/admin/audit/invoice-preview/${encodeURIComponent(orderId)}`, {
-      credentials: 'omit',
-        headers: { 'Authorization': `Bearer ${token}` },
-      });
-      if (!resp.ok) throw new Error(`Invoice fetch failed: ${resp.status}`);
-      const blob = await resp.blob();
-      return URL.createObjectURL(blob);
-    } catch (e) {
-      DebugLog.warn('[AdminAPI] getInvoicePreviewUrl failed:', e.message);
-      throw e;
-    }
-  },
+  // ---- Orders → Compliance (audit log only; payment breakdown + invoice preview deleted 2026-12-21) ----
 
   async getAuditLogs(params = {}) {
     try {
@@ -3910,6 +3846,8 @@ const AdminAPI = {
       const resp = await window.API.post('/api/admin/market-intel/match-price', {
         sku, target_price: targetPrice,
       });
+      // A refusal comes back as { ok:false } (not a throw) — it must never read as "matched".
+      if (!resp || resp.ok === false) throw invoiceError(resp, 'Price match refused');
       return resp?.data ?? null;
     } catch (e) {
       DebugLog.warn('[AdminAPI] matchPrice failed:', e.message);

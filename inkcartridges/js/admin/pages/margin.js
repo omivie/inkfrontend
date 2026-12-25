@@ -2,7 +2,7 @@
  * Margin Analysis Page — Pricing health, cost changes, profit analysis
  */
 import { AdminAuth, AdminAPI, esc } from '../app.js';
-import { computeProfitability, marginBadge, markupBadge, formatProfitDollars } from '../utils/profitability.js';
+import { computeProfitability, marginBadge, markupBadge } from '../utils/profitability.js';
 // Margin %/Markup %/Gap columns deliberately carry NO basis: this page is 100%
 // backend passthrough with no documented denominator. See the GST backend brief.
 import { GST_INCL, GST_EXCL, gstSub } from '../utils/gst-basis.js';
@@ -38,7 +38,6 @@ function renderShell() {
       <button class="admin-tab" data-tab="recommended">Recommended Prices</button>
       <button class="admin-tab" data-tab="changes">Cost Changes</button>
       <button class="admin-tab" data-tab="oos">Out of Stock</button>
-      <button class="admin-tab" data-tab="profit">Top Profit</button>
     </div>
     <div id="margin-content" class="margin-content">
       <div class="admin-loading">Loading margin data...</div>
@@ -91,7 +90,6 @@ async function loadTab(tab) {
     case 'recommended': return loadRecommended(content);
     case 'changes': return loadChanges(content);
     case 'oos': return loadOutOfStock(content);
-    case 'profit': return loadTopProfit(content);
   }
 }
 
@@ -190,55 +188,15 @@ async function loadRecommended(el) {
           <td>${markupBadge(curMarkup)}</td>
           <td style="color:${(p.gap || 0) > 0 ? '#ef4444' : '#22c55e'};font-weight:600">${p.gap > 0 ? '+' : ''}${(p.gap || 0).toFixed(1)}%</td>
           <td class="margin-table__actions">
-            <button data-action="update-price" data-id="${esc(p.product_id)}" data-price="${p.recommended_retail}">Apply</button>
+            <a class="admin-btn admin-btn--ghost" href="#pricing?search=${encodeURIComponent(p.sku || '')}">Open in Pricing</a>
           </td>
         </tr>`;
         }).join('')}
       </tbody>
     </table>
   `;
-
-  el.querySelectorAll('[data-action="update-price"]').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const id = btn.dataset.id;
-      const price = parseFloat(btn.dataset.price);
-      btn.disabled = true;
-      btn.textContent = 'Updating...';
-      try {
-        // Routed through AdminAPI like every other product write (ERR-272).
-        //
-        // This was a raw `window.API._fetchWithAuth(... method:'PUT' ...)` — the
-        // one product write in the admin that went around AdminAPI — and it had
-        // the failure mode that shape always has: `_fetchWithAuth` resolves for
-        // a refusal, so a 400 or an `{ok:false}` envelope fell straight through
-        // to the success branch. The button went GREEN and said "Done", the
-        // toast said "Price updated", and the price had not changed. It also
-        // skipped `productWriteError`, so the operator got no `details[]` and no
-        // `(ref …)` request id to quote at anyone.
-        //
-        // `AdminAPI.updateProduct` throws on `{ok:false}`, which is the whole
-        // difference. The body stays a single key deliberately: a partial PUT no
-        // longer defaults the fields it omits (their §2, measured by
-        // `probe:product-write` §4), so there is nothing to echo back defensively
-        // here, and echoing a FORM value on a page that shows recommendations
-        // would be a way to commit one.
-        await AdminAPI.updateProduct(id, { retail_price: price });
-        btn.textContent = 'Done';
-        btn.style.background = '#22c55e';
-        btn.style.color = '#fff';
-        btn.style.borderColor = '#22c55e';
-        if (typeof Toast !== 'undefined') Toast.success('Price updated');
-      } catch (e) {
-        btn.textContent = 'Error';
-        btn.disabled = false;
-        if (typeof Toast !== 'undefined') {
-          // Say WHICH refusal. `productWriteError` has already folded the
-          // backend's `details[]` and the `x-request-id` into the message.
-          Toast.error(e && e.message ? `Failed to update price \u2014 ${e.message}` : 'Failed to update price');
-        }
-      }
-    });
-  });
+  // Read-only report (admin rebuild, ERR-422): this page writes no price. The row links
+  // to Pricing filtered to its SKU (the recommended price is not carried over).
 }
 
 async function loadChanges(el) {
@@ -317,42 +275,7 @@ async function loadOutOfStock(el) {
   `;
 }
 
-async function loadTopProfit(el) {
-  const data = await AdminAPI.getTopProfit({ metric: 'absolute_profit', limit: 20 });
-  if (!data?.ok) { el.innerHTML = '<div class="margin-empty">Failed to load top profit data.</div>'; return; }
-  const items = data.data?.top_products || [];
-  if (!items.length) { el.innerHTML = '<div class="margin-empty">No profit data available.</div>'; return; }
-
-  el.innerHTML = `
-    <div class="margin-cards" style="margin-bottom:1.5rem">
-      <div class="margin-card">
-        <div class="margin-card__label">Products Evaluated</div>
-        <div class="margin-card__value">${data.data.total_evaluated || MISSING}</div>
-      </div>
-      <div class="margin-card">
-        <div class="margin-card__label">Ranked By</div>
-        <div class="margin-card__value" style="font-size:1rem">${esc(data.data.metric === 'margin_pct' ? 'Margin %' : 'Absolute Profit')}</div>
-      </div>
-    </div>
-    <table class="margin-table">
-      <thead><tr>
-        <th>SKU</th><th>Name</th><th>Source</th><th>Cost${gstSub(GST_EXCL)}</th><th>Retail${gstSub(GST_INCL)}</th><th>Profit $${gstSub(GST_EXCL)}</th><th>Margin %</th><th>Markup %</th>
-      </tr></thead>
-      <tbody>
-        ${items.map(p => `<tr>
-          <td>${esc(p.sku)}</td>
-          <td title="${esc(p.name)}">${esc((p.name || '').substring(0, 40))}${(p.name || '').length > 40 ? '...' : ''}</td>
-          <td><span class="margin-source-badge margin-source-badge--${esc(p.source)}">${esc(p.source)}</span></td>
-          <td>${formatPrice(p.cost_price)}</td>
-          <td>${formatPrice(p.retail_price)}</td>
-          <td style="font-weight:600;color:#22c55e">${formatPrice(p.profit_ex_gst)}</td>
-          <td>${marginBadge(p.margin_pct)}</td>
-          <td>${markupBadge(deriveMarkupPct(p))}</td>
-        </tr>`).join('')}
-      </tbody>
-    </table>
-  `;
-}
+// Top Profit tab deleted 2026-12-21 (ERR-422): Overview already lists the top profit products.
 
 export default {
   title: 'Margin Analysis',

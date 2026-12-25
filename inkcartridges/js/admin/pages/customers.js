@@ -424,100 +424,6 @@ async function handleExport(format = 'csv') {
   }
 }
 
-async function renderOwnerIntel(container) {
-  if (!AdminAuth.isOwner()) return;
-
-  const section = document.createElement('div');
-  section.className = 'admin-section admin-mb-lg';
-  section.innerHTML = `
-    <div class="admin-section__header"><h2 class="admin-section__title">Customer Intelligence</h2></div>
-    <div class="admin-kpi-grid" id="intel-kpis">
-      <div class="admin-loader"><div class="admin-loading__spinner"></div></div>
-    </div>
-    <div class="admin-grid-2 admin-mb">
-      <div class="admin-card admin-card--cyan">
-        <div class="admin-card__title">LTV Distribution</div>
-        <div class="admin-chart-box"><canvas id="chart-ltv"></canvas></div>
-      </div>
-      <div class="admin-card admin-card--magenta">
-        <div class="admin-card__title">Cohort Retention</div>
-        <div id="cohort-table" style="overflow-x:auto;max-height:300px"></div>
-      </div>
-    </div>
-  `;
-  container.appendChild(section);
-
-  // Fetch intelligence data in parallel
-  const [ltv, cohorts, churn, nps, repeat] = await Promise.allSettled([
-    AdminAPI.getCustomerLTV(),
-    AdminAPI.getCohorts(),
-    AdminAPI.getChurn(),
-    AdminAPI.getNPS(),
-    AdminAPI.getRepeatPurchase(),
-  ]);
-
-  const ltvData = ltv.value;
-  const cohortsData = cohorts.value;
-  const churnData = churn.value;
-  const npsData = nps.value;
-  const repeatData = repeat.value;
-
-  // KPIs
-  const kpiGrid = section.querySelector('#intel-kpis');
-  const avgLtv = ltvData?.avg_ltv ?? ltvData?.average;
-  const churnRate = churnData?.churn_rate ?? churnData?.rate;
-  const npsScore = npsData?.score ?? npsData?.nps;
-  const repeatRate = repeatData?.rate ?? repeatData?.repeat_rate;
-
-  kpiGrid.innerHTML = `
-    ${miniKpi('Avg LTV', avgLtv != null ? formatPrice(avgLtv) : MISSING)}
-    ${miniKpi('Churn Rate', churnRate != null ? `${Number(churnRate).toFixed(1)}%` : MISSING)}
-    ${miniKpi('NPS Score', npsScore != null ? npsScore : MISSING)}
-    ${miniKpi('Repeat Rate', repeatRate != null ? `${Number(repeatRate).toFixed(1)}%` : MISSING)}
-  `;
-
-  // LTV Chart
-  const customers = ltvData?.customers || ltvData?.data || [];
-  if (customers.length) {
-    const labels = customers.slice(0, 15).map(c => c.name || c.email?.split('@')[0] || '?');
-    const values = customers.slice(0, 15).map(c => c.ltv || c.lifetime_value || 0);
-    const colors = Charts.getThemeColors();
-    Charts.bar('chart-ltv', {
-      labels, datasets: [{ label: 'LTV', data: values, backgroundColor: colors.cyan + 'cc', borderRadius: 4 }],
-      options: { indexAxis: 'y', plugins: { tooltip: { callbacks: { label: (ctx) => formatPrice(ctx.raw) } } } },
-    });
-  }
-
-  // Cohort Table
-  const cohortEl = section.querySelector('#cohort-table');
-  const cohortRows = cohortsData?.cohorts || cohortsData?.data || [];
-  if (cohortRows.length) {
-    let tableHtml = '<table class="admin-table admin-cohort-table"><thead><tr><th>Cohort</th>';
-    const maxMonths = Math.min(6, Math.max(...cohortRows.map(c => (c.retention || c.months || []).length)));
-    for (let i = 0; i < maxMonths; i++) tableHtml += `<th>M${i}</th>`;
-    tableHtml += '</tr></thead><tbody>';
-    for (const c of cohortRows.slice(0, 8)) {
-      tableHtml += `<tr><td class="cell-nowrap">${esc(c.cohort || c.month || MISSING)}</td>`;
-      const vals = c.retention || c.months || [];
-      for (let i = 0; i < maxMonths; i++) {
-        const v = vals[i];
-        if (v != null) {
-          const pct = Number(v);
-          const intensity = Math.min(1, pct / 100);
-          tableHtml += `<td class="cell-center cell-mono" style="background:rgba(38,127,181,${(intensity * 0.5).toFixed(2)})">${pct.toFixed(0)}%</td>`;
-        } else {
-          tableHtml += `<td class="cell-center cell-muted">${MISSING}</td>`;
-        }
-      }
-      tableHtml += '</tr>';
-    }
-    tableHtml += '</tbody></table>';
-    cohortEl.innerHTML = tableHtml;
-  } else {
-    cohortEl.innerHTML = `<p class="admin-text-muted">Cohort data unavailable</p>`;
-  }
-}
-
 // ---- Tab: All Customers ----
 async function renderCustomersTab(container) {
   const header = document.createElement('div');
@@ -648,6 +554,9 @@ export default {
     container.appendChild(content);
 
     await renderCustomersTab(content);
+    // `#customers?tab=reviews|contacts` (Today page links) opens that tab.
+    const wanted = new URLSearchParams(window.location.hash.split('?')[1] || '').get('tab');
+    if (wanted === 'reviews' || wanted === 'contacts') await switchCustomerTab(wanted);
   },
 
   destroy() {

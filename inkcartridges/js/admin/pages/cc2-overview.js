@@ -55,7 +55,7 @@ const SECTIONS = [
     deepLink: 'Open SEO →',
   },
   {
-    key: 'infra', tab: 'infra', title: 'Infra',
+    key: 'infra', tab: 'infra', title: 'Technical',
     summary: (d) => d?.infra,
     metrics: [
       { label: 'Image audit pending',     read: (s) => s?.image_audit_pending },

@@ -1,7 +1,7 @@
 /**
  * Admin SPA — Entry point, router, shell
  */
-const APP_VERSION = '2026.12.09-missing-info';
+const APP_VERSION = '2026.12.25-business-planner';
 
 // STATIC IMPORTS CARRY NO `?v=` TOKEN — do not add one (ERR-124).
 //
@@ -27,7 +27,7 @@ import { FilterState } from './filters.js';
 import { AdminAPI } from './api.js';
 // The Analytics hub's tab list, shared with pages/analytics.js so the sidebar's
 // sub-links and the page's own tab bar can never disagree. See that file's header.
-import { ANALYTICS_TABS } from './utils/analytics-tabs.js';
+import { ANALYTICS_TABS, ANALYTICS_GROUPS } from './utils/analytics-tabs.js';
 import { CATEGORY_OPTIONS } from './utils/best-sellers.js';
 
 const esc = (s) => Security.escapeHtml(String(s));
@@ -73,127 +73,74 @@ function icon(name, w = 18, h = 18) {
 }
 
 // ---- Navigation config ----
-// Sidebar is grouped into business-workflow sections (July 2026 IA overhaul —
-// see ADMIN_CENTRE_AUDIT.md). Sections read the way an ecommerce operation is
-// run — Sales, Catalog, Analytics, Data Operations, Finance, Marketing — rather
-// than the order the codebase was built. A section with no item this role may see renders
-// nothing at all, header included (see renderSidebar), so all-owner groups don't
-// leave orphaned labels for staff.
+// Dec 2026 rebuild (owner-approved 2026-12-21): seven sections, ordered by how often
+// the owner reaches for them — Home, Sales, Catalogue, Money, Insights, Marketing, Site.
+// Staff see only dashboard, planner, orders, customers, products (+ ribbon-brands tab).
 //
-// Sep 2026: every section is now a COLLAPSIBLE GROUP and analytics has its own
-// (ADMIN_CENTRE_AUDIT.md §8 item 9 — the deferred fix for the 27-item wall).
-// `hubTabs` marks an item whose hub tabs render as indented sub-links beneath it;
-// the value names the manifest, never the tabs themselves.
+// `parent: '<key>'` marks a CHILD route. The sidebar lists only items with no parent;
+// the shell draws a tab strip (head first, then its children) above the page for a head
+// that has children and for each child (see renderRouteTabs). A child is still a real
+// route: its own `#key`, its own page module, its own owner gate. A badge on a child is
+// drawn on its head's sidebar row as `nav-badge-<childKey>`.
+// `hubTabs` names a manifest of in-page tabs rendered as indented sidebar sub-links.
 //
-// SECTION ORDER IS A DELIBERATE CHOICE, not incidental — three suites assert it by
-// source-text index (see the Analytics block below). Reordering a section means
-// re-pointing those bounds in the same commit; it is never a cosmetic edit.
-//
-// KEEP THIS ARRAY FLAT — one level of object literal per entry, no nested arrays or
-// objects. tests/admin-ia-overhaul-jul2026.test.js §3 audits owner gating by parsing
-// `{ key: '…' … }` with a regex that stops at the first `}`; a nested `children: [...]`
-// would make every item after it invisible to that audit and silently reopen the
-// direct-hash hole the July pass closed.
-//
-// IMPORTANT: every `key` here is a route hash. The July 2026 overhaul only
-// REGROUPED and RELABELLED items — no key was renamed — so all deep links,
-// hub `?tab=` state, ROUTE_REDIRECTS, keyboard nav and the command palette keep
-// working untouched. Do not rename a key without also adding a ROUTE_REDIRECTS
-// alias for the old one.
+// RULES
+// - KEEP THIS ARRAY FLAT: one level of object literal per entry, no nested arrays or
+//   objects. tests/admin-ia-overhaul-jul2026.test.js §3 audits owner gating by parsing
+//   `{ key: '…' … }` with a regex that stops at the first `}`; nesting would hide every
+//   later item from that audit and reopen the direct-hash hole.
+// - Every `key` is a route hash. Do not rename one without a ROUTE_REDIRECTS alias for
+//   the old key. An owner-only head may only have owner-only children.
+// - Section order is asserted by tests/admin-rebuild-dec2026.test.js; move it there too.
 const NAV_ITEMS = [
-  { section: 'Overview' },
-  { key: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
+  { section: 'Home' },
+  { key: 'dashboard', label: 'Today', icon: 'dashboard' },
+  { key: 'planner', label: 'Planner', icon: 'calendar' },
 
   { section: 'Sales' },
   { key: 'orders', label: 'Orders', icon: 'orders' },
-  { key: 'quick-order', label: 'Quick Order', icon: 'orders', ownerOnly: true },
+  { key: 'tracking-requests', label: 'Tracking requests', icon: 'fulfillment', parent: 'orders', badge: true },
   { key: 'invoices', label: 'Invoices', icon: 'invoice', ownerOnly: true },
+  { key: 'quick-order', label: 'Quick orders', icon: 'orders', parent: 'invoices', ownerOnly: true },
   { key: 'customers', label: 'Customers', icon: 'customers' },
-  // B2B. Owner-only because every write here is super_admin server-side
-  // (POST/PATCH /api/admin/business/accounts) — a plain admin would see 403s.
-  { key: 'business', label: 'Business', icon: 'customers', ownerOnly: true },
-  // Kept top-level (not folded into an Orders tab) so its pending-count badge
-  // stays visible as a fulfilment queue.
-  { key: 'tracking-requests', label: 'Tracking Requests', icon: 'fulfillment', badge: true },
+  // B2B: every write is super_admin server-side, hence owner-only.
+  { key: 'business', label: 'Business accounts', icon: 'customers', parent: 'customers', ownerOnly: true },
 
-  { section: 'Catalog' },
+  { section: 'Catalogue' },
   { key: 'products', label: 'Products', icon: 'products' },
-  // Every price in one place: the grid, bulk exact/clear-manual, and the margin
-  // rules (cc2-pricing.js, moved here from Site Health → Pricing). Owner-only:
-  // it shows supplier cost and every write behind it is super_admin. ERR-336.
+  { key: 'ribbon-brands', label: 'Ribbon brands', icon: 'products', parent: 'products' },
+  { key: 'product-codes', label: 'Product codes', icon: 'products', parent: 'products', ownerOnly: true },
+  // Pricing shows supplier cost and every write is super_admin. ERR-336.
   { key: 'pricing', label: 'Pricing', icon: 'finance', ownerOnly: true },
-  { key: 'ribbon-brands', label: 'Ribbon Brands', icon: 'products' },
-  { key: 'product-codes', label: 'Product Codes', icon: 'products', ownerOnly: true },
-  // What we PAY, next to what competitors CHARGE. Owner-only because it renders
-  // supplier cost on every row, and the endpoints behind it are super_admin. Stays in
-  // Catalog (unlike Price Monitor): its day job is mapping supplier lines to products.
-  { key: 'supplier-prices', label: 'Supplier Prices', icon: 'suppliers', ownerOnly: true },
+  { key: 'cc-profit', label: 'Margin ladder & offset', icon: 'finance', parent: 'pricing', ownerOnly: true },
+  { key: 'price-monitor', label: 'Competitor prices', icon: 'finance', parent: 'pricing', ownerOnly: true },
+  { key: 'cc-market-intel', label: 'Market intel', icon: 'finance', parent: 'pricing', ownerOnly: true },
+  { key: 'supplier-prices', label: 'Suppliers', icon: 'suppliers', ownerOnly: true },
+  { key: 'sync-report', label: 'Feed review', icon: 'products', ownerOnly: true },
+  { key: 'pending-changes', label: 'Field changes', icon: 'orders', parent: 'sync-report', ownerOnly: true, badge: true },
+  { key: 'genuine-image-audit', label: 'Image review', icon: 'image', ownerOnly: true },
 
-  // Everything you READ rather than write. Before Sep 2026 these four were spread
-  // across three sections — the hub under "Finance", Demand Ranking / Catalogue
-  // Engagement / Price Monitor under "Catalog" — so there was no one place to go
-  // and look at how the business is doing.
-  //
-  // The Sep 2026 pass that created this section put it ABOVE Sales, reasoning that
-  // reporting is what the owner opens first. It isn't: the owner works the Orders
-  // queue daily and reads analytics periodically, so Sales now sits above Analytics
-  // at their request. This is the CURRENT order and it is deliberate — do not
-  // "restore" the Analytics-first layout because an old comment or commit implies it.
-  // Oct 2026: the owner asked for Catalog ABOVE Analytics too (they maintain products
-  // far more often than they read reports), so Analytics now sits below Catalog.
-  // The upper bound of this section is `Data Operations`, and three suites hard-code that:
-  // tests/admin-analytics-section-sep2026.test.js §1/§2, demand-ranking-jul2026.test.js
-  // and catalog-engagement-sep2026.test.js. Move this block and they must move with it.
-  { section: 'Analytics' },
-  // Route key stays `analytics` (deep links, ?tab= state and the margin /
-  // financial-health / website-traffic redirects all resolve through it). The LABEL
-  // changed from "Finance" in Sep 2026: under an ANALYTICS header, "Finance" misnames
-  // a hub whose seven tabs include Traffic and Acquisition. `hubTabs` gives it the
-  // indented sub-links.
-  { key: 'analytics', label: 'Performance', icon: 'finance', ownerOnly: true, hubTabs: 'analytics' },
-  { key: 'demand-ranking', label: 'Demand Ranking', icon: 'analytics', ownerOnly: true },
-  // Catalogue Engagement sits with Demand Ranking: both answer "which products
-  // deserve attention", one from interest signals and one from measured views.
-  { key: 'catalog-engagement', label: 'Catalogue Engagement', icon: 'analytics', ownerOnly: true },
-  // Price Monitor reports competitor prices and margin gaps. It can also WRITE prices,
-  // which is why it sat under Catalog until Sep 2026 — but the owner reads it far more
-  // often than they reprice from it, and it belongs beside the margin analysis it feeds.
-  { key: 'price-monitor', label: 'Price Monitor', icon: 'finance', ownerOnly: true },
-
-  { section: 'Data Operations' },
-  { key: 'sync-report', label: 'Feed Sync', icon: 'products', ownerOnly: true },
-  { key: 'pending-changes', label: 'Pending Changes', icon: 'orders', ownerOnly: true },
-  { key: 'genuine-image-audit', label: 'Image Audit', icon: 'image', ownerOnly: true },
-  // Renamed from "Control Center" (July 2026) — the label was vague; its tabs are
-  // health / pricing / packs / integrity / SEO / links / infra. The ROUTE key stays
-  // `control-center` so `#control-center?tab=…` deep links and cc2-topbar keep working.
-  { key: 'control-center', label: 'Site Health', icon: 'lab', ownerOnly: true },
-
-  // Expenses is a ledger you WRITE, which is why it stayed here when the analytics
-  // hub moved out in Sep 2026 — its Overview tab reports, but its other two tabs are
-  // data entry. A one-item section, like Overview and Content.
-  { section: 'Finance' },
+  { section: 'Money' },
+  { key: 'financial-health', label: 'Profit & loss', icon: 'finance', ownerOnly: true },
   { key: 'expenses', label: 'Expenses', icon: 'invoice', ownerOnly: true },
+
+  { section: 'Insights' },
+  // `hubTabs` gives it indented sub-links (one per hub GROUP; demand-ranking and catalog-engagement are hub tabs now).
+  { key: 'analytics', label: 'Insights', icon: 'finance', ownerOnly: true, hubTabs: 'analytics' },
 
   { section: 'Marketing' },
   { key: 'promotions', label: 'Promotions', icon: 'finance', ownerOnly: true },
-  { key: 'segments', label: 'Segments', icon: 'mail', ownerOnly: true },
-  // Google Ads negative-keyword suggestions: nothing reaches Ads until the owner approves (item 18, ERR-313).
-  { key: 'ads-negatives', label: 'Negative Keywords', icon: 'search', ownerOnly: true },
+  { key: 'segments', label: 'Segments & email', icon: 'mail', ownerOnly: true },
+  // Nothing reaches Google Ads until the owner approves (item 18, ERR-313).
+  { key: 'ads-negatives', label: 'Ads keywords', icon: 'search', ownerOnly: true, badge: true },
 
-  // Content — editing the words on the public information pages. This is a GUI over a
-  // git commit (pages/page-copy.js writes html/*.html and opens a PR), NOT a CMS: the
-  // retired legal-content CMS injected copy at render time, which made served HTML and
-  // rendered DOM disagree = cloaking (ERR-065 → ERR-069). ROUTE_REDIRECTS['legal-content']
-  // below deliberately still points at 'settings', not here — it is an equality assertion
-  // in tests/legal-cms-retired-jul2026.test.js §3.
-  { section: 'Content' },
-  { key: 'page-copy', label: 'Page Copy', icon: 'invoice', ownerOnly: true },
-
-  { section: 'System' },
-  { key: 'abuse', label: 'Abuse', icon: 'lock', ownerOnly: true },
-  { key: 'recovery', label: 'Recovery', icon: 'refunds', ownerOnly: true },
-  { key: 'planner', label: 'Planner', icon: 'calendar' },
+  { section: 'Site' },
+  { key: 'control-center', label: 'Site health', icon: 'lab', ownerOnly: true },
+  { key: 'recovery', label: 'Recovery', icon: 'refunds', parent: 'control-center', ownerOnly: true },
+  // GUI over a git commit, NOT a CMS (ERR-065 → ERR-069). ROUTE_REDIRECTS['legal-content']
+  // deliberately stays 'settings' (tests/legal-cms-retired-jul2026.test.js §3).
+  { key: 'page-copy', label: 'Page copy', icon: 'invoice', ownerOnly: true },
+  { key: 'abuse', label: 'Fraud & abuse', icon: 'lock', ownerOnly: true, badge: true },
   { key: 'settings', label: 'Settings', icon: 'settings', ownerOnly: true },
 ];
 
@@ -206,9 +153,9 @@ const NAV_ITEMS = [
 // closes that hole and guarantees the two can never diverge again.
 const NAV_BY_KEY = new Map(NAV_ITEMS.filter(i => i.key).map(i => [i.key, i]));
 // Owner surfaces reachable by direct hash but not shown in the sidebar (they render
-// as tabs inside an owner hub and also self-gate in-page; listing them here gives a
-// direct #hash the same central "Access Restricted" stub instead of a bare load).
-const EXTRA_OWNER_ROUTES = new Set(['contacts', 'cc-profit', 'cc-market-intel']);
+// as tabs inside an owner hub). Listing them here gives a direct #hash the same central
+// "Access Restricted" stub; do not rely on the page module gating itself.
+const EXTRA_OWNER_ROUTES = new Set(['contacts']);
 function isOwnerOnlyRoute(pageName) {
   const item = NAV_BY_KEY.get(pageName);
   return !!(item && item.ownerOnly) || EXTRA_OWNER_ROUTES.has(pageName);
@@ -228,8 +175,10 @@ const ROUTE_REDIRECTS = {
   // router ignored the change entirely (ERR-208). `website-traffic` below has always
   // carried its tab; these now match it.
   'margin': 'analytics?tab=margins',
-  'financial-health': 'analytics?tab=health',
   'coupons': 'promotions',
+  // Dec 2026: folded into the Insights hub (Products group); still owner-only via the hub.
+  'demand-ranking': 'analytics?tab=demand-ranking',
+  'catalog-engagement': 'analytics?tab=catalog-engagement',
   // June 2026 IA overhaul — folded surfaces keep working from old bookmarks,
   // landing on the exact tab (hubs read ?tab= from the hash).
   'website-traffic': 'analytics?tab=traffic',   // the hub's "Traffic" tab
@@ -310,12 +259,13 @@ const groupId = (section) =>
 // it does). Sub-links carry BOTH data-nav (the route) and data-nav-tab (the ?tab= value)
 // — setActiveNav needs the pair to tell "Traffic" from "Performance".
 function hubTabsFor(item) {
-  return item.hubTabs === 'analytics' ? ANALYTICS_TABS : [];
+  return item.hubTabs === 'analytics' ? ANALYTICS_GROUPS : [];
 }
 
 function hubTabRowsHtml(item) {
-  return hubTabsFor(item).map(t => `
-        <a href="#${esc(item.key)}?tab=${esc(t.id)}" class="admin-nav-item admin-nav-item--sub"
+  // First tab of each group is the link target (hubTabsFor returns groups).
+  return hubTabsFor(item).map(g => ({ id: g.id, label: g.label, first: ANALYTICS_TABS.find(x => x.group === g.id).id })).map(t => `
+        <a href="#${esc(item.key)}?tab=${esc(t.first)}" class="admin-nav-item admin-nav-item--sub"
            data-nav="${esc(item.key)}" data-nav-tab="${esc(t.id)}" data-tooltip="${esc(t.label)}">
           <span class="admin-nav-label">${esc(t.label)}</span>
         </a>`).join('');
@@ -324,9 +274,11 @@ function hubTabRowsHtml(item) {
 function navRowHtml(item) {
   if (item.divider) return '<div class="admin-nav-divider"></div>';
   const navHref = item.href || `#${item.key}`;
-  const badgeHtml = item.badge
-    ? ` <span class="admin-nav-badge" id="nav-badge-${esc(item.key)}" style="display:none"></span>`
-    : '';
+  // A head row also carries the badge spans of its badge children (id stays nav-badge-<childKey>).
+  const badgeHtml = [item, ...NAV_ITEMS.filter(c => c.parent === item.key)]
+    .filter(b => b.badge && (!b.ownerOnly || AdminAuth.isOwner()))
+    .map(b => ` <span class="admin-nav-badge" id="nav-badge-${esc(b.key)}" style="display:none"></span>`)
+    .join('');
   return `
         <a href="${esc(navHref)}" class="admin-nav-item" data-nav="${esc(item.key)}" data-tooltip="${esc(item.label)}">
           ${icon(item.icon)}
@@ -369,7 +321,7 @@ function renderSidebar() {
       groups.push(current);
       continue;
     }
-    if (item.ownerOnly && !isOwner) continue;
+    if (item.parent || (item.ownerOnly && !isOwner)) continue;
     current.items.push(item);
   }
 
@@ -493,11 +445,14 @@ function getRouteDetailFromHash() {
  * step.
  */
 function setActiveNav(route, tab) {
+  route = NAV_BY_KEY.get(route)?.parent || route; // a child highlights its parent's row
   const rows = document.querySelectorAll('.admin-nav-item');
   let subMatch = null;
+  // Hub sub-links are GROUPS; the address carries a TAB id — map it (ANALYTICS_TABS).
+  const tabGroup = ANALYTICS_TABS.find(t => t.id === tab)?.group || tab;
   if (tab) {
     for (const el of rows) {
-      if (el.dataset.nav === route && el.dataset.navTab === tab) { subMatch = el; break; }
+      if (el.dataset.nav === route && el.dataset.navTab === tabGroup) { subMatch = el; break; }
     }
   }
   rows.forEach(el => {
@@ -519,6 +474,27 @@ function expandGroupFor(el) {
   if (!group || !group.classList.contains('is-collapsed')) return;
   group.classList.remove('is-collapsed');
   group.querySelector('[data-nav-group-toggle]')?.setAttribute('aria-expanded', 'true');
+}
+
+// Tab strip above the page: the head first, then its children. Drawn for a head that has
+// children and for any child; hidden elsewhere. Lives beside #main-content (pages wipe it).
+function renderRouteTabs(route) {
+  let bar = document.getElementById('route-tabs');
+  const main = document.getElementById('main-content');
+  const head = NAV_BY_KEY.get(NAV_BY_KEY.get(route)?.parent || route);
+  const isOwner = AdminAuth.isOwner();
+  const tabs = head ? [head, ...NAV_ITEMS.filter(c => c.parent === head.key)]
+    .filter(i => !i.ownerOnly || isOwner) : [];
+  if (tabs.length < 2) { if (bar) bar.hidden = true; return; }
+  if (!bar) {
+    bar = document.createElement('nav');
+    bar.id = 'route-tabs';
+    bar.className = 'admin-tabs admin-route-tabs';
+    bar.setAttribute('aria-label', 'Related pages');
+    main.parentNode.insertBefore(bar, main);
+  }
+  bar.hidden = false;
+  bar.innerHTML = tabs.map(i => `<a href="#${esc(i.key)}" class="admin-tab${i.key === route ? ' active' : ''}"${i.key === route ? ' aria-current="page"' : ''}>${esc(i.label)}</a>`).join('');
 }
 
 async function navigate(pageName) {
@@ -544,6 +520,7 @@ async function navigate(pageName) {
   // own admin:tab-change announcement — a bare #analytics resolves to a default tab that
   // only the hub knows.
   setActiveNav(pageName, getRouteDetailFromHash().tab);
+  renderRouteTabs(pageName);
 
   // Close mobile sidebar
   document.getElementById('sidebar')?.classList.remove('open');
@@ -590,8 +567,9 @@ async function navigate(pageName) {
   // Update title
   document.title = `${page.title || pageName} | Admin | InkCartridges.co.nz`;
 
-  // Reset filter bar visibility — page init() will hide it if not needed
-  FilterState.showBar(true);
+  // Filter bar is opt-in: hidden here, shown by a page that calls
+  // FilterState.setVisibleFilters([...]) — so no page shows a control it ignores.
+  FilterState.showBar(false);
 
   // Init page
   content.innerHTML = '';
@@ -627,27 +605,32 @@ function openCommandPalette() {
 
   const isOwner = AdminAuth.isOwner();
   const pages = NAV_ITEMS.filter(item => !item.divider && !item.section && (!item.ownerOnly || isOwner));
-  const commands = pages.map(item => ({ key: item.key, label: item.label, icon: item.icon, type: 'page' }));
+  const commands = pages.map(item => ({
+    key: item.key,
+    label: item.parent ? `${NAV_BY_KEY.get(item.parent).label} \u203a ${item.label}` : item.label,
+    icon: item.icon, type: 'page',
+  }));
 
   // Hub tabs are real destinations with their own addresses, so they are searchable too —
   // "traffic" and "acquisition" are things the owner looks for by name, not by remembering
   // which hub they were filed under. Same manifest as the sidebar; gated with its parent.
   for (const item of pages) {
     if (!item.hubTabs) continue;
-    for (const t of hubTabsFor(item)) {
+    for (const g of hubTabsFor(item)) {
+      const tabs = ANALYTICS_TABS.filter(t => t.group === g.id);
       commands.push({
-        key: item.key,
-        hash: `${item.key}?tab=${t.id}`,
-        label: `${item.label} \u203a ${t.label}`,
-        icon: item.icon,
-        type: 'page',
+        key: item.key, hash: `${item.key}?tab=${tabs[0].id}`,
+        label: `${item.label} \u203a ${g.label}`, icon: item.icon, type: 'page',
       });
+      if (tabs.length < 2) continue;
+      for (const t of tabs) {
+        commands.push({
+          key: item.key, hash: `${item.key}?tab=${t.id}`,
+          label: `${item.label} \u203a ${g.label} \u203a ${t.label}`, icon: item.icon, type: 'page',
+        });
+      }
     }
   }
-
-  commands.push(
-    { key: '_theme', label: 'Toggle Theme (Light/Dark)', icon: 'sun', type: 'action' },
-  );
 
   const overlay = document.createElement('div');
   overlay.className = 'cmd-palette-overlay';
@@ -684,13 +667,7 @@ function openCommandPalette() {
 
   function execCommand(cmd) {
     closeCommandPalette();
-    if (cmd.type === 'page') {
-      window.location.hash = cmd.hash || cmd.key;
-    } else if (cmd.key === '_theme') {
-      const root = document.querySelector('.admin');
-      const current = root.getAttribute('data-theme');
-      root.setAttribute('data-theme', current === 'light' ? 'dark' : 'light');
-    }
+    if (cmd.type === 'page') window.location.hash = cmd.hash || cmd.key;
   }
 
   function closeCommandPalette() {
@@ -742,13 +719,13 @@ function showShortcutsHelp() {
       <h3>Keyboard Shortcuts</h3>
       <dl>
         <dt>Ctrl+K</dt><dd>Command Palette</dd>
-        <dt>/</dt><dd>Focus Search</dd>
-        <dt>Esc</dt><dd>Close / Clear Search</dd>
+        <dt>Esc</dt><dd>Close</dd>
         <dt>g d</dt><dd>Go to Dashboard</dd>
         <dt>g p</dt><dd>Go to Products</dd>
         <dt>g o</dt><dd>Go to Orders</dd>
         <dt>g a</dt><dd>Go to Performance (Analytics)</dd>
         <dt>g c</dt><dd>Go to Customers</dd>
+        <dt>g s</dt><dd>Go to Settings</dd>
         <dt>j / k</dt><dd>Navigate table rows</dd>
         <dt>Enter</dt><dd>Open focused row</dd>
         <dt>x</dt><dd>Toggle row selection</dd>
@@ -864,7 +841,7 @@ async function boot() {
     shell.hidden = false;
 
     // Populate the pending tracking-requests badge (non-blocking).
-    refreshTrackingRequestsBadge();
+    refreshNavBadges();
 
     // Hash change listener. Must be attached BEFORE the initial navigate(): the shell is
     // already visible, so a nav link clicked while the first page is still awaiting its
@@ -1056,21 +1033,46 @@ function bindExportDropdown(container, id, exportFn) {
 }
 
 // Export for page modules
-// Refresh the "Tracking Requests" sidebar badge with the pending count.
-// Fail-silent: a missing endpoint or network blip just leaves the badge blank.
-async function refreshTrackingRequestsBadge() {
+// Sidebar badges. Each source is an existing AdminAPI method returning a count, or null on
+// failure. Owner-only badges are fetched ONLY for owners (a staff 403 would open MFA step-up).
+// 0 hides the badge; a failed fetch shows "?" rather than a hidden 0.
+const BADGE_SOURCES = {
+  'tracking-requests': async () => {
+    return AdminAPI.getPendingTrackingRequestCount(); // null when it could not count
+  },
+  'pending-changes': async () => {
+    const s = await AdminAPI.getPendingChangesSummary(); // null on failure
+    return typeof s?.pending_total === 'number' ? s.pending_total : null;
+  },
+  'abuse': async () => {
+    const d = await AdminAPI.getAbuseFlags();
+    const rows = Array.isArray(d) ? d : (d?.flags || d?.rows);
+    return Array.isArray(rows) ? rows.filter(r => !r.resolved_at && r.status !== 'resolved').length : null;
+  },
+  'ads-negatives': async () => (await AdminAPI.ads.listNegativeSuggestions('pending')).length,
+};
+
+async function refreshNavBadge(key) {
+  const el = document.getElementById(`nav-badge-${key}`);
+  if (!el) return;
   try {
-    const el = document.getElementById('nav-badge-tracking-requests');
-    if (!el) return;
-    const count = await AdminAPI.getPendingTrackingRequestCount();
-    if (count && count > 0) {
-      el.textContent = count > 99 ? '99+' : String(count);
-      el.style.display = '';
-    } else {
-      el.textContent = '';
-      el.style.display = 'none';
-    }
-  } catch (_) { /* non-fatal */ }
+    const count = await BADGE_SOURCES[key]();
+    if (count === null || count === undefined) throw new Error('no count');
+    el.removeAttribute('title');
+    el.textContent = count > 99 ? '99+' : String(count);
+    el.style.display = count > 0 ? '' : 'none';
+  } catch (_) {
+    el.textContent = '?';
+    el.title = "Couldn't load count";
+    el.style.display = '';
+  }
 }
+
+async function refreshNavBadges() {
+  const isOwner = AdminAuth.isOwner();
+  await Promise.all(NAV_ITEMS.filter(i => i.badge && BADGE_SOURCES[i.key] && (!i.ownerOnly || isOwner))
+    .map(i => refreshNavBadge(i.key)));
+}
+function refreshTrackingRequestsBadge() { return refreshNavBadge('tracking-requests'); }
 
 export { AdminAuth, FilterState, AdminAPI, icon, esc, exportDropdown, bindExportDropdown, refreshTrackingRequestsBadge };

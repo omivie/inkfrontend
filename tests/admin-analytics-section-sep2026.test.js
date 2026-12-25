@@ -68,59 +68,36 @@ function inSection(key, section, nextSection) {
 }
 
 // The four surfaces the owner wanted gathered.
-const ANALYTICS_KEYS = ['analytics', 'demand-ranking', 'catalog-engagement', 'price-monitor'];
+// demand-ranking / catalog-engagement became hub tabs (Dec 2026): redirects, gated by the hub.
+const ANALYTICS_KEYS = ['analytics', 'price-monitor'];
 
 // ─────────────────────────────────────────────────────────────────────────────
 // §1–§4 — the section
 // ─────────────────────────────────────────────────────────────────────────────
 
-test('§1 NAV_ITEMS has an Analytics section, between Catalog and Data Operations', () => {
-  assert.ok(sectionIdx('Analytics') !== -1,
-    'NAV_ITEMS is missing { section: \'Analytics\' } — the dedicated reporting home.');
-  assert.ok(sectionIdx('Overview') < sectionIdx('Sales'),
-    'Sales must come after Overview: Dashboard stays the landing page.');
-  // Sep 2026 shipped this section ABOVE Sales, on the theory that reporting is what the
-  // owner opens first. It is not — the owner works the Orders queue daily and reads
-  // analytics periodically — so they asked for Sales above Analytics. The ASSERTION is
-  // kept and flipped rather than deleted: the section's position is still a decision
-  // somebody made on purpose, and the next reorder should have to come here and say so.
-  assert.ok(sectionIdx('Sales') < sectionIdx('Analytics'),
-    'Sales must come before Analytics — the owner works orders daily and reads reports ' +
-    'periodically, so the queue they use every day sits nearer the top.');
-  // Oct 2026: the owner asked for Catalog above Analytics as well — they maintain the
-  // catalogue far more often than they read reports. Same rule: flipped, not deleted.
-  assert.ok(sectionIdx('Sales') < sectionIdx('Catalog') && sectionIdx('Catalog') < sectionIdx('Analytics'),
-    'Catalog must sit between Sales and Analytics — the owner asked for it above the reports.');
-  assert.ok(sectionIdx('Analytics') < sectionIdx('Data Operations'),
-    'Analytics must come before Data Operations. It is also the upper bound §2 measures section ' +
-    'membership against, so a section inserted between them silently loosens that check.');
+test('§1 NAV_ITEMS has an Insights section (the reporting home), after Catalogue and Money', () => {
+  // Dec 2026 rebuild: "Analytics" became "Insights". Order: Home, Sales, Catalogue, Money,
+  // Insights, Marketing, Site (owner-approved 2026-12-21).
+  assert.ok(sectionIdx('Insights') !== -1, 'NAV_ITEMS is missing { section: \'Insights\' }.');
+  assert.ok(sectionIdx('Home') < sectionIdx('Sales') && sectionIdx('Sales') < sectionIdx('Catalogue') &&
+    sectionIdx('Catalogue') < sectionIdx('Money') && sectionIdx('Money') < sectionIdx('Insights') &&
+    sectionIdx('Insights') < sectionIdx('Marketing'),
+    'Section order must be Home, Sales, Catalogue, Money, Insights, Marketing.');
 });
 
-test('§2 every analytics surface lives in it', () => {
-  for (const key of ANALYTICS_KEYS) {
-    // Upper bound is Data Operations, the section that FOLLOWS Analytics (Sep 2026 it was
-    // Sales, then Catalog until the Oct 2026 reorder put Catalog above Analytics). It must always name the immediate next section — a bound pointing
-    // further down the array still passes while an analytics row drifts into Catalog.
-    assert.ok(inSection(key, 'Analytics', 'Data Operations'),
-      `"${key}" is not in the Analytics section. The whole point of this pass is that ` +
-      'there is exactly ONE place to go and look at how the business is doing; a reporting ' +
-      'surface filed anywhere else recreates the sprawl.');
+test('§2 every analytics surface lives in Insights (price-monitor moved under Pricing)', () => {
+  for (const key of ['analytics']) {
+    assert.ok(inSection(key, 'Insights', 'Marketing'), `"${key}" is not in the Insights section.`);
   }
+  // Dec 2026: Price Monitor is "Competitor prices", a child of Pricing in Catalogue.
+  assert.ok(inSection('price-monitor', 'Catalogue', 'Money'), 'price-monitor must sit in Catalogue.');
 });
 
-test('§2b none of them was left behind in Catalog', () => {
-  for (const key of ['demand-ranking', 'catalog-engagement', 'price-monitor']) {
-    assert.ok(!inSection(key, 'Catalog', 'Analytics'),
-      `"${key}" is still listed under Catalog as well. NAV_ITEMS renders every entry, so a ` +
-      'duplicated key means two sidebar rows pointing at the same page.');
-  }
-  // Supplier Prices deliberately stayed: its day job is mapping supplier lines to products.
-  assert.ok(inSection('supplier-prices', 'Catalog', 'Analytics'),
-    'supplier-prices was moved out of Catalog. It reports, but it is a catalogue-maintenance ' +
-    'tool first — this pass deliberately left it where it was.');
-  // Expenses deliberately stayed: its other two tabs are data entry.
-  assert.ok(APP.indexOf("key: 'expenses'") > sectionIdx('Finance'),
-    'expenses left the Finance section. It is a ledger you write, not a report you read.');
+test('§2b supplier-prices stays in Catalogue and expenses in Money', () => {
+  assert.ok(inSection('supplier-prices', 'Catalogue', 'Money'),
+    'supplier-prices left Catalogue — it is a catalogue-maintenance tool first.');
+  assert.ok(inSection('expenses', 'Money', 'Insights'),
+    'expenses left the Money section. It is a ledger you write, not a report you read.');
 });
 
 test('§3 all four stay owner-gated by the single derived rule', () => {
@@ -141,19 +118,19 @@ test('§3 all four stay owner-gated by the single derived rule', () => {
 test('§4 no route key was renamed — every deep link still resolves', () => {
   const keys = new Set([...APP.matchAll(/key:\s*'([^']+)'/g)].map(m => m[1]));
   for (const k of ['dashboard', 'orders', 'products', 'customers', 'invoices', 'analytics',
-                   'control-center', 'promotions', 'expenses', 'demand-ranking', 'segments',
-                   'tracking-requests', 'price-monitor', 'catalog-engagement', 'supplier-prices',
+                   'control-center', 'promotions', 'expenses', 'segments',
+                   'tracking-requests', 'price-monitor', 'supplier-prices',
                    'sync-report', 'pending-changes']) {
     assert.ok(keys.has(k), `Route key "${k}" disappeared from NAV_ITEMS — #${k} would 404 in-app.`);
   }
   // The hub kept `analytics` and only changed its LABEL, so the three redirects into it hold.
-  assert.ok(/key:\s*'analytics',\s*label:\s*'Performance'/.test(APP),
-    'The analytics hub must keep key:"analytics" while reading "Performance" in the sidebar. ' +
+  assert.ok(/key:\s*'analytics',\s*label:\s*'Insights'/.test(APP),
+    'The analytics hub must keep key:"analytics" while reading "Insights" in the sidebar. ' +
     'Under an ANALYTICS header "Finance" misnames a hub whose tabs include Traffic and ' +
     'Acquisition — but the KEY is the address, and margin/financial-health/website-traffic ' +
     'all redirect through it.');
   const redirects = APP.slice(APP.indexOf('ROUTE_REDIRECTS'));
-  for (const old of ['margin', 'financial-health', 'website-traffic']) {
+  for (const old of ['margin', 'website-traffic']) { // financial-health is a real route since Dec 2026
     assert.ok(new RegExp(`'${old}'\\s*:`).test(redirects),
       `ROUTE_REDIRECTS lost the "${old}" alias — an old bookmark would 404.`);
   }
@@ -162,7 +139,6 @@ test('§4 no route key was renamed — every deep link still resolves', () => {
 test('§4b the tab redirects land on their TAB, not just the hub', () => {
   const redirects = APP.slice(APP.indexOf('ROUTE_REDIRECTS'), APP.indexOf('async function loadPage'));
   for (const [from, to] of [['margin', 'analytics?tab=margins'],
-                            ['financial-health', 'analytics?tab=health'],
                             ['website-traffic', 'analytics?tab=traffic']]) {
     assert.ok(redirects.includes(`'${from}': '${to}'`),
       `ROUTE_REDIRECTS['${from}'] must be '${to}'. #${from} is a bookmark whose entire ` +
@@ -179,7 +155,7 @@ test('§4b the tab redirects land on their TAB, not just the hub', () => {
 test('§5 the tab manifest is a shared module, read by BOTH surfaces', () => {
   assert.match(TABS, /export const ANALYTICS_TABS\s*=\s*\[/,
     'utils/analytics-tabs.js must export ANALYTICS_TABS.');
-  for (const id of ['revenue', 'best-sellers', 'health', 'margins', 'pricing', 'market-intel', 'traffic', 'acquisition']) {
+  for (const id of ['revenue', 'best-sellers', 'demand-ranking', 'catalog-engagement', 'margins', 'traffic', 'acquisition']) {
     assert.ok(TABS.includes(`id: '${id}'`), `The manifest is missing the "${id}" tab.`);
   }
   assert.match(HUB, /import\s*\{[^}]*ANALYTICS_TABS[^}]*\}\s*from\s*'\.\.\/utils\/analytics-tabs\.js'/,
@@ -244,7 +220,7 @@ test('§7 hub sub-links carry BOTH halves of their address', () => {
   assert.match(APP, /data-nav="\$\{esc\(item\.key\)\}" data-nav-tab="\$\{esc\(t\.id\)\}"/,
     'A sub-link needs data-nav (the route) AND data-nav-tab (the ?tab= value): setActiveNav ' +
     'needs the pair to tell "Traffic" from its parent "Performance", which share a route.');
-  assert.match(APP, /href="#\$\{esc\(item\.key\)\}\?tab=\$\{esc\(t\.id\)\}"/,
+  assert.match(APP, /href="#\$\{esc\(item\.key\)\}\?tab=\$\{esc\(t\.first\)\}"/,
     'A sub-link must be a real address, not a JS handler — it has to survive a copy-paste, ' +
     'a middle-click and a bookmark.');
   assert.match(APP, /class="admin-nav-item admin-nav-item--sub"/,

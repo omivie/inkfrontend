@@ -86,7 +86,7 @@ function summarizeImportStatus(data, now = Date.now()) {
   };
 }
 
-// ── HTML (Site Health → Infra, and the unrouted cc-inventory page) ─────────
+// ── HTML (Site Health → Infra) ─────────────────────────────────────────────
 
 function fmtNum(n) {
   return n == null ? '—' : Number(n).toLocaleString('en-NZ');

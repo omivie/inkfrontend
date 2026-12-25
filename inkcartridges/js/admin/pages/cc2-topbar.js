@@ -1,5 +1,5 @@
 /**
- * Control Center — top-bar health row (5 tiles + clock)
+ * Site Health — top-bar health row (6 tiles + clock)
  * Feeds from /api/admin/health/summary. Shared with Overview tab so both
  * paint at once and the Overview tab can reuse the same fetch result via
  * a shared in-memory cache (refreshed every 60s by control-center.js).

@@ -415,23 +415,11 @@ test('§7b the rate limit is reported, with the seconds from the HEADER', () => 
     'the rate-limited state must say it is not a measurement of zero');
 });
 
-test('§7c app.js registers the page, owner-only, under Analytics', () => {
-  assert.match(APP, /key: 'catalog-engagement'/);
-  // Shipped under "Catalog"; moved in the Sep 2026 pass that gave every read-only
-  // reporting surface one home (tests/admin-analytics-section-sep2026.test.js).
-  // Bound is the section FOLLOWING Analytics — Sales until the owner asked for Sales
-  // above Analytics, then Catalog, Data Operations since Oct 2026 put Catalog above
-  // Analytics. Re-point it on any reorder: a bound naming a later
-  // section keeps passing while this row drifts out.
-  const analyticsIdx = APP.indexOf("section: 'Analytics'");
-  const nextSectionIdx = APP.indexOf("section: 'Data Operations'");
-  const ceIdx = APP.indexOf("key: 'catalog-engagement'");
-  assert.ok(analyticsIdx !== -1 && nextSectionIdx > analyticsIdx,
-    'the Analytics section must still be followed by Data Operations — otherwise the bound below ' +
-    'measures nothing');
-  assert.ok(ceIdx > analyticsIdx && ceIdx < nextSectionIdx,
-    'must sit in the Analytics section');
-  assert.match(APP.slice(ceIdx, ceIdx + 140), /ownerOnly: true/);
+test('§7c catalog-engagement is an owner-only Insights hub tab; #catalog-engagement redirects to it', () => {
+  // Dec 2026: left NAV_ITEMS, became a hub tab (the hub is ownerOnly).
+  assert.doesNotMatch(APP, /key: 'catalog-engagement'/);
+  assert.match(APP, /'catalog-engagement':\s*'analytics\?tab=catalog-engagement'/);
+  assert.match(APP, /key: 'analytics'[^}]*ownerOnly: true/);
 });
 
 test('§7d the page follows the house lifecycle contract', () => {

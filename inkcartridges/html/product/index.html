@@ -51,7 +51,7 @@
 
     <script src="/js/pdp-prefetch.js?v=bf950f5c"></script>
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-YJXTSGLM28"></script>
-    <script src="/js/gtag.js?v=f832adab" defer></script>
+    <script src="/js/gtag.js?v=9ae0b538" defer></script>
     <script defer src="/js/consent-banner.js?v=1d0504d3"></script>
 
     <link rel="preconnect" href="https://www.ds.co.nz">
@@ -59,12 +59,12 @@
     <link rel="preconnect" href="https://api.inkcartridges.co.nz">
     <link rel="preload" href="/assets/fonts/inter-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="/assets/fonts/plus-jakarta-sans-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="/css/base.css?v=c1995cbf">
+    <link rel="stylesheet" href="/css/base.css?v=9ac3d8a9">
     <link rel="stylesheet" href="/css/layout.css?v=86874728">
-    <link rel="stylesheet" href="/css/components.css?v=3c6ee8b9">
+    <link rel="stylesheet" href="/css/components.css?v=38d10d66">
     <link rel="stylesheet" href="/css/modern-effects.css?v=9a8a4cf9">
-    <link rel="stylesheet" href="/css/pages.css?v=24ae6e2b">
-    <link rel="stylesheet" href="/css/search.css?v=285fd10a">
+    <link rel="stylesheet" href="/css/pages.css?v=974fa402">
+    <link rel="stylesheet" href="/css/search.css?v=c6187359">
 </head>
 <body>
     <a href="#main-content" class="skip-link">Skip to main content</a>
@@ -338,25 +338,6 @@
                         <p class="product-info__waitlist-proof" id="product-waitlist-proof"
                            data-testid="waitlist-proof" hidden></p>
 
-                        <!--
-                          Business-account VOLUME price breaks (business-account-pricing v2,
-                          Jul 2026). Ships hidden and stays hidden for guests and retail
-                          shoppers; ProductPage.renderVolumePricing() fills it only for a
-                          signed-in business account.
-
-                          It sits HERE — above .product-info__actions — on purpose: the
-                          ladder is what the quantity box is for, so it has to be read
-                          before the quantity is chosen, and tapping a break writes into
-                          #qty-input directly below it.
-
-                          It is deliberately OUTSIDE <dl class="buy-box">: that markup
-                          mirrors the backend prerender and carries the itemprop="price"
-                          microdata feeding Merchant Center. A per-account price in there
-                          would be cloaking.
-                        -->
-                        <section class="volume-pricing" id="volume-pricing"
-                                 data-testid="volume-pricing" hidden
-                                 aria-label="Quantity price breaks"></section>
 
                         <div class="product-info__actions">
                             <div class="quantity-selector">
@@ -422,6 +403,22 @@
                                the two <dl>s), pack savings and printer proof. The
                                dispatch countdown sits under #product-free-ship (ERR-356).
                         -->
+                        <!--
+                          "Buy more, save more" quantity price breaks. Filled by
+                          ProductPage.renderVolumePricing(); ships hidden.
+                          Directly under Add + the free-shipping line + the dispatch
+                          countdown (owner, 21 Dec 2026: the discounts a customer can
+                          get go high up, where they are seen). NOT above Add: ERR-301
+                          keeps Add on the first screen of a 1280x551 laptop. Tapping
+                          a break writes into #qty-input just above it.
+                          It is deliberately OUTSIDE <dl class="buy-box">: that markup
+                          mirrors the backend prerender and carries the itemprop="price"
+                          microdata feeding Merchant Center. A per-account price in there
+                          would be cloaking.
+                        -->
+                        <section class="volume-pricing" id="volume-pricing"
+                                 data-testid="volume-pricing" hidden
+                                 aria-label="Quantity price breaks"></section>
                         <div class="product-promise" id="product-promise" data-testid="product-promise" hidden></div>
                         <!-- Item 40 (ERR-372): "Email me a reminder to reorder this every N
                              weeks" for signed-in buyers of ink / toner / ink bottles; a sign-in
@@ -581,8 +578,8 @@
     <script defer src="/js/modern-effects.js?v=2a4368fc"></script>
 
     <script defer src="/js/reorder-reminders.js?v=22449682"></script>
-    <script defer src="/js/product-detail-page.js?v=555b53d1"></script>
+    <script defer src="/js/product-detail-page.js?v=96c9b87a"></script>
     <script defer src="/js/analytics.js?v=8c9ee196"></script>
-    <script defer src="/js/site-guard.js?v=e20c8e2e"></script>
+    <script defer src="/js/site-guard.js?v=a5b1a1d7"></script>
 </body>
 </html>

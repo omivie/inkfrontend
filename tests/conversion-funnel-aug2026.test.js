@@ -286,14 +286,15 @@ test('§4 the decoy measurement is documented at the method', () => {
 // §5  Wiring + styling
 // ─────────────────────────────────────────────────────────────────────────
 
-test('§5 the card is fetched and rendered on the dashboard', () => {
-    assert.ok(/AdminAPI\.getConversionFunnel\(signal\)/.test(DASH));
-    assert.ok(/funnel: val\(12\)/.test(DASH));
-    assert.ok(/\$\{renderFunnelCard\(d\.funnel\)\}/.test(DASH));
+test('§5 the card left the dashboard for Insights → Trends (Today page, 2026-12-21)', () => {
+    const TRENDS = fs.readFileSync(path.join(__dirname, '..', 'inkcartridges', 'js', 'admin', 'pages', 'trends.js'), 'utf8');
+    assert.ok(!/AdminAPI\.getConversionFunnel\(/.test(DASH));
+    assert.ok(/AdminAPI\.getConversionFunnel\(/.test(TRENDS));
+    assert.ok(/renderFunnelCard\(/.test(TRENDS));
 });
 
-test('§5 conversion-by-source stays commented out — it still returns >100%', () => {
-    assert.ok(/\/\/\s+drawRanked\('dash-c-conversion-source'/.test(DASH));
+test('§5 conversion-by-source is not drawn on the dashboard — it still returns >100%', () => {
+    assert.ok(!/drawRanked\('dash-c-conversion-source'/.test(DASH.replace(/^\s*\/\/.*$/gm, '')));
 });
 
 test('§5 every class the card emits is styled, with defined variables only', () => {

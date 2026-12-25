@@ -136,7 +136,7 @@ function render() {
   _container.innerHTML = `
     <div class="admin-page-header">
       <h1>Holiday Shipping</h1>
-      <p class="admin-page-header__sub">Tell shoppers when their order ships over a holiday. The shop always takes orders. A line under the header names the ship day and links to the Holiday Hours page, which lists every date. It switches on and off by itself at the times below. Changes reach shoppers within about a minute.</p>
+      <p class="admin-page-header__sub">Tell shoppers when their order ships over a holiday. The shop always takes orders. A line under the header names the ship day and links to the Holiday Shipping page, which lists every date. It switches on and off by itself at the times below. Changes reach shoppers within about a minute.</p>
     </div>
 
     <div class="admin-card" style="padding:var(--spacing-md);margin-bottom:var(--spacing-md);background:${bg};border:1.5px solid ${fg}33">
@@ -174,7 +174,7 @@ function render() {
         <button id="hc-off" class="admin-btn admin-btn--sm" ${_saved ? '' : 'disabled'}>Turn off</button>
         <a class="admin-btn admin-btn--sm" href="/?holiday-preview=notice" target="_blank" rel="noopener">Preview before a break</a>
         <a class="admin-btn admin-btn--sm" href="/?holiday-preview=closed" target="_blank" rel="noopener">Preview during a break</a>
-        <a class="admin-btn admin-btn--sm" href="/holiday-hours" target="_blank" rel="noopener">Open Holiday Hours page</a>
+        <a class="admin-btn admin-btn--sm" href="/holiday-hours" target="_blank" rel="noopener">Open Holiday Shipping page</a>
       </div>
       <p style="font-size:12px;color:var(--text-secondary);margin:10px 0 0">Previews use the saved settings (up to a minute after Save).</p>
     </div>

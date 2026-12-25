@@ -1,5 +1,5 @@
 /**
- * Control Center — Infra tab (prerender cache + image pipeline + supplier feeds)
+ * Site Health — Technical tab (id `infra`) (prerender cache + image pipeline + supplier feeds)
  *
  * Cards from /infra/prerender-health and /infra/image-pipeline plus
  * a deep link out to the existing /admin/image-audit page where humans
@@ -9,8 +9,8 @@
  * per feed since the backend fixed it (BF-070 h). The only page that rendered
  * it (cc-inventory) is not in the navigation, and it showed `latest` alone —
  * which read "completed" while the genuine feed had failed 2 of its last 5
- * nights. The card lives here, where Site Health is read; cc-inventory renders
- * the same importFeedsHtml() from utils/importStatus.js.
+ * nights. The card lives here, where Site Health is read (cc-inventory was
+ * deleted 2026-12-21).
  */
 import { AdminAPI, esc, icon } from '../app.js';
 import { importFeedsHtml } from '../utils/importStatus.js';

@@ -10,7 +10,6 @@ import {
   refreshTrackingRequestsBadge,
 } from '../app.js';
 import { DataTable } from '../components/table.js';
-import { Drawer } from '../components/drawer.js';
 import { Toast } from '../components/toast.js';
 import { Modal } from '../components/modal.js';
 import { marginBadge, GST_RATE } from '../utils/profitability.js';
@@ -4101,129 +4100,6 @@ function showRefundModal(order) {
   });
 }
 
-// ---- Create Order Drawer ----
-
-function openCreateOrderDrawer() {
-  const drawer = Drawer.open({ title: 'New Order', width: '600px' });
-  if (!drawer) return;
-
-  const formHtml = `
-    <form id="create-order-form" novalidate>
-      <div class="admin-form-group">
-        <label>Customer Name *</label>
-        <input class="admin-input" type="text" name="customer_name" placeholder="Full name" required>
-      </div>
-      <div class="admin-form-group">
-        <label>Customer Email *</label>
-        <input class="admin-input" type="email" name="customer_email" placeholder="email@example.com" required>
-      </div>
-      <p style="color:var(--text-muted);font-size:13px;margin:0 0 8px">Saved as a quick order (phone / walk-in). It lists here as a paid order; invoice it from Quick Order.</p>
-
-      <div class="admin-detail-block__title" style="margin:16px 0 8px">Line Items</div>
-      <div id="line-items">
-        <div class="create-order-item" style="display:grid;grid-template-columns:1fr 64px 96px 32px;gap:8px;align-items:start;margin-bottom:8px">
-          <input class="admin-input" type="text" name="description" placeholder="Description *" required>
-          <input class="admin-input" type="number" name="qty" placeholder="Qty" min="1" value="1" style="text-align:center">
-          <input class="admin-input" type="number" name="unit_price" placeholder="Price ex GST" min="0" step="0.01">
-          <button type="button" class="admin-btn admin-btn--ghost admin-btn--sm remove-item-btn" style="display:none;padding:6px" title="Remove">${icon('close', 12, 12)}</button>
-        </div>
-      </div>
-      <button type="button" class="admin-btn admin-btn--ghost admin-btn--sm" id="add-item-btn" style="margin-bottom:16px">+ Add Item</button>
-
-      <div class="admin-form-group">
-        <label>Notes <span style="color:var(--text-muted);font-weight:400">(optional)</span></label>
-        <textarea class="admin-textarea" name="notes" rows="3" placeholder="Internal notes\u2026"></textarea>
-      </div>
-
-      <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:8px">
-        <button type="button" class="admin-btn admin-btn--ghost" id="cancel-order-btn">Cancel</button>
-        <button type="submit" class="admin-btn admin-btn--primary" id="submit-order-btn">Create Order</button>
-      </div>
-    </form>
-  `;
-  drawer.setBody(formHtml);
-
-  const body = drawer.body;
-
-  function updateRemoveButtons() {
-    const rows = body.querySelectorAll('.create-order-item');
-    rows.forEach(row => {
-      const btn = row.querySelector('.remove-item-btn');
-      if (btn) btn.style.display = rows.length > 1 ? '' : 'none';
-    });
-  }
-
-  function addItemRow() {
-    const row = document.createElement('div');
-    row.className = 'create-order-item';
-    row.style.cssText = 'display:grid;grid-template-columns:1fr 64px 96px 32px;gap:8px;align-items:start;margin-bottom:8px';
-    row.innerHTML = `
-      <input class="admin-input" type="text" name="description" placeholder="Description *" required>
-      <input class="admin-input" type="number" name="qty" placeholder="Qty" min="1" value="1" style="text-align:center">
-      <input class="admin-input" type="number" name="unit_price" placeholder="Price ex GST" min="0" step="0.01">
-      <button type="button" class="admin-btn admin-btn--ghost admin-btn--sm remove-item-btn" style="padding:6px" title="Remove">${icon('close', 12, 12)}</button>
-    `;
-    row.querySelector('.remove-item-btn').addEventListener('click', () => {
-      row.remove();
-      updateRemoveButtons();
-    });
-    body.querySelector('#line-items').appendChild(row);
-    updateRemoveButtons();
-  }
-
-  body.querySelector('.remove-item-btn').addEventListener('click', function () {
-    this.closest('.create-order-item').remove();
-    updateRemoveButtons();
-  });
-
-  body.querySelector('#add-item-btn').addEventListener('click', addItemRow);
-  body.querySelector('#cancel-order-btn').addEventListener('click', () => Drawer.close());
-
-  body.querySelector('#create-order-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const form = e.target;
-    const customerName = form.querySelector('[name="customer_name"]').value.trim();
-    const customerEmail = form.querySelector('[name="customer_email"]').value.trim();
-    const notes = form.querySelector('[name="notes"]').value.trim();
-
-    const itemRows = body.querySelectorAll('.create-order-item');
-    const items = [];
-    for (const row of itemRows) {
-      const description = row.querySelector('[name="description"]').value.trim();
-      const qty = parseInt(row.querySelector('[name="qty"]').value, 10) || 1;
-      const unit_price = parseFloat(row.querySelector('[name="unit_price"]').value);
-      if (!description || isNaN(unit_price) || unit_price <= 0) continue;
-      items.push({ description, quantity: qty, unit_price_excl_gst: unit_price });
-    }
-
-    if (!customerName) { Toast.warning('Customer name is required'); return; }
-    if (!customerEmail) { Toast.warning('Customer email is required'); return; }
-    if (!items.length) { Toast.warning('Add at least one item with a description and price'); return; }
-
-    const submitBtn = body.querySelector('#submit-order-btn');
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Creating\u2026';
-
-    try {
-      // POST /api/admin/quick-orders: one RPC writes the quick order and its
-      // shadow order, totals are recomputed server-side, and it is audit-logged.
-      await AdminAPI.createQuickOrder({
-        customer_name: customerName,
-        customer_email: customerEmail,
-        line_items: items,
-        notes,
-      });
-      Toast.success('Order created');
-      Drawer.close();
-      loadOrders();
-    } catch (e) {
-      Toast.error(e.message || 'Failed to create order');
-      submitBtn.disabled = false;
-      submitBtn.textContent = 'Create Order';
-    }
-  });
-}
-
 async function handleExport(format = 'csv') {
   try {
     Toast.info(`Preparing ${format.toUpperCase()} export\u2026`);
@@ -4317,7 +4193,9 @@ async function renderOrdersTab(container) {
     }, 300);
   });
 
-  header.querySelector('#create-order-btn')?.addEventListener('click', openCreateOrderDrawer);
+  // One form for a phone order: Quick orders (admin rebuild 2026-12-21, ERR-422). The old
+  // drawer here posted to the same createQuickOrder endpoint with fewer fields.
+  header.querySelector('#create-order-btn')?.addEventListener('click', () => { window.location.hash = 'quick-order?new=1'; });
   bindExportDropdown(header, 'export-orders', handleExport);
 
   await loadOrders();

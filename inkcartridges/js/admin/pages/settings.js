@@ -1,7 +1,7 @@
 /**
  * Settings — consolidated owner-only configuration hub (June 2026 IA overhaul).
  *
- * Three tabs, each a lazy ES module reused as a panel (same contract as the
+ * Four tabs, each a lazy ES module reused as a panel (same contract as the
  * Control Center / Finance hubs: `default { init(container), destroy?() }`):
  *   Notifications  → contact-emails.js   (was the standalone "Settings" page)
  *   Shipping Rates → shipping-rates.js
@@ -25,7 +25,7 @@ import { Charts } from '../components/charts.js';
 
 // Cache-buster for the dynamic panel imports — matches the app.js pattern so a
 // new deploy reloads panel modules instead of serving the previous bundle.
-const SETTINGS_VERSION = '2026.12.25a';
+const SETTINGS_VERSION = '2026.12.25b';
 
 const TABS = [
   { id: 'notifications', label: 'Notifications', module: './contact-emails.js' },

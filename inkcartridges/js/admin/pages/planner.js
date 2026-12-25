@@ -1,6 +1,6 @@
 /**
  * Admin Planner — single dashboard layout
- * Top bar · Mini calendar + General column · Sticky notes · Vieland + Jackson columns
+ * Top bar · Mini calendar · Sticky notes · One business task list
  */
 
 import { AdminAuth, FilterState } from '../app.js';
@@ -13,18 +13,9 @@ const esc = (s) => Security.escapeHtml(String(s ?? ''));
 
 // ---- Constants ----
 
-const OWNERS = ['general', 'vieland', 'jackson'];
-// Owner columns are identified by display name only. Personal email
-// addresses were removed from this constant — /js/admin/*.js is served as a
-// static asset (no auth gate), so anything hard-coded here is publicly
-// downloadable. Self-detection now matches the signed-in admin's display name
-// / email local-part (see resolveMyOwner), and assignee email is entered by
-// the admin rather than pre-baked into shipped source.
-const OWNER_META = {
-  general: { label: 'General / Company', accent: '#6b7280', email: null, name: null       },
-  vieland: { label: 'Vieland',           accent: '#267FB5', email: null, name: 'Vieland'  },
-  jackson: { label: 'Jackson',           accent: '#f59e0b', email: null, name: 'Jackson'  },
-};
+// The planner is one list for the whole business (owner 2026-12-25). Tasks saved
+// under the two retired personal columns stay in planner_tasks but are not shown.
+const RETIRED_OWNERS = ['vieland', 'jackson'];
 
 const CATEGORIES = {
   marketing:  { label: 'Marketing',  color: '#6366f1' },
@@ -53,13 +44,15 @@ let _anchorDate   = new Date();
 let _selectedDate = null;            // 'YYYY-MM-DD' — ring on mini-cal + focus in columns
 let _abortTasks   = null;
 let _abortNotes   = null;
-let _myOwner      = null;
 const _noteSaveTimers = new Map();   // noteId -> timeout id (debounced autosave)
 
 // ---- Utility ----
 
+// Local calendar day. toISOString() is UTC, which is the day before for every
+// NZ local midnight, so the calendar sat one day out and "next day" did nothing.
 function isoDate(date) {
-  return date.toISOString().slice(0, 10);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}`;
 }
 
 function parseLocalDate(str) {
@@ -146,7 +139,8 @@ async function loadTasks() {
   // window: one month before anchor → end of one month after anchor (covers grid + lookahead)
   const from = isoDate(new Date(y, m - 1, 1));
   const to   = isoDate(new Date(y, m + 2, 0));
-  _tasks = await PlannerAPI.getTasks(from, to, { signal: _abortTasks.signal }) || [];
+  const rows = await PlannerAPI.getTasks(from, to, { signal: _abortTasks.signal }) || [];
+  _tasks = rows.filter(t => !RETIRED_OWNERS.includes(t.owner));
   renderAll();
 }
 
@@ -156,15 +150,6 @@ async function loadNotes() {
   _notes = await PlannerNotesAPI.list(_abortNotes.signal) || [];
   const region = _container?.querySelector('[data-region="notes"]');
   if (region) renderNotes(region);
-}
-
-function tasksByOwner() {
-  const map = { general: [], vieland: [], jackson: [] };
-  for (const t of _tasks) {
-    const o = OWNERS.includes(t.owner) ? t.owner : 'general';
-    map[o].push(t);
-  }
-  return map;
 }
 
 function splitTodayUpcoming(list) {
@@ -193,19 +178,6 @@ function splitTodayUpcoming(list) {
   return { todayOrOverdue, upcoming };
 }
 
-function resolveMyOwner() {
-  // Match the signed-in admin to an owner column by display name (or email
-  // local-part) so no personal email needs to live in shipped source.
-  const user = AdminAuth.user || {};
-  const myName  = (user.user_metadata?.full_name || user.user_metadata?.name || '').trim().toLowerCase();
-  const myLocal = (user.email || '').split('@')[0].toLowerCase();
-  for (const k of OWNERS) {
-    const name = (OWNER_META[k].name || '').toLowerCase();
-    if (name && (name === myName || name === myLocal)) return k;
-  }
-  return null;
-}
-
 // ---- Scaffold ----
 
 function scaffold() {
@@ -217,11 +189,7 @@ function scaffold() {
         <div class="planner-notes-region" data-region="notes"></div>
       </section>
       <section class="planner-right">
-        <div class="planner-col planner-col--general planner-col--horizontal" data-region="general"></div>
-        <div class="planner-right__people">
-          <div class="planner-col planner-col--vieland" data-region="vieland"></div>
-          <div class="planner-col planner-col--jackson" data-region="jackson"></div>
-        </div>
+        <div class="planner-col" data-region="tasks"></div>
       </section>
     </div>
   `;
@@ -255,7 +223,7 @@ function renderTopBar(el) {
     loadTasks();
   });
   el.querySelector('[data-act="new-task"]')   ?.addEventListener('click', () => {
-    openTaskDrawer(null, { date: _selectedDate, owner: 'general' });
+    openTaskDrawer(null, { date: _selectedDate });
   });
 }
 
@@ -347,17 +315,6 @@ function daySummaryHtml(tasks) {
   const completed = tasks.length - active.length;
   const total     = tasks.length;
 
-  // Owner dots: one per owner that has active tasks on this day
-  const ownersSeen = new Set();
-  for (const t of active) {
-    const o = OWNERS.includes(t.owner) ? t.owner : 'general';
-    ownersSeen.add(o);
-  }
-  const dots = OWNERS
-    .filter(o => ownersSeen.has(o))
-    .map(o => `<span class="planner-mini-cal__owner-dot" style="background:${OWNER_META[o].accent}"></span>`)
-    .join('');
-
   // Label: "N" when all active, "N/T" when some done, "✓ T" when all done
   let label;
   let cls = 'planner-mini-cal__summary';
@@ -371,7 +328,6 @@ function daySummaryHtml(tasks) {
   }
 
   return `<div class="${cls}" title="${total} task${total === 1 ? '' : 's'}${completed ? `, ${completed} done` : ''}">
-    ${dots ? `<span class="planner-mini-cal__dots">${dots}</span>` : ''}
     <span class="planner-mini-cal__count">${label}</span>
   </div>`;
 }
@@ -411,27 +367,24 @@ function openExpandedCalendar() {
   }, 50);
 }
 
-// ---- Columns (General / Vieland / Jackson) ----
+// ---- Task list ----
 
-function renderColumn(el, owner) {
-  const meta = OWNER_META[owner];
-  const byOwner = tasksByOwner()[owner];
-  const { todayOrOverdue, upcoming } = splitTodayUpcoming(byOwner);
+function renderTasks(el) {
+  const { todayOrOverdue, upcoming } = splitTodayUpcoming(_tasks);
   const today = isoDate(new Date());
   const overdueCount = todayOrOverdue.filter(t => !t.completed && t.due_date < today).length;
 
-  const todayHtml    = todayOrOverdue.length ? todayOrOverdue.map(t => taskCardHtml(t, owner)).join('')
+  const todayHtml    = todayOrOverdue.length ? todayOrOverdue.map(taskCardHtml).join('')
                                               : `<div class="planner-col__empty">Nothing on today's plate.</div>`;
-  const upcomingHtml = upcoming.length       ? upcoming.map(t => taskCardHtml(t, owner)).join('')
+  const upcomingHtml = upcoming.length       ? upcoming.map(taskCardHtml).join('')
                                               : `<div class="planner-col__empty">No upcoming tasks.</div>`;
 
-  el.classList.toggle('is-mine', _myOwner === owner && owner !== 'general');
   el.innerHTML = `
     <div class="planner-col__header">
-      <span class="planner-col__title">${esc(meta.label)}</span>
+      <span class="planner-col__title">Business tasks</span>
       ${overdueCount > 0 ? `<span class="planner-col__overdue-badge" data-count="${overdueCount}" title="${overdueCount} overdue">${overdueCount} overdue</span>` : ''}
       <span class="planner-col__spacer"></span>
-      <button class="planner-col__add" data-act="add" title="New task for ${esc(meta.label)}">+</button>
+      <button class="planner-col__add" data-act="add" title="New task" aria-label="New task">+</button>
     </div>
     <div class="planner-col__sections">
       <div class="planner-col__section">
@@ -446,7 +399,7 @@ function renderColumn(el, owner) {
   `;
 
   el.querySelector('[data-act="add"]')?.addEventListener('click', () => {
-    openTaskDrawer(null, { date: _selectedDate, owner });
+    openTaskDrawer(null, { date: _selectedDate });
   });
 
   el.querySelectorAll('.planner-card').forEach(card => {
@@ -470,13 +423,13 @@ function renderColumn(el, owner) {
   });
 }
 
-function taskCardHtml(task, owner) {
+function taskCardHtml(task) {
   const cat = CATEGORIES[task.category] || CATEGORIES.general;
   const pri = PRIORITIES[task.priority] || PRIORITIES.medium;
   const today = isoDate(new Date());
   const overdue = !task.completed && task.due_date < today;
   const selected = task.due_date === _selectedDate;
-  const initials = getInitials(task.assigned_to_name) || (OWNER_META[owner]?.name ? getInitials(OWNER_META[owner].name) : '');
+  const initials = getInitials(task.assigned_to_name);
 
   return `<div class="planner-card${task.completed ? ' planner-card--completed' : ''}${overdue ? ' planner-card--overdue' : ''}${selected ? ' planner-card--selected-day' : ''}" data-task-id="${esc(task.id)}">
     <input type="checkbox" class="planner-card__checkbox" ${task.completed ? 'checked' : ''} aria-label="Mark complete">
@@ -658,12 +611,8 @@ function renderAll() {
   if (topbar) renderTopBar(topbar);
   const mini = q('[data-region="mini-cal"]');
   if (mini) renderMiniCalendar(mini);
-  const general = q('[data-region="general"]');
-  if (general) renderColumn(general, 'general');
-  const vieland = q('[data-region="vieland"]');
-  if (vieland) renderColumn(vieland, 'vieland');
-  const jackson = q('[data-region="jackson"]');
-  if (jackson) renderColumn(jackson, 'jackson');
+  const tasks = q('[data-region="tasks"]');
+  if (tasks) renderTasks(tasks);
   // notes are rendered on their own cadence (loadNotes paints them once loaded)
   const notes = q('[data-region="notes"]');
   if (notes && !notes.dataset.painted) {
@@ -681,26 +630,16 @@ function renderAll() {
 
 function openTaskDrawer(task, opts = {}) {
   const isEdit = !!task;
-  const { date = null, owner = null } = opts;
-  const defaultOwner = task?.owner || owner || 'general';
+  const { date = null } = opts;
   const defaultDate  = task?.due_date || date || isoDate(new Date());
 
   const user = AdminAuth.user;
   const myName  = user?.user_metadata?.full_name || user?.user_metadata?.name || user?.email?.split('@')[0] || '';
   const myEmail = user?.email || '';
 
-  // If new task and owner is vieland/jackson, prefill assignee from OWNER_META
-  let assigneeName  = task?.assigned_to_name  ?? '';
-  let assigneeEmail = task?.assigned_to_email ?? '';
-  if (!isEdit) {
-    if (defaultOwner === 'vieland' || defaultOwner === 'jackson') {
-      assigneeName  = OWNER_META[defaultOwner].name  || '';
-      assigneeEmail = OWNER_META[defaultOwner].email || '';
-    } else {
-      assigneeName  = myName;
-      assigneeEmail = myEmail;
-    }
-  }
+  // A new task starts assigned to whoever is signed in.
+  const assigneeName  = isEdit ? (task.assigned_to_name  ?? '') : myName;
+  const assigneeEmail = isEdit ? (task.assigned_to_email ?? '') : myEmail;
 
   const body = `
     <form id="planner-task-form" class="planner-form">
@@ -708,19 +647,9 @@ function openTaskDrawer(task, opts = {}) {
         <label class="planner-form-label">Title <span class="planner-required">*</span></label>
         <input class="admin-input" name="title" required maxlength="200" value="${esc(task?.title || '')}" placeholder="What needs to be done?">
       </div>
-      <div class="planner-form-row planner-form-row--2col">
-        <div>
-          <label class="planner-form-label">Column</label>
-          <select class="admin-input" name="owner" id="planner-owner-select">
-            <option value="general" ${defaultOwner === 'general' ? 'selected' : ''}>General / Company</option>
-            <option value="vieland" ${defaultOwner === 'vieland' ? 'selected' : ''}>Vieland</option>
-            <option value="jackson" ${defaultOwner === 'jackson' ? 'selected' : ''}>Jackson</option>
-          </select>
-        </div>
-        <div>
-          <label class="planner-form-label">Due Date <span class="planner-required">*</span></label>
-          <input class="admin-input" type="date" name="due_date" required value="${esc(defaultDate)}">
-        </div>
+      <div class="planner-form-row">
+        <label class="planner-form-label">Due Date <span class="planner-required">*</span></label>
+        <input class="admin-input" type="date" name="due_date" required value="${esc(defaultDate)}">
       </div>
       <div class="planner-form-row planner-form-row--2col">
         <div>
@@ -790,32 +719,6 @@ function openTaskDrawer(task, opts = {}) {
       if (recEndWrap) recEndWrap.style.display = recSel.value ? 'block' : 'none';
     });
 
-    // When owner changes on a new task, auto-update assignee fields if they still match the previous owner's defaults (or are blank).
-    const ownerSel = document.getElementById('planner-owner-select');
-    const nameInput  = document.querySelector('input[name="assigned_to_name"]');
-    const emailInput = document.querySelector('input[name="assigned_to_email"]');
-    if (!isEdit) {
-      ownerSel?.addEventListener('change', () => {
-        const newOwner = ownerSel.value;
-        const meta = OWNER_META[newOwner];
-        const currName  = nameInput?.value?.trim();
-        const currEmail = emailInput?.value?.trim();
-        // Figure out if the current values look like a previous owner's preset — if so, swap them out.
-        const isPreset = OWNERS.some(k => {
-          const m = OWNER_META[k];
-          return (m.name && m.name === currName) || (m.email && m.email === currEmail);
-        }) || (currName === myName && currEmail === myEmail);
-        if (!isPreset && currName) return; // user has typed something, don't overwrite
-        if (newOwner === 'vieland' || newOwner === 'jackson') {
-          if (nameInput)  nameInput.value  = meta.name  || '';
-          if (emailInput) emailInput.value = meta.email || '';
-        } else {
-          if (nameInput)  nameInput.value  = myName;
-          if (emailInput) emailInput.value = myEmail;
-        }
-      });
-    }
-
     document.getElementById('planner-cancel-btn')?.addEventListener('click', () => Drawer.close());
 
     const triggerSave = async () => {
@@ -865,7 +768,7 @@ async function saveTask(existingTask, formData, createdByEmail, createdByName) {
     title:               formData.title,
     description:         formData.description || null,
     due_date:            formData.due_date,
-    owner:               formData.owner || 'general',
+    owner:               'general',
     priority:            formData.priority || 'medium',
     category:            formData.category || 'general',
     assigned_to_name:    formData.assigned_to_name  || null,
@@ -947,7 +850,6 @@ export default {
     const lastOk = /^\d{4}-\d{2}-\d{2}$/.test(last || '') && !isNaN(parseLocalDate(last));
     _selectedDate = lastOk ? last : isoDate(new Date());
     _anchorDate   = lastOk ? parseLocalDate(last) : new Date();
-    _myOwner      = resolveMyOwner();
     FilterState.setVisibleFilters([]);
     FilterState.showBar(false);
     scaffold();

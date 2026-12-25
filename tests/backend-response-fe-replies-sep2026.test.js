@@ -109,36 +109,22 @@ test('§1 a failed read renders an ERROR card, never "no runs"', () => {
   assert.doesNotMatch(html, /No import run on record/);
 });
 
-test('§1 Site Health → Infra shows it (the only other page is not in the navigation)', () => {
+test('§1 Site Health → Infra shows it (the unrouted cc-inventory page was deleted 2026-12-21)', () => {
   const infra = stripComments(read('inkcartridges/js/admin/pages/cc2-infra.js'));
   assert.match(infra, /AdminAPI\.getSupplierImportStatus\(\)/);
   assert.match(infra, /importFeedsHtml\(feeds, esc\)/);
-  const inv = stripComments(read('inkcartridges/js/admin/pages/cc-inventory.js'));
-  assert.match(inv, /importFeedsHtml\(data, esc\)/, 'one renderer for both surfaces');
-  assert.doesNotMatch(inv, /d\.latest|No import data/, 'the latest-only card is gone');
+  assert.ok(!fs.existsSync(path.join(ROOT, 'inkcartridges/js/admin/pages/cc-inventory.js')), 'one surface only');
   const css = read('inkcartridges/css/admin.css');
   for (const c of ['cc2-infra__bad', 'cc2-infra__runfail', 'cc2-infra__warn']) assert.ok(css.includes(`.${c}`), `.${c} is unstyled`);
 });
 
 // ── §2 Product Review ────────────────────────────────────────────────────────
 
-test('§2 Product Review filters by brand SLUG — a brand NAME is 400 UNKNOWN_BRAND now', () => {
-  // Measured 2026-09-28: is_reviewed=false&brand=hp → 200 (146);
-  // is_reviewed=false&brand=HP → 400 UNKNOWN_BRAND.
-  const page = stripComments(read('inkcartridges/js/admin/pages/product-review.js'));
-  assert.match(page, /<option value="\$\{esc\(b\.slug\)\}">\$\{esc\(b\.name\)\}<\/option>/);
-  assert.doesNotMatch(page, /b\.name \|\| b\.brand \|\| String\(b\)/, 'the name-as-value mapping is gone');
-});
-
-test('§2 a refused review read is an ERROR, never "All products reviewed"', () => {
+test('§2 the unroutable Product Review page and its API wrappers are gone (2026-12-21)', () => {
+  // It could not load from 2026-04-09 (see §5) and no route reached it.
+  assert.ok(!fs.existsSync(path.join(ROOT, 'inkcartridges/js/admin/pages/product-review.js')));
   const api = read('inkcartridges/js/admin/api.js');
-  const fn = api.slice(api.indexOf('async getUnreviewedProducts('), api.indexOf('async reviewProduct('));
-  assert.match(fn, /if \(!resp \|\| resp\.ok === false\) throw invoiceError\(resp,/);
-  const page = stripComments(read('inkcartridges/js/admin/pages/product-review.js'));
-  const f = page.slice(page.indexOf('async function fetchAndRender'), page.indexOf('function updateCountBadge'));
-  assert.ok(f.indexOf('if (data === null)') > -1 && f.indexOf('if (data === null)') < f.indexOf('_table.setData(products'));
-  assert.match(f, /The count is unknown, not zero/);
-  assert.match(f, /updateCountBadge\('\?'\)/);
+  assert.doesNotMatch(api, /async getUnreviewedProducts\(|async reviewProduct\(/);
 });
 
 // ── §3 site lock ─────────────────────────────────────────────────────────────

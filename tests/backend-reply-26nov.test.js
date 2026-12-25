@@ -35,18 +35,20 @@ test('§3: the Out of Stock tile is the shopper view from dashboard-summary, nev
   assert.match(DASH, /Supplier-feed view[\s\S]{0,60}Margins → Out of stock/i);
 });
 
-test('§3: the invoice list moved into slot 4 and every slot still lines up', () => {
-  assert.match(DASH, /\/\/ 4  invoice cost-over-price to-do[\s\S]{0,400}AdminAPI\.listInvoices\(\{\}, 1, 100\),/);
-  assert.match(DASH, /const invoiceRows = wholeList\(val\(4\), \['invoices', 'data', 'items'\]\)/);
+test('§3: the invoice list sits in slot 3 and every slot still lines up', () => {
+  // Today page (2026-12-21): customer stats, best sellers and the funnel left the dashboard, so
+  // the slots after them moved up; the invoice list is now slot 3.
+  assert.match(DASH, /\/\/ 3  invoice cost-over-price to-do[\s\S]{0,400}AdminAPI\.listInvoices\(\{\}, 1, 100\),/);
+  assert.match(DASH, /const invoiceRows = wholeList\(val\(3\), \['invoices', 'data', 'items'\]\)/);
   assert.match(DASH, /\n    invoiceRows,\n/);
-  assert.match(DASH, /refundRows: wholeList\(val\(13\)/);
-  assert.match(DASH, /funnel: val\(12\)/);
-  assert.match(DASH, /sTraffic: normalizeSeries\(val\(11\)\)/);
-  // slot 14 = product diagnostics, the "Products missing information" card (owner 2026-12-09)
-  assert.match(DASH, /productDiag: val\(14\)/);
-  // exactly 15 promises (0..14)
+  assert.match(DASH, /refundRows: wholeList\(val\(10\)/);
+  assert.doesNotMatch(DASH, /funnel: val\(/);
+  assert.match(DASH, /sTraffic: normalizeSeries\(val\(9\)\)/);
+  // slot 11 = product diagnostics, the "Products missing information" card (owner 2026-12-09)
+  assert.match(DASH, /productDiag: val\(11\)/);
+  // exactly 12 promises (0..11)
   const list = DASH.slice(DASH.indexOf('const promises = ['), DASH.indexOf('const results = await Promise.allSettled(promises);'));
-  assert.equal((list.match(/^\s{4}AdminAPI\./gm) || []).length, 15);
+  assert.equal((list.match(/^\s{4}AdminAPI\./gm) || []).length, 12);
 });
 
 test('§2: the refund-rate comment says kpi now uses the same definition', () => {

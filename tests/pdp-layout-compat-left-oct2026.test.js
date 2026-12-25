@@ -84,12 +84,18 @@ test('phone: one column, list ordered after the buy box, image 20% shorter', () 
     assert.match(block, /\.product-gallery__compat \{ order: 1; \}/);
 });
 
-test('Delivery / Returns: after the chips in the DOM and in the same order group, at every width', () => {
+// Owner, 21 Dec 2026: the price breaks sit directly under Add (+ free shipping
+// and countdown), before the fit line; Delivery / Returns after them. DOM order
+// is the visual order, so neither carries an order value.
+test('Delivery / Returns: after Add and the chips in the DOM; chips right under Add, at every width', () => {
     const chips = HTML.indexOf('id="volume-pricing"');
     const add = HTML.indexOf('id="add-to-cart-btn"');
+    const ship = HTML.indexOf('id="product-free-ship"');
+    const promise = HTML.indexOf('id="product-promise"');
     const terms = HTML.indexOf('id="product-terms"');
-    assert.ok(chips > 0 && add > 0 && chips < terms && add < terms);
-    assert.match(CSS, /\n\.product-info > #volume-pricing,\s*\.product-info > #product-terms\s*\{\s*order:\s*1;/);
+    assert.ok(add > 0 && add < ship && ship < chips && chips < promise && promise < terms);
+    assert.doesNotMatch(CSS, /\.product-info > #volume-pricing[,\s{]/, 'no order value: it would move the ladder off its DOM spot');
+    assert.doesNotMatch(CSS, /\.product-info > #product-terms[,\s{]/);
 });
 
 test('spec chips: under the title, before the price box; label kept for screen readers, colour dot from the palette', () => {

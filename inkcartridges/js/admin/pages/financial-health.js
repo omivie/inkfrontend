@@ -53,7 +53,7 @@ async function load() {
   // NB the backend's P&L already includes invoiced (phone / walk-in / B2B) sales —
   // it returns includes_invoices: true. The frontend renders; it does not aggregate.
   // Invoices count from the day raised, paid or not — same basis as the Dashboard (ERR-387).
-  _state = { overview, burnRunway, forecasts, cashflow, pnl, expenses: expenses?.items || [] };
+  _state = { overview, burnRunway, forecasts, cashflow, pnl, expenses: expenses?.items || [], expensesFailed: !expenses };
   render();
 }
 
@@ -94,25 +94,20 @@ function computeExpenseSummary() {
   });
 }
 
+// Admin rebuild 2026-12-21 (ERR-422): one line, not three tiles — the Expenses page
+// owns the detail. A failed expense read says so; it never reads as "$0 overdue".
 function renderExpenseSummaryCard() {
+  const link = '<button class="admin-btn admin-btn--ghost admin-btn--sm" id="fh-open-expenses">Open Expenses →</button>';
+  if (_state.expensesFailed) {
+    return `<div class="admin-card admin-mb-lg" style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+      <span role="alert">Couldn't load bills, so overdue and upcoming amounts are unknown.</span>${link}</div>`;
+  }
   const k = computeExpenseSummary();
-  const tile = (label, value, tone) => `
-    <div class="exp-kpi exp-kpi--${tone || 'plain'}" style="padding:12px 14px">
-      <div class="exp-kpi__label">${esc(label)}</div>
-      <div class="exp-kpi__value" style="font-size:19px">${esc(formatPrice(value || 0))}</div>
-    </div>`;
-  return `
-    <div class="admin-card admin-mb-lg">
-      <div class="admin-card__title" style="display:flex;justify-content:space-between;align-items:center">
-        <span>Expenses <small>cash basis — paid operating spend &amp; upcoming cash</small></span>
-        <button class="admin-btn admin-btn--primary admin-btn--sm" id="fh-open-expenses">Open Expense Management →</button>
-      </div>
-      <div class="exp-kpi-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:0">
-        ${tile('Paid this month', k.thisMonth, '')}
-        ${tile('Upcoming (30d)', k.upcoming30, '')}
-        ${tile('Overdue', k.overdue, k.overdue > 0 ? 'bad' : 'good')}
-      </div>
-    </div>`;
+  const overdue = k.overdue || 0;
+  return `<div class="admin-card admin-mb-lg" style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+      <span>Bills: <strong${overdue > 0 ? ' style="color:var(--danger,#dc2626)"' : ''}>${esc(formatPrice(overdue))} overdue</strong>
+        · ${esc(formatPrice(k.upcoming30 || 0))} due in the next 30 days
+        · ${esc(formatPrice(k.thisMonth || 0))} paid this month</span>${link}</div>`;
 }
 
 function render() {

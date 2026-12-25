@@ -387,7 +387,7 @@
   }
   // Closed periods → one row per run of days with the same hours, from the
   // first closing day to the last reopening day:
-  //   [{ days: 'Thu 24 Dec – Mon 28 Dec', hours: 'Closed', closed: true }, ...]
+  //   [{ days: 'Thu 24 Dec – Mon 28 Dec', hours: 'No shipping', closed: true }, ...]
   // A reopening at 12:01am counts as a full open day.
   function holidayDays(periods) {
     const ps = (periods || []).map((p) => [Date.parse(p.closes_at), Date.parse(p.reopens_at)])
@@ -403,9 +403,10 @@
       const from = reopens && !['12am', '12:01am'].includes(nzTime(reopens[1])) ? nzTime(reopens[1]) : null;
       const until = closes ? nzTime(closes[0]) : null;
       let hours;
-      if (ps.some(([c, r]) => nzKey(c) < k && nzKey(r) > k)) hours = 'Closed';
-      else if (k === last && !until) hours = from ? `Open from ${from}, normal hours` : 'Open, normal hours';
-      else hours = from && until ? `Open ${from} – ${until}` : until ? `Open until ${until}` : from ? `Open from ${from}` : 'Open';
+      if (ps.some(([c, r]) => nzKey(c) < k && nzKey(r) > k)) hours = 'No shipping';
+      else if (k === last && !until) hours = from ? `Shipping from ${from}, then as normal` : 'Shipping as normal';
+      else if (['Sat', 'Sun'].includes(nzFormat(t, { weekday: 'short' }))) hours = 'No shipping';
+      else hours = from && until ? `Shipping ${from} – ${until}` : until ? `Shipping until ${until}` : from ? `Shipping from ${from}` : 'Shipping';
       const prev = rows[rows.length - 1];
       if (prev && prev.hours === hours) prev.to = t;
       else rows.push({ from: t, to: t, hours });
@@ -413,7 +414,7 @@
     return rows.map((r) => ({
       days: nzKey(r.from) === nzKey(r.to) ? nzShortDay(r.from) : `${nzShortDay(r.from)} – ${nzShortDay(r.to)}`,
       hours: r.hours,
-      closed: r.hours === 'Closed',
+      closed: r.hours === 'No shipping',
     }));
   }
   function renderHolidayDays(ul, closure) {
@@ -463,12 +464,12 @@
       details.hidden = false;
       const { by, ships } = holidayNext(closure);
       status.textContent = by
-        ? `We are open for orders. Order before ${nzTime(by)} ${nzLongDay(by)} to ship before our break. After that, orders ship ${nzLongDay(ships)}.`
+        ? `We are open for orders. Order before ${nzTime(by)} ${nzLongDay(by)} to avoid the holiday shipping delay. After that, orders ship ${nzLongDay(ships)}.`
         : `We are open for orders. Order now and it ships ${nzLongDay(ships)}.`;
     } else {
       status.textContent = lock
-        ? 'No holiday breaks are scheduled. We are open and shipping as normal.'
-        : "We could not load our holiday hours just now. Please refresh the page, or contact us.";
+        ? 'No holiday shipping delays. Orders ship as normal.'
+        : "We could not load our holiday shipping dates just now. Please refresh the page, or contact us.";
     }
   }
 
@@ -485,7 +486,7 @@
     if (!strip || !list) return; // checkout/payment/confirmation carry no strip
     // ValueProps.renderStrip checks this flag and leaves the strip alone.
     strip.dataset.holiday = '1';
-    strip.setAttribute('aria-label', 'Holiday hours');
+    strip.setAttribute('aria-label', 'Holiday shipping');
     const li = document.createElement('li');
     li.className = 'value-strip__item';
     // The whole line is the link to the holiday hours page.
@@ -500,7 +501,7 @@
       return s;
     };
     const cta = span('sg-hs-cta', '');
-    cta.append(span('value-strip__long', 'Press here for holiday hours'), span('value-strip__short', 'Press for hours'));
+    cta.append(span('value-strip__long', 'Press here for shipping dates'), span('value-strip__short', 'Press for dates'));
     // Decoration only: white reindeer + bells on a red, lightly snowy strip.
     const deco = (cls, svg) => {
       const s = document.createElement('span');

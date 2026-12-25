@@ -33,7 +33,7 @@ import { attachProductAutocomplete } from '../components/product-search.js';
 // For Use In is READ-ONLY since ERR-244 — the column moved to its own table
 // (backend mig 132) and no admin write route replaced it. One owner for the
 // markup, the copy, the read and the three states.
-import { forUseInPanelHtml, wireForUseInPanel } from '../utils/for-use-in.js';
+import { forUseInPanelHtml, wireForUseInPanel, forUseInCreateValue } from '../utils/for-use-in.js';
 import { csvCell } from '../utils/csv.js';
 import { describeBulkCompatResult } from '../utils/compat-bulk-result.js';
 import {
@@ -859,6 +859,9 @@ function paginationFrom(data, rows, limit) {
 }
 
 async function loadProducts() {
+  // The drawer and the create form also open from Browse, where this table is not
+  // on screen. Nothing to reload then (ERR-424).
+  if (!_table) return;
   _table.setLoading(true);
   const LIMIT = 100;
 
@@ -1097,6 +1100,11 @@ async function landProductUnderCode(newProduct, ctx, { sku, name, productType })
   }
 }
 
+// The backend's own create default and limit (createProductSchema). The default is
+// shown in the form so nobody lists 100 units without seeing it (ERR-424).
+const CREATE_STOCK_DEFAULT = 100;
+const CREATE_STOCK_MAX = 100000;
+
 /**
  * The New Product form.
  *
@@ -1205,7 +1213,7 @@ function openCreateProductModal(context = null) {
     <div class="admin-form-row">
       <div class="admin-form-group">
         <label>SKU<span class="required-star">*</span></label>
-        <input class="admin-input" id="edit-sku" placeholder="e.g. LC-3317BK">
+        <input class="admin-input" id="edit-sku" placeholder="e.g. GLC3317BK">
         <div class="admin-code-preview" id="edit-code-preview" hidden></div>
       </div>
       <div class="admin-form-group"><label>Name<span class="required-star">*</span></label><input class="admin-input" id="edit-name" placeholder="Product name"></div>
@@ -1231,7 +1239,7 @@ function openCreateProductModal(context = null) {
   const inventoryHtml = `
     <div class="admin-form-row">
       ${formGroup('Weight (kg)', `<input class="admin-input" id="edit-weight" type="number" step="0.01" min="0" placeholder="0.00">`)}
-      <div class="admin-form-group"></div>
+      <div class="admin-form-group"><label for="edit-stock-quantity">Stock on hand<span class="required-star">*</span></label><input class="admin-input" id="edit-stock-quantity" type="number" min="0" max="${CREATE_STOCK_MAX}" step="1" inputmode="numeric" value="${CREATE_STOCK_DEFAULT}"><p class="manual-price-override__hint">Units you hold now. Enter 0 if you have none.</p></div>
     </div>
     ${sourcingFieldsHtml(formGroup)}
     <div class="admin-form-row">
@@ -1355,10 +1363,17 @@ function openCreateProductModal(context = null) {
     panelsEl.querySelectorAll('.admin-product-modal__tab-panel').forEach(p => p.classList.toggle('active', p.dataset.panel === idx));
   };
 
-  const requireField = (fieldId, tabIdx, message) => {
+  // `valid` says what counts as filled in. Without it a price of 0 passed here,
+  // the caller refused it, and the operator saw nothing happen (ERR-424).
+  const requireField = (fieldId, tabIdx, message, valid = (v) => v !== '') => {
     const el = modal.querySelector(`#${fieldId}`);
     if (!el) return false;
-    if (el.value.trim()) { el.style.borderColor = ''; el.nextElementSibling?.remove(); return false; }
+    if (valid(el.value.trim())) {
+      el.style.borderColor = '';
+      // Only our own message: the next sibling can also be the field's hint.
+      if (el.nextElementSibling?.classList.contains('field-error')) el.nextElementSibling.remove();
+      return false;
+    }
     switchToTab(tabIdx);
     el.style.borderColor = 'var(--danger)';
     el.focus();
@@ -1383,11 +1398,10 @@ function openCreateProductModal(context = null) {
     // Validate required fields — redirect user to the tab containing the missing field
     if (requireField('edit-sku', 0, 'SKU is required')) return;
     if (requireField('edit-name', 0, 'Product name is required')) return;
+    if (requireField('edit-retail-price', 3, 'Enter a retail price above 0', (v) => parseFloat(v) > 0)) return;
+    if (requireField('edit-stock-quantity', 4, `Enter a whole number from 0 to ${CREATE_STOCK_MAX}`,
+      (v) => /^\d+$/.test(v) && Number(v) <= CREATE_STOCK_MAX)) return;
     const retailPrice = parseFloat(val('edit-retail-price'));
-    if (!retailPrice || retailPrice <= 0) {
-      requireField('edit-retail-price', 3, 'A valid retail price is required');
-      return;
-    }
 
     const sku = val('edit-sku');
     const name = val('edit-name');
@@ -1409,6 +1423,7 @@ function openCreateProductModal(context = null) {
       compare_price: parseFloat(val('edit-compare-price')) || null,
       ...sourcingPayload(val),
       weight_kg: parseFloat(val('edit-weight')) || null,
+      stock_quantity: Number(val('edit-stock-quantity')),
       is_active: chk('edit-active'),
       description_html: modal._descEditor?.getValue() || null,
       meta_title: val('edit-meta-title') || null,
@@ -1445,6 +1460,8 @@ function openCreateProductModal(context = null) {
       // under it.
       const createRepairNote = describeRichTextRepair(result?._richTextRepair);
       if (createRepairNote) Toast.error(createRepairNote);
+      const createInkNote = describeDroppedInkFields(data, newProduct);
+      if (createInkNote) Toast.error(createInkNote);
       const codeNote = await landProductUnderCode(newProduct, ctx, { sku, name, productType: data.product_type });
       closeCreate();
       invalidateDiagCache();
@@ -3955,6 +3972,8 @@ function bindProductModalActions(modal, product) {
       // Partial-ness belongs in the UI, not only in a log.
       const repairNote = describeRichTextRepair(result?._richTextRepair);
       if (repairNote) Toast.error(repairNote);
+      const inkNote = describeDroppedInkFields(data, result?.product ?? result);
+      if (inkNote) Toast.error(inkNote);
 
       // Persist ribbon-brand assignments (product_ribbon_brands junction).
       // Gated on _ribbonBrandsLoaded so a failed initial load can never be
@@ -4651,14 +4670,22 @@ function sourcingFieldsHtml(formGroup, product = null) {
   // which the backend 500s ("Failed to update product"). buildSelect keeps an
   // unlisted slug selected as "(legacy)" so a save writes it back unchanged.
   // `unknown` is listed as "Unassigned" (ERR-399) so a row that stores it reads
-  // as a choice, not as "unknown (legacy)". The '' option stays for CREATE only
-  // behaviour: a new product with nothing picked sends null, as it always has.
-  const supplierSelect = buildSelect('edit-supplier',
-    [{ value: '', label: '— not recorded —' }]
-      .concat(supplierChoices()),
-    p.supplier);
+  // as a choice, not as "unknown (legacy)".
+  //
+  // CREATE starts on "Unassigned" and has no "— not recorded —" (ERR-424): that
+  // option sent `supplier: null`, which the backend 500s on create as well. EDIT
+  // keeps it, so a record that arrives without a supplier is never rewritten to
+  // "Unassigned" by an unrelated save.
+  const supplierSelect = product
+    ? buildSelect('edit-supplier', [{ value: '', label: '— not recorded —' }].concat(supplierChoices()), p.supplier)
+    : buildSelect('edit-supplier', supplierChoices(), 'unknown');
   const packOptions = ['single'].concat(PACK_PACK_TYPES)
     .map(v => `<option value="${esc(v)}"${p.pack_type === v ? ' selected' : ''}>${esc(v.replace(/_/g, ' '))}</option>`)
+    .join('');
+  // Ink chemistry (backend migration 263). The storefront PDP prints a pigment
+  // or dye paragraph from it; "Not set" (null) prints nothing.
+  const inkTypeOptions = [['', 'Not set'], ['pigment', 'Pigment'], ['dye', 'Dye']]
+    .map(([v, l]) => `<option value="${v}"${(p.ink_type || '') === v ? ' selected' : ''}>${l}</option>`)
     .join('');
   return `
     <div class="admin-form-row">
@@ -4671,7 +4698,10 @@ function sourcingFieldsHtml(formGroup, product = null) {
     </div>
     <div class="admin-form-row">
       ${formGroup('Manufacturer part number', `<input class="admin-input" id="edit-mpn" value="${esc(p.manufacturer_part_number || '')}" placeholder="OEM part number">`, 'manufacturer_part_number')}
-      <div class="admin-form-group"></div>
+      ${formGroup('Ink type', `<select class="admin-select" id="edit-ink-type" title="Shown on the product page as a pigment or dye paragraph">${inkTypeOptions}</select>`)}
+    </div>
+    <div class="admin-form-row">
+      ${formGroup('Ink volume (ml)', `<input class="admin-input" type="number" id="edit-ink-volume" min="0.1" max="9999" step="0.1" value="${esc(p.ink_volume_ml ?? '')}" placeholder="e.g. 72" title="Shown on the product page as an Ink volume spec. Leave empty when not known">`)}
     </div>`;
 }
 
@@ -4854,6 +4884,21 @@ function wireStockAdjust(modal, product) {
 }
 
 /**
+ * Ink type / ink volume the operator entered but the server did not keep (ERR-424).
+ *
+ * A backend without migrations 263/264 drops both keys and still answers 200. Its
+ * reply re-reads a fixed column list, so a missing KEY means "not stored"; a
+ * present key, even null, means the backend knows the field.
+ * @returns {string|null} what to tell the operator, or null when nothing was lost
+ */
+function describeDroppedInkFields(sent, saved) {
+  if (!saved || typeof saved !== 'object') return null;
+  const lost = [['ink_type', 'ink type'], ['ink_volume_ml', 'ink volume']]
+    .filter(([key]) => sent[key] != null && !(key in saved)).map(([, label]) => label);
+  return lost.length ? `The product saved, but its ${lost.join(' and ')} did not. The server does not store that yet.` : null;
+}
+
+/**
  * Read the sourcing fields back out of a form into a payload fragment.
  * One reader for one writer — a second copy is how two surfaces disagree.
  */
@@ -4862,6 +4907,9 @@ function sourcingPayload(val) {
     supplier: val('edit-supplier') || null,
     supplier_sku: val('edit-supplier-sku') || null,
     pack_type: val('edit-pack-type') || null,
+    ink_type: val('edit-ink-type') || null,
+    // Ink fill in ml (backend migration 264). Empty = null = not shown on the PDP.
+    ink_volume_ml: val('edit-ink-volume') ? Number(val('edit-ink-volume')) : null,
     barcode: val('edit-barcode') || null,
     manufacturer_part_number: val('edit-mpn') || null,
   };

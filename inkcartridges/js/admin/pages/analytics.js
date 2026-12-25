@@ -22,7 +22,7 @@
  */
 import { AdminAuth, FilterState, AdminAPI, esc } from '../app.js';
 import { Charts } from '../components/charts.js';
-import { ANALYTICS_TABS, ANALYTICS_TAB_IDS, ANALYTICS_DEFAULT_TAB, analyticsTabLabel } from '../utils/analytics-tabs.js';
+import { ANALYTICS_TABS, ANALYTICS_GROUPS, ANALYTICS_TAB_IDS, ANALYTICS_DEFAULT_TAB, analyticsTabLabel } from '../utils/analytics-tabs.js';
 // Why an analytics panel is blank, by name (ERR-247). Bare '../api.js' — a
 // `?v=` token here would load a SECOND copy of the module (see app.js).
 import { analyticsHealthSnapshot, describeAnalyticsFailure } from '../api.js';
@@ -68,11 +68,20 @@ const TAB_IDS = ANALYTICS_TAB_IDS;
 
 // Read/persist the active tab in the hash query so #analytics?tab=traffic
 // deep-links (the website-traffic route redirects here, June 2026 IA overhaul).
+// Dec 2026: these three left the hub and are real routes now. An old bookmarked
+// `#analytics?tab=health` hops to the route; the alias lives here, not in app.js
+// ROUTE_REDIRECTS, because the redirect table keys on the route and ignores `?tab=`.
+const MOVED_TABS = { 'health': 'financial-health', 'pricing': 'cc-profit', 'market-intel': 'cc-market-intel' };
+
 function readTabFromHash() {
   const hash = (window.location.hash || '').replace(/^#/, '');
   const qIdx = hash.indexOf('?');
   if (qIdx < 0) return null;
   const t = new URLSearchParams(hash.slice(qIdx + 1)).get('tab');
+  if (Object.prototype.hasOwnProperty.call(MOVED_TABS, t)) {
+    window.location.hash = MOVED_TABS[t];
+    return null;
+  }
   return TAB_IDS.includes(t) ? t : null;
 }
 
@@ -117,23 +126,29 @@ function render() {
 
   _container.innerHTML = `
     <div class="admin-page-header"><h1>Performance</h1></div>
-    <div class="admin-analytics-tabs" id="analytics-tabs">
-      ${TABS.map(t => `
-        <button class="admin-analytics-tab${t.id === _activeTab ? ' is-active' : ''}" data-tab="${esc(t.id)}">
-          ${esc(t.label)}
-        </button>
-      `).join('')}
-    </div>
+    <div class="admin-analytics-tabs" id="analytics-tabs">${tabBarHtml()}</div>
     <div id="analytics-tab-content"></div>
   `;
 
   _container.querySelector('#analytics-tabs').addEventListener('click', (e) => {
+    const g = e.target.closest('[data-group]');
+    if (g) { switchTab(TABS.find(t => t.group === g.dataset.group)?.id); return; }
     const btn = e.target.closest('[data-tab]');
     if (!btn) return;
     switchTab(btn.dataset.tab);
   });
 
   renderTabContent();
+}
+
+// Top row = groups; second row = the active group's tabs, only when it has more than one.
+function tabBarHtml() {
+  const group = TABS.find(t => t.id === _activeTab)?.group;
+  const subs = TABS.filter(t => t.group === group);
+  return `${ANALYTICS_GROUPS.map(g => `
+    <button class="admin-analytics-tab${g.id === group ? ' is-active' : ''}" data-group="${esc(g.id)}">${esc(g.label)}</button>`).join('')}
+    ${subs.length > 1 ? `<div class="admin-analytics-subtabs">${subs.map(t => `
+      <button class="admin-analytics-tab admin-analytics-tab--sub${t.id === _activeTab ? ' is-active' : ''}" data-tab="${esc(t.id)}">${esc(t.label)}</button>`).join('')}</div>` : ''}`;
 }
 
 /**
@@ -153,9 +168,7 @@ function switchTab(tabId) {
 
   _activeTab = tabId;
   writeTabToHash(tabId);
-  _container.querySelectorAll('.admin-analytics-tab').forEach(b => {
-    b.classList.toggle('is-active', b.dataset.tab === tabId);
-  });
+  _container.querySelector('#analytics-tabs').innerHTML = tabBarHtml();
   announceTab();
   renderTabContent();
   return true;
