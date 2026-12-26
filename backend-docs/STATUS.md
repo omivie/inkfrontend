@@ -30,7 +30,8 @@ All six outbox notes were deleted (ERR-418). Every ask they held, and what happe
 | Five Brother toner codes with no drum: TN200/240/258/259/645 (11-29 search §2) | **OPEN**: catalogue gap, not code. Owner or supplier feed |
 | Waitlist status edge-cached under `/api/products/` (11-30 mismatch 1) | **OPEN**: a Cloudflare rule. No client calls the route |
 | SEO P1: `middleware.js` conflict at 0002, loud FE-1 shell-fetch failure, FE-1 and the limiter (seo-nov26) | **OPEN**: all three live on our `seo-phase2-preview` branch. Proposed: keep both sides of the conflict. Waits for the owner's staging go-ahead |
-| Product `ink_type` and `ink_volume_ml` are not stored (ERR-424, added 2026-12-25) | **OPEN**: built on backend branch `ink-type-dec2026`. Apply migrations 263 and 264 in Supabase FIRST, then merge. No database credentials on this machine |
+| Product `ink_type` and `ink_volume_ml` are not stored (ERR-424, added 2026-12-25) | **Done** 2026-12-26: backend PR #15 (`7740e269`) is live. `GET /api/products/CPGI2600XLBK` returns `ink_type` "dye" and `ink_volume_ml` 72. Migrations 263 and 264 are applied |
+| Sale pools (migration 262, backend PR #14) | Backend **live** 2026-12-26 (`e25a3090`). All 7 columns are applied; the new database functions are not verified from here. **OPEN**: open no pool until the storefront sends `expected_sale_units` and the wallet total check is in place |
 | Owner: `INDEXNOW_KEY` on Render, MFA enrolment, Ads sitelinks to `/value-packs` | **Owner** |
 
 The sections below are history.
