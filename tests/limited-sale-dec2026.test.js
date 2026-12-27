@@ -118,7 +118,7 @@ test('China stock is owner-only, and adding units needs a confirm', () => {
   assert.match(read('admin/app.js'), /key: 'china-stock'[^}]*ownerOnly: true/);
   const page = read('admin/pages/china-stock.js');
   assert.match(page, /addEventListener\('click', confirmApply\)/);
-  assert.match(page, /Check the list below before you try again/);
+  assert.match(page, /look at the list below\. Delete the /);
 });
 
 test('when the sale shrinks, the cart repaints with the new prices, not only the message', () => {
@@ -147,7 +147,8 @@ function chinaPage(api) {
   vm.createContext(ctx);
   vm.runInContext(src + `
     loadPools = async () => {};
-    globalThis.T = { apply, rowHtml, runPreview, confirmApply, changePool, page, saveDraft, syncDraft, markDone,
+    _owner = 'me';
+    globalThis.T = { apply, rowHtml, runPreview, confirmApply, changePool, page, saveDraft, syncDraft, setDone, parseLines, loadDraft,
       draft: () => _draft,
       set(o) { if (o.draft) _draft = o.draft; if ('container' in o) _container = o.container; if (o.rows) _rows = o.rows; if (o.lines) _lines = o.lines; },
       rows: () => _rows, busy: () => _busy };`, ctx);
@@ -162,7 +163,8 @@ function chinaPage(api) {
 /** The admin's account: one saved object that several devices share. */
 function account(row = {}) {
   return {
-    row, down: false,
+    row, down: false, who: 'me',
+    _uiPrefsAccountId() { return this.who; },
     fetchUiPrefs() { return this.down ? Promise.reject(new Error('down')) : Promise.resolve(structuredClone(this.row)); },
     setUiPref(key, value) { if (this.down) return Promise.resolve(false); this.row[key] = structuredClone(value); return Promise.resolve(true); },
   };
@@ -188,7 +190,7 @@ for (const how of ['open', 'left', 'reopened']) {
     const api = { applySalePools: () => new Promise((r) => { answer = r; }) };
     // Whatever the API method is called, the page gets this one.
     const own = account();
-    const h = chinaPage(new Proxy(api, { get: (_, name) => (/UiPref/.test(name) ? own[name].bind(own) : api.applySalePools) }));
+    const h = chinaPage(new Proxy(api, { get: (_, name) => (/uiPref/i.test(name) ? own[name].bind(own) : api.applySalePools) }));
     const text = 'A1\t5\t2\nB2\t1\t3';
     const first = h.open({ 'cs-lines': text, 'cs-total': '100', 'cs-target': '20' });
     h.T.set({ draft: { text, total: '100', target: '20', prices: { A1: '20', B2: '9' }, at: 1 }, container: first.container, lines: [{ sku: 'A1', qty: 5, unit_cost: 2, index: 0 }], rows: [{ product_id: 'p1' }] });
@@ -203,7 +205,7 @@ for (const how of ['open', 'left', 'reopened']) {
     assert.equal(h.T.busy(), true, 'a second save cannot start');
     answer({ applied: 1, refused: 0, results: [{ product_id: 'p1', ok: true, added: 5, pool_remaining: 5, sale_price: 20 }] });
     await done;
-    const kept = JSON.parse(h.store.admin_china_stock_draft);
+    const kept = JSON.parse(h.store['admin_china_stock_draft:me']);
     assert.match(kept.text, /^✓ A1\t5\t2\nB2/);
     assert.deepEqual(kept.prices, { B2: '9' }, 'the next order does not get the old price');
     if (second) {
@@ -273,7 +275,7 @@ test('China stock: a save that fails says so, and goes out later', async () => {
   h.T.saveDraft({ text: 'A1 5 2' });
   assert.equal(await h.T.syncDraft(), 'offline');
   assert.match(page.els['#cs-saved'].textContent, /this browser only/);
-  assert.equal(JSON.parse(h.store.admin_china_stock_draft).text, 'A1 5 2');
+  assert.equal(JSON.parse(h.store['admin_china_stock_draft:me']).text, 'A1 5 2');
   shared.down = false;
   assert.equal(await h.T.syncDraft(), 'saved');
   assert.equal(shared.row[PREF].text, 'A1 5 2');
@@ -287,12 +289,154 @@ test('China stock: a save that fails says so, and goes out later', async () => {
   assert.equal(h.T.draft().text, 'A1 5 3');
 });
 
+// ─── Activating twice ─────────────────────────────────────────────────────
+/** A device with its own page, on the shared account. `shop` counts the units added. */
+function device(shared, shop, applySalePools) {
+  const h = chinaPage(Object.assign(Object.create(shared), {
+    applySalePools: applySalePools || (async (rows) => { rows.forEach((r) => { shop[r.product_id] = (shop[r.product_id] || 0) + r.qty; }); return { results: rows.map((r) => ({ product_id: r.product_id, ok: true })) }; }),
+  }));
+  h.press = (at) => {
+    h.page = h.open({ 'cs-lines': h.T.draft().text });
+    h.T.set({ container: h.page.container, lines: [{ sku: 'A1', qty: 5, unit_cost: 2 }], rows: [{ product_id: 'p1' }] });
+    h.cell = fakeRow();
+    return h.T.apply([{ tr: h.cell, row: { product_id: 'p1' }, sku: 'A1', qty: 5, price: 20 }], null, at ?? h.T.draft().at);
+  };
+  return h;
+}
+const order = { text: 'A1 5 2', total: '100', target: '20', prices: { A1: '19' }, ends: '2027-02-01' };
+
+test('China stock: nothing is activated while the account does not answer', async () => {
+  const shared = account(); const shop = {};
+  const a = device(shared, shop); const b = device(shared, shop);
+  a.T.saveDraft(order); await a.T.syncDraft(); await b.T.syncDraft();
+  shared.down = true;
+  await a.press();
+  assert.deepEqual(shop, {});
+  assert.match(a.toasts.join(), /Your account did not answer/);
+  assert.doesNotMatch(a.T.draft().text, /✓/);
+  shared.down = false;
+  // The check works, but the mark cannot be saved.
+  const real = shared.setUiPref;
+  shared.setUiPref = () => Promise.resolve(false);
+  await a.press();
+  assert.deepEqual(shop, {});
+  assert.doesNotMatch(a.T.draft().text, /✓/);
+  shared.setUiPref = real;
+  await a.T.syncDraft(); // the mark taken off again reaches the account
+  await b.T.syncDraft();
+  await b.press();
+  assert.deepEqual(shop, { p1: 5 }, 'one activation, once the account answers');
+  assert.equal(b.T.draft().ends, '', 'the next order gets no old end date');
+});
+
+test('China stock: a lost answer, a hidden save and a slow request never add the units twice', async () => {
+  for (const how of ['lost', 'DATABASE_ERROR', 'slow']) {
+    const shared = account(); const shop = {}; let answer;
+    const a = device(shared, shop, async (rows) => {
+      shop.p1 = (shop.p1 || 0) + rows[0].qty;
+      if (how === 'lost') throw new Error('timeout');
+      if (how === 'slow') await new Promise((r) => { answer = r; });
+      return { results: [{ product_id: 'p1', ok: how === 'slow', error_code: how === 'slow' ? undefined : how }] };
+    });
+    const b = device(shared, shop);
+    a.T.saveDraft(order); await a.T.syncDraft(); await b.T.syncDraft();
+    const at = b.T.draft().at;
+    const first = a.press();
+    for (let i = 0; i < 20; i++) await tick();
+    await b.press(at);                    // another device, its table still open
+    const c = device(shared, shop);       // a reload during or after the request
+    await c.T.syncDraft();
+    await c.press();
+    if (answer) answer();
+    await first;
+    if (how !== 'slow') await a.press();  // the same page again
+    assert.deepEqual(shop, { p1: 5 }, how);
+    assert.match(shared.row[PREF].text, /^✓ A1/, how);
+  }
+});
+
+test('China stock: a clear refusal takes the mark off and keeps the typed price', async () => {
+  const shared = account();
+  const a = device(shared, {}, async () => ({ results: [{ product_id: 'p1', ok: false, error_code: 'BELOW_BREAK_EVEN' }] }));
+  a.T.saveDraft(order);
+  await a.press();
+  await a.T.syncDraft();
+  assert.equal(shared.row[PREF].text, 'A1 5 2');
+  assert.deepEqual(shared.row[PREF].prices, { A1: '19' });
+  assert.equal(shared.row[PREF].ends, '2027-02-01');
+});
+
+test('China stock: failed saves never bring the old order back, and an order stays with its account', async () => {
+  const shared = account();
+  const a = device(shared, {});
+  a.T.saveDraft(order); await a.T.syncDraft();
+  const real = shared.setUiPref;
+  shared.setUiPref = () => Promise.resolve(false);
+  for (let i = 0; i < 25; i++) { a.T.saveDraft({ text: `A1 5 2\nB${i} 1 1` }); await a.T.syncDraft(); }
+  assert.match(a.T.draft().text, /B24/);
+  shared.setUiPref = real;
+  // Another admin signs in on this browser: their account does not get the order.
+  shared.who = 'other';
+  assert.equal(await a.T.syncDraft(), 'offline');
+  assert.equal(shared.row[PREF].text, 'A1 5 2');
+  shared.who = 'me';
+  assert.equal(await a.T.syncDraft(), 'saved');
+  assert.match(shared.row[PREF].text, /B24/);
+  assert.deepEqual(Object.keys(a.store), ['admin_china_stock_draft:me']);
+});
+
+test('China stock: a thousands comma or an empty cell is never read as another number', () => {
+  const { T } = chinaPage({});
+  for (const bad of ['ABC123\t1,250\t', 'ABC123\t\t2,5', 'ABC123 1,250', 'ABC123 1,250\t']) {
+    const { lines, errors } = T.parseLines(bad);
+    assert.equal(lines.length, 0, bad);
+    assert.equal(errors.length, 1, bad);
+  }
+  assert.equal(T.parseLines('ABC123,5,2.50').lines[0].unit_cost, 2.5);
+  assert.equal(T.parseLines('✓ ABC123\t5\t2.50\t').lines[0].done, true);
+  assert.equal(T.parseLines('ABC123\t\t2.5').missing[0].what, 'quantity');
+});
+
+test('account preferences: an object changed later, a stuck write and another account', async () => {
+  const src = read('admin/api.js');
+  const body = src.slice(src.indexOf('  _uiPrefsCache: null'), src.indexOf('  async getRibbonBrands()'));
+  const rows = {}; let hang = false; const timers = [];
+  const ctx = {
+    Auth: { user: { id: 'u' } }, adminApiWarn() {}, localStorage: { getItem: () => null, setItem() {} },
+    setTimeout: (f) => timers.push(f), clearTimeout() {},
+    sb: { from: () => ({
+      select: () => ({ eq: (_, id) => ({ maybeSingle: () => (hang ? new Promise(() => {}) : tick().then(() => ({ data: { prefs: structuredClone(rows[id] || {}) } }))) }) }),
+      upsert: async (r) => { rows[r.user_id] = structuredClone(r.prefs); return {}; },
+    }) },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(`globalThis.A = { _sb: () => sb, ${body} };`, ctx);
+  const cats = { x: 1 };
+  const one = ctx.A.setUiPref('cats', cats);
+  cats.y = 2;
+  await Promise.all([one, ctx.A.setUiPref('cats', cats)]);
+  assert.deepEqual(rows.u.cats, { x: 1, y: 2 });
+  // Someone else signs in while the write is on its way.
+  const late = ctx.A.setUiPref('mine', 1);
+  ctx.Auth.user = { id: 'v' };
+  assert.equal(await late, false);
+  assert.equal(await ctx.A.setUiPref('theirs', 1), true);
+  assert.deepEqual(rows.v, { theirs: 1 }, 'nothing of the first account');
+  hang = true;
+  ctx.A.setUiPref('stuck', 1);
+  for (let i = 0; i < 5; i++) await tick();
+  hang = false;
+  const next = ctx.A.setUiPref('next', 1);
+  timers.forEach((f) => f());
+  assert.equal(await next, true, 'a stuck write does not hold back the next one');
+});
+
 test('account preferences: a write keeps what another device saved, and two writes keep each other', async () => {
   const src = read('admin/api.js');
   const body = src.slice(src.indexOf('  _uiPrefsCache: null'), src.indexOf('  async getRibbonBrands()'));
   let row = { 'products.columns': 1 }; let down = false;
   const ctx = {
-    Auth: { user: { id: 'u' } }, adminApiWarn() {}, localStorage: { getItem: () => null, setItem() {} },
+    Auth: { user: { id: 'u' } }, adminApiWarn() {}, localStorage: { getItem: () => null, setItem() {} }, setTimeout, clearTimeout,
     sb: { from: () => ({
       select: () => ({ eq: () => ({ maybeSingle: async () => (down ? { error: new Error('down') } : { data: { prefs: structuredClone(row) } }) }) }),
       upsert: async (r) => { await tick(); row = structuredClone(r.prefs); return {}; },

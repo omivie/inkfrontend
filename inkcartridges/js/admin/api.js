@@ -3258,6 +3258,16 @@ const AdminAPI = {
     return (typeof Auth !== 'undefined' && Auth.user && Auth.user.id) ? Auth.user.id : 'anon';
   },
 
+  /** Another account signed in: what is kept in memory belongs to the last one. */
+  _uiPrefsSwitch() {
+    const uid = this._uiPrefsAccountId();
+    if (this._uiPrefsOwner === uid) return;
+    this._uiPrefsOwner = uid;
+    this._uiPrefsCache = null;
+    this._uiPrefsPromise = null;
+    this._uiPrefsUnsaved = {};
+  },
+
   _uiPrefsLocalKey() {
     return `admin_ui_prefs:${this._uiPrefsAccountId()}`;
   },
@@ -3301,12 +3311,15 @@ const AdminAPI = {
    * instead of the durable cross-device prefs.
    */
   getUiPrefs() {
+    this._uiPrefsSwitch();
+    const uid = this._uiPrefsAccountId();
     if (this._uiPrefsCache) return Promise.resolve(this._uiPrefsCache);
     if (this._uiPrefsPromise) return this._uiPrefsPromise;
     this._uiPrefsPromise = (async () => {
       let resolved = this._uiPrefsReadLocal();
       try {
         const stored = await this.fetchUiPrefs();
+        if (this._uiPrefsAccountId() !== uid) return resolved;
         if (stored && Object.keys(stored).length) {
           resolved = stored;
           this._uiPrefsWriteLocal(stored);
@@ -3333,28 +3346,35 @@ const AdminAPI = {
    * account copy before each save, an old value sent blindly undoes that check.
    */
   async setUiPref(key, value, once = false) {
+    value = value && JSON.parse(JSON.stringify(value)); // a caller may go on changing its own object
+    const born = Date.now();
+    this._uiPrefsSwitch();
+    const uid = this._uiPrefsAccountId();
     const next = { ...(this._uiPrefsCache || this._uiPrefsReadLocal()), [key]: value };
     // Keep cache AND the shared promise pointing at the new value, so a later
     // getUiPrefs() (or one still in flight) can never resurrect a stale object.
     this._uiPrefsCache = next;
     this._uiPrefsPromise = Promise.resolve(next);
     this._uiPrefsWriteLocal(next);
-    this._uiPrefsUnsaved = { ...this._uiPrefsUnsaved, [key]: value };
-    const failed = () => {
-      if (once && this._uiPrefsUnsaved[key] === value) delete this._uiPrefsUnsaved[key];
-      return false;
-    };
-    const write = this._uiPrefsWrite.then(async () => {
+    if (!once) this._uiPrefsUnsaved = { ...this._uiPrefsUnsaved, [key]: value };
+    // A write that never ends must not hold back the later ones.
+    const before = new Promise(resolve => {
+      const timer = setTimeout(resolve, 10000);
+      this._uiPrefsWrite.then(() => { clearTimeout(timer); resolve(); });
+    });
+    const write = before.then(async () => {
       try {
         const stored = await this.fetchUiPrefs();
-        if (!stored) return failed();
-        const sent = this._uiPrefsUnsaved;
+        if (!stored || this._uiPrefsAccountId() !== uid) return false; // signed out, or someone else signed in
+        if (once && Date.now() - born > 8000) return false; // the caller has given up already
+        const sent = once ? { ...this._uiPrefsUnsaved, [key]: value } : this._uiPrefsUnsaved;
         const prefs = { ...stored, ...sent };
         const { error } = await this._sb().from('admin_ui_prefs').upsert(
-          { user_id: Auth.user.id, prefs, updated_at: new Date().toISOString() },
+          { user_id: uid, prefs, updated_at: new Date().toISOString() },
           { onConflict: 'user_id' },
         );
         if (error) throw error;
+        if (this._uiPrefsAccountId() !== uid) return true;
         // Keep only what was set while this write was on its way.
         this._uiPrefsUnsaved = Object.fromEntries(
           Object.entries(this._uiPrefsUnsaved).filter(([k, v]) => sent[k] !== v));
@@ -3364,7 +3384,7 @@ const AdminAPI = {
         return true;
       } catch (e) {
         adminApiWarn('setUiPref: saved locally only (table missing or offline)', e);
-        return failed();
+        return false;
       }
     });
     this._uiPrefsWrite = write;

@@ -38,15 +38,24 @@ let _busy = false;
 /**
  * The saved order: { text, total, target, prices, off, ends, at, known }.
  * prices / off: SKU in capitals to a typed price / true when unticked by hand.
- * at: the version stamp. known: the account versions this copy was made from or
- * sent itself; any other version there was saved by another device.
+ * at: the version stamp. saved: the stamp the account holds for sure. known: the
+ * account versions this copy was made from or sent itself; any other version
+ * there was saved by another device.
  */
 let _draft = {};
+let _owner = null;  // the admin account this order belongs to
+let _replaced = 0;  // how often another device's version took its place
 let _sync = Promise.resolve();
 let _syncTimer = null;
 
 const money = (n) => (n == null || !Number.isFinite(Number(n)) ? '—' : `$${Number(n).toFixed(2)}`);
 const $ = (id) => _container && _container.querySelector(`#${id}`);
+
+/** The fields of a line without its mark. A pasted row keeps its empty cells. */
+function cells(raw) {
+  const bare = raw.replace(DONE, '').trim();
+  return bare.includes('\t') ? bare.split('\t').map(c => c.trim()) : bare.split(/[\s,;]+/).filter(Boolean);
+}
 
 /**
  * "SKU  quantity  price each", one product per line. Tabs (pasted from a
@@ -61,14 +70,16 @@ export function parseLines(text) {
   const seen = new Set();
   String(text || '').split('\n').forEach((raw, index) => {
     const done = raw.trim().startsWith(DONE);
-    const parts = raw.replace(DONE, '').trim().split(/[\s,;]+/).filter(Boolean);
-    if (!parts.length) return;
+    const parts = cells(raw);
+    if (!parts[0]) return;
+    // "ABC123 1,250" is 1250 units without a price, not 1 unit at 250.
+    const unclear = /^[^\s,;]+ +\d+,\d[^\t]*$/.test(raw.replace(DONE, '').trim());
     const [sku, qtyText, costText] = parts;
     const qty = Number(qtyText);
     const cost = Number(String(costText || '').replace(/^(US)?\$/i, ''));
     const noQty = !qtyText || qtyText === '?';
     const noCost = !costText || costText === '?';
-    if (parts.length > 3 || (!noQty && !(Number.isInteger(qty) && qty >= 1)) || (!noCost && !(cost > 0))) {
+    if (unclear || parts.length > 3 || (!noQty && !(Number.isInteger(qty) && qty >= 1)) || (!noCost && !(cost > 0))) {
       errors.push(`Line ${index + 1}: write the SKU, the quantity and the price each, for example "ABC123 5 2.50". Write ? for one you do not know yet.`);
       return;
     }
@@ -93,13 +104,16 @@ export function costRate(lines, totalPaidNzd) {
   return { goods, rate: goods > 0 ? totalPaidNzd / goods : null };
 }
 
+const draftKey = () => `${DRAFT_KEY}:${_owner}`;
+
+/** @returns {boolean} false in private mode or when the browser is full */
 function storeDraft() {
-  try { localStorage.setItem(DRAFT_KEY, JSON.stringify(_draft)); } catch (_) { /* private mode: the account copy still goes out */ }
+  try { localStorage.setItem(draftKey(), JSON.stringify(_draft)); return true; } catch (_) { return false; }
 }
 
 function loadDraft() {
   try {
-    const saved = JSON.parse(localStorage.getItem(DRAFT_KEY)) || {};
+    const saved = JSON.parse(localStorage.getItem(draftKey())) || {};
     return saved.text && !saved.at ? { ...saved, at: Date.now() } : saved;
   } catch (_) { return {}; }
 }
@@ -129,7 +143,8 @@ function saveDraft(change) {
 function syncDraft() {
   clearTimeout(_syncTimer);
   _sync = _sync.then(syncNow).catch(() => {
-    say('Saved in this browser only: your account did not answer. The next change tries again.', true);
+    say(storeDraft() ? 'Saved in this browser only: your account did not answer. The next change tries again.'
+      : 'Not saved: your account did not answer and this browser keeps nothing. Leave this page open and try again.', true);
     return 'offline';
   });
   return _sync;
@@ -140,12 +155,14 @@ const inTime = (promise) => Promise.race([promise,
 
 async function syncNow() {
   const stored = await inTime(AdminAPI.fetchUiPrefs());
-  if (!stored) throw new Error('not signed in');
+  // Another admin can sign in with this page open. Their account never gets this order.
+  if (!stored || AdminAPI._uiPrefsAccountId() !== _owner) throw new Error('not signed in');
   const theirs = stored[PREF_KEY];
   const known = _draft.known || [];
   if (theirs && !known.includes(theirs.at)) {
-    const lost = _draft.at && !(known.length === 1 && known[0] === _draft.at);
-    _draft = { ...theirs, known: [theirs.at] };
+    const lost = _draft.at && _draft.saved !== _draft.at;
+    _draft = { ...theirs, known: [theirs.at], saved: theirs.at };
+    _replaced += 1;
     storeDraft();
     fillForm();
     say(lost ? 'This order was changed on another device. You see that version now. The last change made here was not kept.'
@@ -155,11 +172,12 @@ async function syncNow() {
   const { at } = _draft;
   if (at && theirs?.at !== at) {
     // Known before it is sent: the answer can get lost after the save went through.
-    _draft.known = [...known, at].slice(-20);
+    // What the account holds now always stays in the list, however many saves fail.
+    _draft.known = [...new Set([...(theirs ? [theirs.at] : []), ...[...known, at].slice(-20)])];
     storeDraft();
-    const { known: _, ...copy } = _draft;
+    const { known: _, saved: _s, ...copy } = _draft;
     if (!await inTime(AdminAPI.setUiPref(PREF_KEY, copy, true))) throw new Error('not saved');
-    _draft.known = [at];
+    _draft.known = [at]; _draft.saved = at;
     storeDraft();
   }
   if (_draft.at === at) say(at ? 'Saved in your account. You can finish it later, on any device.' : '');
@@ -183,19 +201,26 @@ function clearPrices() {
 const without = (map, keys) => Object.fromEntries(Object.entries(map || {}).filter(([k]) => !keys.has(k)));
 
 /**
- * Mark these lines as on sale, in the saved order and in the open page. The page
- * may have been left before the answer came. An unmarked line would be added a
- * second time.
+ * Put the mark on these lines or take it off, in the saved order and in the open
+ * page. `sold`: the shop confirmed them, so their prices are not needed any more
+ * and the next order does not start from them.
  */
-function markDone(skus) {
+function setDone(skus, on, sold = false) {
   const want = new Set(skus.map(s => s.toUpperCase()));
-  const text = String(_draft.text || '').split('\n')
-    .map(raw => (want.has(raw.trim().split(/[\s,;]+/)[0].toUpperCase()) ? `${DONE} ${raw.trim()}` : raw))
-    .join('\n');
-  // The next order starts from its own prices, not from this one's.
-  saveDraft({ text, prices: without(_draft.prices, want), off: without(_draft.off, want) });
+  const text = String(_draft.text || '').split('\n').map(raw => {
+    if (!want.has((cells(raw)[0] || '').toUpperCase())) return raw;
+    const bare = raw.replace(DONE, '').trim();
+    return on ? `${DONE} ${bare}` : bare;
+  }).join('\n');
+  const change = { text };
+  if (sold) {
+    const { lines, missing } = parseLines(text);
+    Object.assign(change, { prices: without(_draft.prices, want), off: without(_draft.off, want) });
+    if (!missing.length && lines.every(l => l.done)) change.ends = '';
+  }
+  saveDraft(change);
   if ($('cs-lines')) $('cs-lines').value = text;
-  syncDraft();
+  return syncDraft();
 }
 
 const BUSY_TEXT = 'Still working on the last press. Try again in a moment.';
@@ -310,7 +335,7 @@ async function runPreview() {
   const sent = typed();
   const { lines, missing, errors } = parseLines($('cs-lines').value);
   const total = Number($('cs-total').value);
-  const target = Number($('cs-target').value);
+  const target = parseFloat($('cs-target').value);
   if (!lines.length && !errors.length) errors.push(missing.length ? 'No product has both a quantity and a price yet.' : 'Add at least one product.');
   if (!(total > 0)) errors.push('Enter the total paid in NZ$. A guess is fine while you prepare. Correct it before you activate.');
   if (!(target >= 0 && target <= 50)) errors.push('Target profit must be between 0 and 50.');
@@ -368,10 +393,13 @@ function confirmApply() {
   const endsAt = day ? new Date(`${day}T23:59:59`) : null; // the operator's own day
   if (endsAt && !(endsAt > new Date())) { Toast.warning('The end date must be today or later.'); return; }
 
+  const { missing } = parseLines(_draft.text);
   const modal = Modal.open({
     title: 'Activate these sale prices now?',
     body: `<p>Customers see these prices at once. Do this only when the goods are here and checked, and the total paid is final.</p>
-      <ul>${picked.map(p => `<li>${esc(p.row.sku)}: the first ${(p.row.pool_remaining || 0) + p.qty} at ${money(p.price)}, then ${money(p.row.retail_price)}</li>`).join('')}</ul>`,
+      <ul>${picked.map(p => `<li>${esc(p.row.sku)}: the first ${(p.row.pool_remaining || 0) + p.qty} at ${money(p.price)}, then ${money(p.row.retail_price)}</li>`).join('')}</ul>
+      <p>${endsAt ? `The sale ends after ${esc(endsAt.toLocaleDateString('en-NZ'))}.` : 'No end date: the sale ends when the units are sold.'}</p>
+      ${missing.length ? `<p style="color:var(--danger, #dc2626)">Not complete: ${missing.map(m => esc(m.sku)).join(', ')}. Their share of the shipping is now on the other products, so the cost recorded for these is too high. It stays that way.</p>` : ''}`,
     footer: `<button class="admin-btn admin-btn--ghost" data-action="cancel">Cancel</button>
       <button class="admin-btn admin-btn--primary" data-action="go">Activate</button>`,
   });
@@ -392,10 +420,32 @@ async function apply(picked, endsAt, at) {
   _busy = true;
   const page = _container;
   if ($('cs-apply')) $('cs-apply').disabled = true;
+  const skus = picked.map(p => p.sku);
+  // No answer in time counts as no answer: the shop must not change a minute after the press.
+  const synced = (sync) => inTime(sync).catch(() => 'offline');
+  const CHANGED = 'Nothing was activated. This order was changed on another device. Work out the prices again and check them.';
+  const OFFLINE = 'Nothing was activated. Your account did not answer, so this page cannot check your other devices. Try again in a moment.';
   try {
-    await syncDraft();
-    if (_draft.at !== at) { // another device's version came in, perhaps activated already
-      Toast.warning('Nothing was activated. This order was changed on another device. Work out the prices again and check them.');
+    const first = await synced(syncDraft());
+    if (_draft.at !== at) { Toast.warning(CHANGED); return; } // perhaps activated there already
+    if (first !== 'saved') { Toast.warning(OFFLINE); return; }
+    // A table or box from before the marks must not send a marked line again.
+    const marked = new Set(parseLines(_draft.text).lines.filter(l => l.done).map(l => l.sku.toUpperCase()));
+    const again = skus.filter(s => marked.has(s.toUpperCase()));
+    if (again.length) {
+      Toast.warning(`Nothing was activated. Marked ${DONE} already: ${again.join(', ')}. Work out the prices again.`);
+      return;
+    }
+    // Marked in the account before the units are added: a second device, a reload
+    // or a lost answer must not send the same lines again.
+    // ponytail: two devices pressing in the same second can still both pass. Only a
+    // check inside the backend's apply can stop that.
+    const replaced = _replaced;
+    const second = await synced(setDone(skus, true));
+    if (_replaced !== replaced) { Toast.warning(CHANGED); return; }
+    if (second !== 'saved') {
+      setDone(skus, false);
+      Toast.warning(OFFLINE);
       return;
     }
     const data = await AdminAPI.applySalePools(picked.map(p => ({
@@ -408,7 +458,10 @@ async function apply(picked, endsAt, at) {
     const byId = new Map((data?.results || []).map(r => [r.product_id, r]));
     const done = picked.filter(p => byId.get(p.row.product_id)?.ok);
     const ok = done.length;
-    markDone(done.map(p => p.sku)); // first, and also when the page was left
+    // Only a clear refusal takes the mark off. DATABASE_ERROR or no answer can hide a save.
+    const refused = picked.filter(p => REFUSED[byId.get(p.row.product_id)?.error_code]);
+    if (refused.length) setDone(refused.map(p => p.sku), false);
+    if (ok) setDone(done.map(p => p.sku), true, true);
     if (_container && _container !== page) {
       // Left and opened again: its prices were worked out before these units.
       _rows = [];
@@ -421,7 +474,7 @@ async function apply(picked, endsAt, at) {
         cell.textContent = 'On sale';
         p.tr.querySelectorAll('input').forEach(el => { el.disabled = true; el.checked = false; });
       } else {
-        cell.textContent = (res && (REFUSED[res.error_code] || `Refused: ${res.error_code || 'unknown reason'}`)) || 'No answer. Check the list below.';
+        cell.textContent = REFUSED[res?.error_code] || `Not sure if this is on sale${res?.error_code ? ` (${res.error_code})` : ''}. Its line has a ${DONE} now. Delete the ${DONE} only if the list below does not have these units.`;
       }
     }
     if (ok === picked.length) Toast.success(`${ok} on sale.`);
@@ -430,7 +483,7 @@ async function apply(picked, endsAt, at) {
     // A timeout can hide a save that went through; a second try would add the units again.
     if (_container) {
       $('cs-result').innerHTML = '';
-      $('cs-errors').textContent = `The answer did not arrive: ${e.message}. Some units may be on sale already. Check the list below before you try again.`;
+      $('cs-errors').textContent = `The answer did not arrive: ${e.message}. Some units may be on sale already, so these lines have a ${DONE} now and are not sent again: ${skus.join(', ')}. Wait a minute, open this page again and look at the list below. Delete the ${DONE} only for a product whose units are not there.`;
     } else {
       Toast.error('China stock: the answer did not arrive. Some units may be on sale already. Check the list there before you try again.');
     }
@@ -522,7 +575,8 @@ export default {
 
   async init(container) {
     _container = container;
-    if (!_draft.at) _draft = loadDraft();
+    const owner = AdminAPI._uiPrefsAccountId();
+    if (_owner !== owner) { _owner = owner; _draft = loadDraft(); }
     container.innerHTML = `
       <div class="admin-page-content">
         <h1 style="margin:0">China stock</h1>
@@ -567,7 +621,7 @@ export default {
   },
 
   destroy() {
-    if (_draft.at && !(_draft.known || []).includes(_draft.at)) syncDraft();
+    if (_draft.at && _draft.saved !== _draft.at) syncDraft();
     _table?.destroy?.();
     _table = null;
     _container = null;
