@@ -53,7 +53,8 @@ function run(info) {
     return { inserted, again: () => fn(document, info) };
 }
 
-const LC436_TEXT = 'Our pigment-based compatible LC436 ink range has some important advantages over genuine Brother LC437 ink cartridges.';
+const LC436_TEXT = 'The pigmented LC436P ink range can be advantageous when prints need to last or withstand handling. Compared with dye ink, it generally offers:';
+const LC436_NB = 'Don\'t mix the LC436P pigment inks with the standard more common LC436 dye ink range as mixing ink types can cause poor results or loss of pigment suspension causing printhead problems.';
 
 test('pigment compatible row: pigment heading + generic pigment paragraph', () => {
     const { inserted } = run({ source: 'compatible', ink_type: 'pigment', sku: 'C220XLBK', name: 'Epson Compatible 220XL Black' });
@@ -61,15 +62,18 @@ test('pigment compatible row: pigment heading + generic pigment paragraph', () =
     assert.equal(inserted[0].pos, 'afterend');
     assert.match(inserted[0].html, /id="ink-type"/);
     assert.match(inserted[0].html, /Ink type: Pigment-based/);
-    assert.match(inserted[0].html, /This is a pigment-based ink\./);
-    assert.doesNotMatch(inserted[0].html, /LC437/);
+    assert.match(inserted[0].html, /Pigment ink can be advantageous/);
+    assert.match(inserted[0].html, /<strong>NB:<\/strong> Don't mix pigment inks with dye inks as mixing/);
+    assert.doesNotMatch(inserted[0].html, /LC43[67]/);
 });
 
 test('LC436 pigment row: the owner\'s exact LC436 wording', () => {
     const { inserted } = run({ source: 'compatible', ink_type: 'pigment', sku: 'CLC436XLPBK', name: 'Brother Pigment Compatible LC436XL Black' });
     assert.equal(inserted.length, 1);
     assert.ok(inserted[0].html.includes(LC436_TEXT));
-    assert.match(inserted[0].html, /water-fastness and UV resistance\./);
+    assert.ok(inserted[0].html.includes(LC436_NB));
+    assert.match(inserted[0].html, /<li>Better resistance to water and smudging\.<\/li>/);
+    assert.match(inserted[0].html, /<li>Better resistance to fading from light\.<\/li>/);
 });
 
 test('dye compatible row: dye heading + dye paragraph (also on LC436)', () => {
@@ -77,7 +81,7 @@ test('dye compatible row: dye heading + dye paragraph (also on LC436)', () => {
     assert.equal(inserted.length, 1);
     assert.match(inserted[0].html, /Ink type: Dye-based/);
     assert.match(inserted[0].html, /This is a dye-based ink\./);
-    assert.doesNotMatch(inserted[0].html, /pigment-based ink\./i);
+    assert.doesNotMatch(inserted[0].html, /pigment/i);
 });
 
 test('nothing for genuine, null, unknown value, or missing info', () => {

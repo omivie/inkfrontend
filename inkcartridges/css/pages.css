@@ -8772,6 +8772,7 @@ a.account-review-card__product:focus-visible {
 }
 .ink-type p { margin: 0 0 4px; }
 .ink-type p:last-child { margin-bottom: 0; }
+.ink-type ul { margin: 0 0 4px; padding-left: 20px; list-style: disc; }
 .ink-type__title { font-weight: var(--font-weight-semibold, 600); color: var(--color-text-heading); }
 .product-info > #ink-type { order: 1; }
 
