@@ -306,7 +306,7 @@ test('§4 points line: server reward_points, the rung price at the quantity in t
     // `reward_points`, not from value-props (which cannot see a multiplier).
     // The formula itself is pinned in tests/cro-search-quote-points-oct2026.test.js.
     const line = { hidden: true, textContent: '' };
-    const self = { _rewardPoints: { points: 33, pointsPerDollar: 1, multiplier: 1, redemptionRate: 100 }, _unitPrice: 33.49, _volumeLadder: null };
+    const self = { _rewardPoints: { points: 33, pointsPerDollar: 1, multiplier: 1, redemptionRate: 100 }, _unitPrice: 33.49, _volumeLadder: null, _saleSplit: () => null };
     self.rewardPointsFor = method('js/product-detail-page.js', 'rewardPointsFor', self);
     const doc = { getElementById: (id) => (id === 'product-points-line' ? line : id === 'qty-input' ? { value: '3' } : null) };
     const sync = method('js/product-detail-page.js', 'syncPointsLine', self,

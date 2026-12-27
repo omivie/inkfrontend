@@ -67,7 +67,9 @@
             const user = typeof Auth !== 'undefined' ? Auth.getUser() : null;
             const userId = user?.id || 'guest';
             const sortedItemIds = this.cartItems
-                .map(item => `${item.id}:${item.quantity}`)
+                // Units shown at a sale price are part of what is being bought
+                // (ERR-427): a cart whose split moved is a new order, not a replay.
+                .map(item => `${item.id}:${item.quantity}${item.sale_units > 0 ? `:s${item.sale_units}` : ''}`)
                 .sort()
                 .join(',');
             const addr = this.checkoutData || {};
@@ -432,6 +434,8 @@
                             || null,
                         price: item.product?.retail_price || item.price_snapshot || 0,
                         quantity: item.quantity,
+                        // Sent back as expected_sale_units (ERR-427).
+                        sale_units: Number(item.sale_units) || 0,
                         image: typeof storageUrl === 'function' ? storageUrl(item.product?.image_url) : (item.product?.image_url || '/assets/images/placeholder-product.svg'),
                         // The product row, so BrandSource.tile can read its
                         // source, brand and code (ERR-301).
@@ -487,6 +491,14 @@
                 this.totals.loyaltyDiscount = loyaltyDiscount;
                 this.totals.b2bDiscount = b2bDiscount;
 
+                // Limited sale saving (ERR-427)
+                const saleRow = el('checkout-sale-row');
+                const saleEl = el('checkout-sale-discount');
+                if (saleRow && saleEl) {
+                    saleRow.hidden = !(breakdown.sale > 0);
+                    saleEl.textContent = `-$${breakdown.sale.toFixed(2)}`;
+                }
+
                 // Show discount if present
                 const discountRow = el('checkout-discount-row');
                 const discountEl = el('checkout-discount');
@@ -537,7 +549,11 @@
                 // Below Stripe's 50c floor (a $0 points order, ERR-362) there is
                 // nothing to charge: Elements refuses such an amount, and the throw
                 // used to land in the catch below as "Unable to load order total".
-                const amountCents = Math.round(this.totals.total * 100);
+                // While the summary shows a pending order's own total, the form
+                // asks for that total, not the cart's (ERR-427).
+                const held = this.embedded && typeof this.shownTotal === 'function' ? this.shownTotal() : null;
+                const due = held != null && held === this._shownOrderTotal ? held : this.totals.total;
+                const amountCents = Math.round(due * 100);
                 if (amountCents >= STRIPE_MIN_NZD_CENTS) {
                     if (this.elements) this.elements.update({ amount: amountCents });
                     if (this.eceElements) this.eceElements.update({ amount: amountCents });
@@ -921,6 +937,16 @@
                         return;
                     }
 
+                    // Never confirm a figure the shopper has not seen (item 52,
+                    // ERR-427): the wallet sheet shows the amount from before.
+                    if (this.orderTotalCheck(result.order) === 'changed') {
+                        event.paymentFailed({ reason: 'fail' });
+                        if (await this._cancelStaleOrder(result.order_number, result.client_secret) === 'paid') return;
+                        this.isSubmitting = false;
+                        if (payBtn) payBtn.disabled = false;
+                        return;
+                    }
+
                     // Store the snapshot before confirmPayment (a redirect may happen).
                     sessionStorage.setItem('lastOrder', JSON.stringify(this.buildOrderSnapshot(result.order_number, 'stripe')));
 
@@ -941,7 +967,8 @@
                         const msg = this.getStripeErrorMessage(error);
                         event.paymentFailed({ reason: 'fail', message: msg });
                         sessionStorage.removeItem('lastOrder');
-                        try { await API.cancelOrder(result.order_number); } catch (cancelErr) { DebugLog.warn('Could not cancel pending order:', cancelErr.message); }
+                        // An error is not proof that nothing was charged (ERR-427).
+                        if (await this._cancelStaleOrder(result.order_number, result.client_secret) === 'paid') return;
                         this.showError(msg);
                         this.isSubmitting = false;
                         if (payBtn) payBtn.disabled = false;
@@ -1131,6 +1158,9 @@
 
                 // Never confirm a figure the shopper has not seen (item 52).
                 if (this.orderTotalCheck(result.order) === 'changed') {
+                    // Unpaid, so it must not keep the sale units from the next
+                    // press, which may use another payment method.
+                    if (await this._cancelStaleOrder(order_number, client_secret) === 'paid') return;
                     btnText.textContent = originalText;
                     payBtn.disabled = false;
                     this.isSubmitting = false;
@@ -1174,13 +1204,9 @@
                 if (stripeError) {
                     DebugLog.error('[Payment] Stripe confirmPayment error:', stripeError.code, stripeError.decline_code, stripeError.message);
                     sessionStorage.removeItem('lastOrder');
-                    // Cancel the pending order to restore stock
-                    try {
-                        await API.cancelOrder(order_number);
-                        DebugLog.log('Pending order cancelled:', order_number);
-                    } catch (cancelErr) {
-                        DebugLog.warn('Could not cancel pending order:', cancelErr.message);
-                    }
+                    // Cancel the pending order to restore stock. An error is not
+                    // proof that nothing was charged: the answer may have been lost.
+                    if (await this._cancelStaleOrder(order_number, client_secret) === 'paid') return;
                     throw new Error(this.getStripeErrorMessage(stripeError));
                 }
 
@@ -1214,11 +1240,24 @@
                 DebugLog.warn('[Payment] order total not compared:', order && order.total_amount, shown);
                 return 'unverified';
             }
-            if (Math.abs(total - shown) < 0.005 || Math.abs(total - (this._shownOrderTotal ?? NaN)) < 0.005) return 'match';
+            // The order's own figures are what the buyer pays, so the copy kept
+            // for the confirmation page carries them too (ERR-427).
+            if (this.totals) {
+                this.totals.total = total;
+                if (order.shipping_cost != null && Number.isFinite(Number(order.shipping_cost))) this.totals.shipping = Number(order.shipping_cost);
+            }
+            if (Math.abs(total - shown) < 0.005) return 'match';
             this._shownOrderTotal = total;
             if (typeof this.showServerTotal === 'function') this.showServerTotal(order);
+            // The card form and the wallet sheet must ask for the order's amount.
+            const cents = Math.round(total * 100);
+            if (cents >= STRIPE_MIN_NZD_CENTS) {
+                [this.elements, this.eceElements].forEach((e) => { if (e && typeof e.update === 'function') e.update({ amount: cents }); });
+            }
             const fmt = `$${total.toFixed(2)}`;
-            this.showError(`Your total is now ${fmt} — shipping was re-priced for this address. Check the summary, then press Pay now to pay ${fmt}.`);
+            // Shipping for this address, or the units left at a sale price
+            // (ERR-427): the response does not say which, so neither do we.
+            this.showError(`Your total is now ${fmt}: shipping or a sale price changed. Nothing has been charged. Check the summary, then press pay again to pay ${fmt}.`);
             return 'changed';
         },
 
@@ -1231,7 +1270,11 @@
             // Build items array from cart
             const items = this.cartItems.map(item => this.withPrinterSlug({
                 product_id: item.id,
-                quantity: item.quantity
+                quantity: item.quantity,
+                // How many of them the page shows at a sale price (ERR-427).
+                // The server refuses with SALE_POOL_CHANGED when fewer are left.
+                // Omitted at 0: no sale shown, nothing to protect.
+                ...(item.sale_units > 0 ? { expected_sale_units: Math.min(item.sale_units, item.quantity) } : {})
             }, item));
 
             // The backend validates all prices server-side (and, for a card,
@@ -1373,7 +1416,7 @@
                 if (dupData.client_secret) {
                     // Payment wasn't completed — let the caller retry with the existing
                     // PaymentIntent, confirming on its own Elements instance.
-                    return { status: 'confirm', client_secret: dupData.client_secret, order_number: dupOrderNumber };
+                    return { status: 'confirm', client_secret: dupData.client_secret, order_number: dupOrderNumber, order: dupData };
                 }
 
                 // No client_secret — verify payment method before assuming paid
@@ -1791,7 +1834,7 @@
                 delete errorEl.dataset.error;
                 const list = (Array.isArray(actions) ? actions : [])
                     .filter((a) => this.REFUSAL_ACTIONS[a] && (a !== 'retry' || flow === 'card'));
-                const links = { orders: '/account/orders', contact: '/contact' };
+                const links = { orders: '/account/orders', contact: '/contact', cart: '/cart' };
                 const buttons = list.map((a) => links[a]
                     ? `<a href="${links[a]}" class="card-errors__action" data-refusal-action="${a}">${esc(this.REFUSAL_ACTIONS[a])}</a>`
                     : `<button type="button" class="card-errors__action" data-refusal-action="${a}">${esc(this.REFUSAL_ACTIONS[a])}</button>`).join('');
@@ -1820,7 +1863,7 @@
          * button that fixes it, and nothing here ever retries by itself.
          * Switch on error.code, never on the message. The backend's
          * error.message is shown word for word when it sent one. */
-        REFUSAL_ACTIONS: { remove: 'Remove coupon', retry: 'Try again', orders: 'Check your orders', contact: 'Contact us' },
+        REFUSAL_ACTIONS: { remove: 'Remove coupon', retry: 'Try again', orders: 'Check your orders', contact: 'Contact us', cart: 'Review your cart' },
         DUPLICATE_COOLDOWN_MS: 5000,
         _coupon503s: 0,
         _duplicateRequests: 0,
@@ -1844,6 +1887,11 @@
             if (code === 'PROMO_COUPON_ALREADY_USED' || code === 'PROMO_COUPON_LIMIT_REACHED') {
                 this._coupon503s = 0;
                 return make(said || 'This coupon can no longer be used. Remove it to pay without it.', ['remove']);
+            }
+            if (code === 'SALE_POOL_CHANGED') {
+                // Fewer sale units left than the page showed (ERR-427). No order
+                // was made. The cart page shows the new prices.
+                return make(said || 'The sale price or sale quantity for an item has changed. Please review your cart.', ['cart']);
             }
             if (code === 'PROMO_COUPON_UNAVAILABLE') {
                 // A retry of the same cart is safe (the order was already
@@ -2163,8 +2211,17 @@
             try { res = await API.capturePaypal(pending.order_number, pending.paypal_order_id); } catch (e) { res = { ok: false, error: e && e.message }; }
             const outcome = this.captureOutcome(res);
             if (outcome.paid) { await this._finishPayPalPaid(pending.order_number); return true; }
+            if (outcome.notCaptured) {
+                // That unpaid order still holds its units, and any sale price on
+                // them (ERR-427). Let it go, or the buyer's own next order finds
+                // the sale sold out.
+                const cancelled = await this._cancelStaleOrder(pending.order_number, pending.paypal_order_id);
+                // Still unclear: keep the order on record, so the next press asks again.
+                if (cancelled === 'stop') throw new Error(this.PAYPAL_UNCONFIRMED_MESSAGE);
+                this._forgetPayPalOrder();
+                return cancelled === 'paid';
+            }
             this._forgetPayPalOrder();
-            if (outcome.notCaptured) return false;
             const closed = res && res.code === 'PAYPAL_CAPTURED_ORDER_NOT_OPEN';
             const err = new Error(closed ? outcome.message
                 : this.PAYPAL_UNCONFIRMED_MESSAGE);
@@ -2192,6 +2249,8 @@
             try { res = await API.capturePaypal(orderNumber, paypalOrderId); } catch (e) { res = { ok: false, error: e && e.message }; }
             const outcome = this.captureOutcome(res);
             if (outcome.paid) { await this._finishPayPalPaid(orderNumber); return 'paid'; }
+            // Not cancelled here: the buyer may still approve in PayPal. The next
+            // press lets the order go (_paypalPaidInstead).
             if (outcome.notCaptured) this.showError(ordinaryMessage);
             else this.showError(outcome.message, outcome.actions, 'paypal');
             return 'shown';
@@ -2213,20 +2272,23 @@
          *                               (PAYPAL_UNCONFIRMED_MESSAGE)
          *   anything else (cancelled, already gone, a network error) → 'cancelled',
          *   carry on exactly as before.
+         * `paymentRef` proves a guest's order is theirs (see API.cancelOrder).
          */
-        async _cancelStaleOrder(orderNumber) {
+        async _cancelStaleOrder(orderNumber, paymentRef) {
             let res = null;
             try {
-                res = await API.cancelOrder(orderNumber);
+                res = await API.cancelOrder(orderNumber, paymentRef);
             } catch (cancelErr) {
                 DebugLog.warn('Could not cancel stale order:', cancelErr && cancelErr.message);
                 return 'cancelled';
             }
             if (res && res.code === 'ORDER_ALREADY_PAID') {
-                await this._finishPayPalPaid(orderNumber);
+                await this._finishPayPalPaid(orderNumber, /^pi_/.test(paymentRef || '') ? 'stripe' : 'paypal');
                 return 'paid';
             }
             if (res && res.code === 'PAYPAL_STATUS_UNKNOWN') return 'stop';
+            // Really gone: nothing is left to ask PayPal about.
+            if (res && res.ok && orderNumber === this._pendingPayPalOrderNumber) this._forgetPayPalOrder();
             DebugLog.log('Cancelled stale order:', orderNumber);
             return 'cancelled';
         },
@@ -2244,8 +2306,8 @@
             return (details && details.order_number) || null;
         },
 
-        /** A captured PayPal order: clear the cart and go to the confirmation page. */
-        async _finishPayPalPaid(orderNumber) {
+        /** An order found paid (PayPal, or a card whose answer was lost): clear the cart and go to the confirmation page. */
+        async _finishPayPalPaid(orderNumber, method = 'paypal') {
             try { await API.clearCart(); } catch (e) { DebugLog.warn('Could not clear cart:', e); }
             if (typeof Cart !== 'undefined') {
                 Cart.items = [];
@@ -2258,7 +2320,7 @@
             localStorage.removeItem('inkcartridges_cart');
             try { sessionStorage.removeItem(this.PAYPAL_PENDING_KEY); } catch (_) { /* ignore */ }
             try { localStorage.removeItem(this.PAYPAL_PENDING_KEY); } catch (_) { /* ignore */ }
-            sessionStorage.setItem('lastOrder', JSON.stringify(this.buildOrderSnapshot(orderNumber, 'paypal')));
+            sessionStorage.setItem('lastOrder', JSON.stringify(this.buildOrderSnapshot(orderNumber, method)));
             sessionStorage.removeItem('checkoutData');
             window.location.href = `/order-confirmation?order=${encodeURIComponent(orderNumber)}`;
         },
@@ -2415,9 +2477,19 @@
                     }
 
                     const data = response.data;
+                    // PayPal's window would ask for a total this page never
+                    // showed (item 52, ERR-427): show it here first. The next
+                    // click replays this same order, whose total then matches.
+                    const stopIfTotalChanged = async (order) => {
+                        if (self.orderTotalCheck(order) !== 'changed') return;
+                        await self._cancelStaleOrder(order.order_number, order.paypal_order_id);
+                        self._refusalShown = true;
+                        throw new Error('ORDER_TOTAL_CHANGED');
+                    };
 
                     // Handle duplicate order replay
                     if (data.is_duplicate && data.paypal_order_id) {
+                        await stopIfTotalChanged(data);
                         DebugLog.log('[PayPal] Duplicate order — reusing paypal_order_id:', data.paypal_order_id);
                         self._rememberPayPalOrder(data.order_number, data.paypal_order_id);
                         return data.paypal_order_id;
@@ -2450,6 +2522,7 @@
                         if (!retryData.paypal_order_id) {
                             throw new Error('Server did not return a PayPal order on retry. Please contact support.');
                         }
+                        await stopIfTotalChanged(retryData);
                         self._rememberPayPalOrder(retryData.order_number, retryData.paypal_order_id);
                         DebugLog.log('[PayPal] Retry succeeded. order_number:', retryData.order_number, 'paypal_order_id:', retryData.paypal_order_id);
                         return retryData.paypal_order_id;
@@ -2459,6 +2532,8 @@
                         DebugLog.error('[PayPal] Missing paypal_order_id in response. payment_method:', data.payment_method, 'paypal_order_id:', data.paypal_order_id);
                         throw new Error('Server did not return a PayPal order. Please try again.');
                     }
+
+                    await stopIfTotalChanged(data);
 
                     // Store order number for capture step (and for a redirect return)
                     self._rememberPayPalOrder(data.order_number, data.paypal_order_id);

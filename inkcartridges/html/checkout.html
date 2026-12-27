@@ -23,9 +23,9 @@
     <link rel="preload" href="/assets/fonts/plus-jakarta-sans-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/css/base.css?v=9ac3d8a9">
     <link rel="stylesheet" href="/css/layout.css?v=86874728">
-    <link rel="stylesheet" href="/css/components.css?v=38d10d66">
+    <link rel="stylesheet" href="/css/components.css?v=6e46dcb3">
     <link rel="stylesheet" href="/css/modern-effects.css?v=9a8a4cf9">
-    <link rel="stylesheet" href="/css/pages.css?v=974fa402">
+    <link rel="stylesheet" href="/css/pages.css?v=61a05973">
     <link rel="stylesheet" href="/css/search.css?v=c6187359">
     <link rel="stylesheet" href="/css/checkout-compact.css?v=c20d8fe6">
     <link rel="stylesheet" href="/css/cart-checkout.css?v=17713b43">
@@ -512,6 +512,10 @@
                                          checkout used to paint a local $12.00 and swap it for $7.00 ~4s later. -->
                                     <span id="checkout-shipping" data-shipping-source="pending">Calculating…</span>
                                 </div>
+                                <div class="checkout-summary__row checkout-summary__row--discount" id="checkout-sale-row" hidden>
+                                    <span>Sale saving</span>
+                                    <span id="checkout-sale-discount" class="text-success">-$0.00</span>
+                                </div>
                                 <div class="checkout-summary__row checkout-summary__row--discount" id="checkout-discount-row" hidden>
                                     <span>Discount</span>
                                     <span id="checkout-discount" class="text-success">-$0.00</span>
@@ -594,28 +598,28 @@
     <script defer src="/js/config.js?v=a6f21280"></script>
     <script defer src="/js/security.js?v=1c62d553"></script>
     <script defer src="/js/shipping.js?v=b5ad1144"></script>
-    <script defer src="/js/api.js?v=4ae386d4"></script>
+    <script defer src="/js/api.js?v=f3af2125"></script>
     <script defer src="/js/address-autocomplete.js?v=80cdcf13"></script>
     <script defer src="/js/schema.js?v=dd78df4e"></script>
-    <script defer src="/js/utils.js?v=23f04caf"></script>
+    <script defer src="/js/utils.js?v=5c916235"></script>
     <script defer src="/js/auth.js?v=53e5098e"></script>
-    <script defer src="/js/business.js?v=cb786305"></script>
+    <script defer src="/js/business.js?v=10145d95"></script>
     <script defer src="/js/printer-context.js?v=ee09e81f"></script>
-    <script defer src="/js/cart.js?v=ebda56c8"></script>
-    <script defer src="/js/cart-drawer.js?v=b2263e1f"></script>
+    <script defer src="/js/cart.js?v=17c6787e"></script>
+    <script defer src="/js/cart-drawer.js?v=3d1fd06c"></script>
     <script defer src="/js/cart-analytics.js?v=84cbf2de"></script>
-    <script defer src="/js/products.js?v=53e05c61"></script>
+    <script defer src="/js/products.js?v=895402dd"></script>
     <link rel="prefetch" href="/js/search.js?v=ddf5701f" as="script">
     <script defer src="/js/main.js?v=2e9aad4d"></script>
     <script defer src="/js/legal-config.js?v=49c6df5d"></script>
     <script defer src="/js/footer.js?v=d7f5af09"></script>
     <script defer src="/js/modern-effects.js?v=2a4368fc"></script>
 
-    <script defer src="/js/payment-page.js?v=0099ae25"></script>
-    <script defer src="/js/checkout-page.js?v=8a7c5acd"></script>
+    <script defer src="/js/payment-page.js?v=ef6f5125"></script>
+    <script defer src="/js/checkout-page.js?v=d734d34b"></script>
     <script defer src="/js/checkout-compact.js?v=c2664625"></script>
     <script defer src="/js/cart-quote-pdf.js?v=057da012"></script>
-    <script defer src="/js/cart-wallet.js?v=5c291cf9"></script>
+    <script defer src="/js/cart-wallet.js?v=27298f53"></script>
 
     <style>
     .animate-spin {

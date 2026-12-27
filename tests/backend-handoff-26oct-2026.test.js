@@ -152,9 +152,10 @@ test('52: an order total the shopper has not seen is painted and NOT confirmed; 
     // The panel now shows the order's figure; the replayed order matches it.
     P.shownTotal = () => 66.09;
     assert.equal(P.orderTotalCheck({ total_amount: 66.09 }), 'match');
-    // Even if a re-quote repainted the parts, the figure already shown counts.
+    // A coupon added afterwards repaints the page: the older figure no longer
+    // counts, or the card is charged more than the page shows (ERR-427).
     P.shownTotal = () => 61.09;
-    assert.equal(P.orderTotalCheck({ total_amount: 66.09 }), 'match');
+    assert.equal(P.orderTotalCheck({ total_amount: 66.09 }), 'changed');
     // No total in the answer: confirm, but say so — never a silent pass.
     assert.equal(P.orderTotalCheck({}), 'unverified');
 });
@@ -166,8 +167,9 @@ test('52: handlePayment stops before confirmPayment when the total changed', asy
     P.elements = { submit: async () => ({}) };
     P.stripe = { confirmPayment: async () => { confirmed++; return {}; } };
     P.cartItems = [{ id: 'p', quantity: 1 }];
-    P.shownTotal = () => 61.09;
-    P.showServerTotal = () => {};
+    let shown = 61.09;
+    P.shownTotal = () => shown;
+    P.showServerTotal = (order) => { shown = order.total_amount; };
     await P.handlePayment();
     assert.equal(confirmed, 0);
     assert.equal(P.isSubmitting, false, 'Pay is usable again');

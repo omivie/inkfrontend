@@ -299,20 +299,20 @@ test('§17 QtyStepper: a card stepper caps at the product\'s stock; ceiling() al
 });
 
 test('§17 the card surfaces that have stock pass it to the stepper; the PDP box caps at stock', () => {
-    assert.match(read('js/products.js'), /QtyStepper\.markup\(\{ value: 1, stock: product\.stock_quantity \}\)/);
-    assert.match(read('js/shop-page.js'), /QtyStepper\.markup\(\{ value: 1, stock: product\.stock_quantity \}\)/);
+    assert.match(read('js/products.js'), /QtyStepper\.markup\(\{ value: 1, stock: SaleOffer\.stockOf\(product\) \}\)/);
+    assert.match(read('js/shop-page.js'), /QtyStepper\.markup\(\{ value: 1, stock: SaleOffer\.stockOf\(product\) \}\)/);
     assert.match(read('js/ribbons-page.js'), /QtyStepper\.markup\(\{ value: 1, stock: ribbon\.stock_quantity \}\)/);
     // Every add path that HAS the product's stock hands it to the cart, so a
     // new line is capped before the next re-read (which a rate-limited backend
     // may not deliver — measured on 6 Oct: 12 clicks went past 8 that way).
-    assert.match(read('js/cart-deep-link.js'), /stock_quantity: product\.stock_quantity,/);
-    assert.match(read('js/shop-page.js'), /stock_quantity: product\.stock_quantity,/);
+    assert.match(read('js/cart-deep-link.js'), /stock_quantity: SaleOffer\.stockOf\(product\),/);
+    assert.match(read('js/shop-page.js'), /stock_quantity: SaleOffer\.stockOf\(product\),/);
     assert.match(read('js/products.js'), /data-product-stock="/);
     assert.match(read('js/products.js'), /stock_quantity: btn\.dataset\.productStock !== undefined/);
     const pdp = stripComments(read('js/product-detail-page.js'));
-    assert.match(pdp, /Cart\.maxQuantityFor\(\{ stock_quantity: info\.stock_quantity \}\)/);
+    assert.match(pdp, /Cart\.maxQuantityFor\(\{ stock_quantity: SaleOffer\.stockOf\(this\.product\) \}\)/);
     assert.doesNotMatch(pdp, /const maxQty = 99;/);
-    assert.match(pdp, /stock_quantity: info\.stock_quantity,/, 'the PDP add carries the stock onto the line');
+    assert.match(pdp, /stock_quantity: SaleOffer\.stockOf\(this\.product\),/, 'the PDP add carries the stock onto the line');
     assert.match(pdp, /if \(result && result\.ok === false\) \{\s*btn\.textContent = 'Add to Cart';/, 'a refused add never says "Added!"');
 });
 

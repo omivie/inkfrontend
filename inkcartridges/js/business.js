@@ -1235,7 +1235,10 @@ const Business = {
         if (!scope || typeof scope.querySelectorAll !== 'function') return 0;
 
         const cards = Array.from(scope.querySelectorAll(this.CARD_SELECTOR))
-            .filter(card => !card.querySelector('.product-card__biz-price'));
+            .filter(card => !card.querySelector('.product-card__biz-price')
+                // A card on a limited-unit sale: a bulk unit price would
+                // contradict the sale price beside it (ERR-427).
+                && !card.querySelector('.product-card__sale-left'));
         if (!cards.length) return 0;
 
         const skus = cards.map(c => c.getAttribute('data-sku'));

@@ -4886,6 +4886,37 @@ const AdminAPI = {
   },
 
   // =========================================================================
+  // Admin — Limited-unit sale of our own stock (pages/china-stock.js, ERR-427)
+  // =========================================================================
+  async previewSalePools(payload) {
+    const resp = await window.API.post('/api/admin/sale-pools/preview', payload);
+    if (!resp || resp.ok === false) throw errorFromEnvelope(resp, 'Preview failed');
+    return resp.data ?? null;
+  },
+  /** Adds units: sending the same rows twice doubles them. */
+  async applySalePools(rows) {
+    const resp = await window.API.post('/api/admin/sale-pools/apply', { confirm: true, rows });
+    if (!resp || resp.ok === false) throw errorFromEnvelope(resp, 'Save failed');
+    return resp.data ?? null;
+  },
+  async getSalePools() {
+    const resp = await window.API.get('/api/admin/sale-pools?include_ended=true');
+    if (!resp || resp.ok === false || !Array.isArray(resp.data?.pools)) throw errorFromEnvelope(resp, 'Load failed');
+    return resp.data;
+  },
+  /** Sets the price and the count (it does not add). Refused when the count moved. */
+  async correctSalePool(productId, { sale_price, remaining, expected_remaining }) {
+    const resp = await window.API.post(`/api/admin/sale-pools/${encodeURIComponent(productId)}`, { sale_price, remaining, expected_remaining });
+    if (!resp || resp.ok === false) throw errorFromEnvelope(resp, 'Save failed');
+    return resp.data ?? null;
+  },
+  async endSalePool(productId) {
+    const resp = await window.API.delete(`/api/admin/sale-pools/${encodeURIComponent(productId)}`);
+    if (!resp || resp.ok === false) throw errorFromEnvelope(resp, 'End sale failed');
+    return resp.data ?? null;
+  },
+
+  // =========================================================================
   // Admin — Promotions CRUD (coupon codes)
   // =========================================================================
   async getPromotions(params = {}) {

@@ -129,7 +129,7 @@ test('§26a the first rung prints in the Availability row, from the server\'s fi
 
 test('§26a the line is wired into the ladder render and never says "on all orders"', () => {
     const pdp = stripComments(read('js/product-detail-page.js'));
-    assert.match(pdp, /if \(!ladder\) \{ this\.syncBreakLine\(null\); return; \}\s*this\._volumeLadder = ladder;\s*this\.syncBreakLine\(ladder\);/);
+    assert.match(pdp, /if \(!ladder\) \{ this\.syncBreakLine\(null\); this\.syncSale\(\); return; \}\s*this\._volumeLadder = ladder;\s*this\.syncBreakLine\(ladder\);/);
     assert.doesNotMatch(pdp, /on all orders/i);
     assert.doesNotMatch(read('html/product/index.html'), /id="product-break-line"/, 'built in the Availability row, not the full price row');
 });

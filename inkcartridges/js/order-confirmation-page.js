@@ -401,6 +401,7 @@
                 loyaltyPoints: money.loyaltyPoints,
                 b2bDiscount: money.b2bDiscount,
                 b2bMeta: money.b2bMeta,
+                saleDiscount: money.saleDiscount,
                 otherDiscount: money.otherDiscount,
                 couponCode: money.couponCode,
                 pointsEarned: money.pointsEarned

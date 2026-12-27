@@ -290,9 +290,10 @@ test('§20 prepaint: flag off ⇒ off; a remembered no-wallet device ⇒ hidden;
 });
 
 test('§20 Stripe.js and payment-page.js start BEFORE the cart is ready, and the ECE mounts before it too', async () => {
-    const h = wallet({ readyMs: 80, stripeMs: 20 });
+    // Wide gap: with 80/60 ms a busy machine ran the ECE timers after the cart was ready.
+    const h = wallet({ readyMs: 600, stripeMs: 20 });
     const done = h.w.init();
-    await sleep(60);
+    await sleep(400);
     assert.equal(h.w.state, 'loading', 'ECE ready but the amount is provisional ⇒ still loading');
     assert.equal(h.box.hidden, false, 'the placeholder stays');
     await done;

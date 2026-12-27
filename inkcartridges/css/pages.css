@@ -9751,6 +9751,8 @@ body.page-shop {
     line-height: 1.1;
     color: var(--color-text, #111827);
 }
+.product-info__was { color: var(--color-text-light, #6b7280); }
+.product-info__sale { flex-basis: 100%; font-weight: 600; color: var(--color-success-dark, #15803d); }
 .buy-box__value--price .product-info__gst {
     font-size: var(--text-sm, 0.875rem);
     color: var(--color-text-light, #6b7280);

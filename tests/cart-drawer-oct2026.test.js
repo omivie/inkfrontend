@@ -48,6 +48,7 @@ function load({ pathname = '/products/x/Y', cart = {} } = {}) {
         setTimeout,
         module: { exports: {} },
     };
+    ctx.SaleOffer = require('../inkcartridges/js/utils.js').SaleOffer; // ERR-427
     vm.createContext(ctx);
     vm.runInContext(SRC, ctx);
     return { Drawer: ctx.module.exports, listeners, Cart };

@@ -248,6 +248,7 @@ function loadProducts() {
     };
     sandbox.window = sandbox;
     sandbox.globalThis = sandbox;
+    sandbox.SaleOffer = require('../inkcartridges/js/utils.js').SaleOffer; // ERR-427
     const ctx = vm.createContext(sandbox);
     vm.runInContext(fs.readFileSync(JS('products.js'), 'utf8'), ctx, { filename: 'products.js' });
     return sandbox.Products;

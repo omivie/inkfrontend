@@ -2907,8 +2907,11 @@ const API = {
     /**
      * Validate cart before checkout
      */
-    async validateCart(turnstileToken, acknowledgePriceChanges) {
+    async validateCart(turnstileToken, acknowledgePriceChanges, expectedSaleUnits) {
         const body = {};
+        // { product_id: units shown at a sale price } — the server answers
+        // SALE_POOL_CHANGED when fewer are left (ERR-427).
+        if (expectedSaleUnits && Object.keys(expectedSaleUnits).length) body.expected_sale_units = expectedSaleUnits;
         if (turnstileToken) body.turnstile_token = turnstileToken;
         if (acknowledgePriceChanges) body.acknowledge_price_changes = true;
         return this.post('/api/cart/validate', body);
@@ -3169,9 +3172,13 @@ const API = {
     /**
      * Cancel a pending order (e.g. after payment failure)
      * @param {string} orderNumber - Order number to cancel
+     * @param {string} [paymentRef] - the PayPal order id or the Stripe client
+     *   secret. A guest has no account to prove the order is theirs, so the
+     *   payment id does it. Only the id goes out, never the secret.
      */
-    async cancelOrder(orderNumber) {
-        return this.post(`/api/orders/${encodeURIComponent(orderNumber)}/cancel`);
+    async cancelOrder(orderNumber, paymentRef) {
+        const ref = String(paymentRef || '').split('_secret_')[0];
+        return this.post(`/api/orders/${encodeURIComponent(orderNumber)}/cancel`, ref ? { payment_ref: ref } : undefined);
     },
 
     /**

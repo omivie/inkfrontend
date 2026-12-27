@@ -138,6 +138,9 @@ const Products = {
             ? product.discount_percent
             : (originalPrice && product.retail_price ? Math.round(((originalPrice - product.retail_price) / originalPrice) * 100) : null);
         const showDiscount = originalPrice && originalPrice > (product.retail_price || 0);
+        // Limited-unit sale (ERR-427). data-product-price stays retail: the
+        // cart gets the sale price from the server.
+        const sale = SaleOffer.read(product);
 
         // GST trust label below the price. Just the wording — the dollar
         // breakdown was redundant on cards and is pinned out by
@@ -237,8 +240,10 @@ const Products = {
                             </div>
                             <div class="product-card__footer-row">
                                 <div class="product-card__price-block">
-                                    <p class="product-card__price">${product.retail_price == null ? 'Price unavailable' : formatPrice(product.retail_price)}</p>
-                                    ${showDiscount ? `<span class="product-card__compare-price" aria-label="Was ${formatPrice(originalPrice)}">${formatPrice(originalPrice)}</span>` : ''}
+                                    <p class="product-card__price">${product.retail_price == null ? 'Price unavailable' : formatPrice(sale ? sale.price : product.retail_price)}</p>
+                                    ${sale ? `<span class="product-card__compare-price" aria-label="Normal price ${formatPrice(sale.normal)}">${formatPrice(sale.normal)}</span>`
+                                        : showDiscount ? `<span class="product-card__compare-price" aria-label="Was ${formatPrice(originalPrice)}">${formatPrice(originalPrice)}</span>` : ''}
+                                    ${sale ? `<span class="product-card__sale-left" data-testid="card-sale-left">${Security.escapeHtml(SaleOffer.leftLabel(sale))}</span>` : ''}
                                     ${product.retail_price != null ? `<p class="product-card__gst">Incl. GST</p>` : ''}
                                     ${product.cost_per_page_display ? `<p class="product-card__cost-per-page" data-testid="cost-per-page">${Security.escapeHtml(String(product.cost_per_page_display))}</p>` : ''}
                                 </div>
@@ -310,12 +315,12 @@ const Products = {
                                         data-product-image="${Security.escapeAttr(resolvedImage)}"
                                         data-product-color="${Security.escapeAttr(product.color || this.detectColorFromName(product.name) || '')}"
                                         data-product-source="${Security.escapeAttr(product.source || '')}"
-                                        data-product-stock="${Security.escapeAttr(product.stock_quantity != null ? product.stock_quantity : '')}"
+                                        data-product-stock="${Security.escapeAttr(product.stock_quantity != null ? SaleOffer.stockOf(product) : '')}"
                                         aria-label="${Security.escapeAttr(ctaAria)}">
                                     ${Security.escapeHtml(ctaText)}
                                     </button>`;
                                     if (!hasStepper) return cta;
-                                    return `<div class="product-card__buy">${QtyStepper.markup({ value: 1, stock: product.stock_quantity })}${cta}</div>`;
+                                    return `<div class="product-card__buy">${QtyStepper.markup({ value: 1, stock: SaleOffer.stockOf(product) })}${cta}</div>`;
                                 })()}
                             </div>
                         </div>

@@ -5938,6 +5938,7 @@
             // so the threshold matches Config + cart + PDP surfaces.
             const showSavingsPill = showDiscount && discountAmount != null;
             const showFreeShipPill = qualifiesForFreeShipping(product);
+            const sale = SaleOffer.read(product); // limited-unit sale (ERR-427)
             // FREE SHIPPING is rendered first so it always sits on the top
             // line of the info-row — gives a consistent visual baseline across
             // cards that have both pills vs only one.
@@ -5985,8 +5986,10 @@
                             </div>
                             <div class="product-card__footer-row">
                                 <div class="product-card__pricing">
-                                    <span class="product-card__price">${formatPrice(price)}</span>
-                                    ${showDiscount ? ` <span class="product-card__compare-price" aria-label="Was ${formatPrice(originalPrice)}">${formatPrice(originalPrice)}</span>` : ''}
+                                    <span class="product-card__price">${formatPrice(sale ? sale.price : price)}</span>
+                                    ${sale ? ` <span class="product-card__compare-price" aria-label="Normal price ${formatPrice(sale.normal)}">${formatPrice(sale.normal)}</span>`
+                                        : showDiscount ? ` <span class="product-card__compare-price" aria-label="Was ${formatPrice(originalPrice)}">${formatPrice(originalPrice)}</span>` : ''}
+                                    ${sale ? `<span class="product-card__sale-left" data-testid="card-sale-left">${Security.escapeHtml(SaleOffer.leftLabel(sale))}</span>` : ''}
                                     ${price > 0 ? `<span class="product-card__gst">Incl. GST</span>` : ''}
                                 </div>
                                 ${(() => {
@@ -6042,7 +6045,7 @@
                                         ${Security.escapeHtml(ctaText)}
                                     </button>`;
                                     if (!hasStepper) return cta;
-                                    return `<div class="product-card__buy">${QtyStepper.markup({ value: 1, stock: product.stock_quantity })}${cta}</div>`;
+                                    return `<div class="product-card__buy">${QtyStepper.markup({ value: 1, stock: SaleOffer.stockOf(product) })}${cta}</div>`;
                                 })()}
                             </div>
                         </div>
@@ -6116,7 +6119,7 @@
                     quantity,
                     product_source: product.source || null,
                     // Item 17: the cart caps the new line at stock at once.
-                    stock_quantity: product.stock_quantity,
+                    stock_quantity: SaleOffer.stockOf(product),
                     // The printer hub the shopper is browsing, if any
                     // (data-tracking-capture aug2026 §1.2). `state.printer` is
                     // the parsed ?printer_slug= at :853 — the same value already

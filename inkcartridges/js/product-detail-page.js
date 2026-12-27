@@ -835,6 +835,7 @@
             // at the owner's call (12 Oct 2026); the printer list now sits above
             // the image (renderCompatiblePrinters → #product-compat-slot).
             this._unitPrice = price;
+            this.syncSale();
             this.renderPromise(info);
             this.renderCompatibleAlternatives(info);
             const valueLinesDone = this.renderValueLines(info);
@@ -1494,7 +1495,7 @@
             // ladder would hide the negotiated rate on every product whose band
             // has no volume discount.
             this.renderContractPrice();
-            if (!ladder) { this.syncBreakLine(null); return; }
+            if (!ladder) { this.syncBreakLine(null); this.syncSale(); return; }
 
             this._volumeLadder = ladder;
             this.syncBreakLine(ladder);
@@ -1634,7 +1635,7 @@
             const ladder = this._volumeLadder;
             const section = document.getElementById('volume-pricing');
             const stickyPrice = document.getElementById('sticky-atc-price');
-            if (!ladder || !section || typeof Business === 'undefined') return;
+            if (!ladder || !section || typeof Business === 'undefined') { this.syncSale(); return; }
 
             const qtyInput = document.getElementById('qty-input');
             const qty = Math.max(1, parseInt(qtyInput && qtyInput.value, 10) || 1);
@@ -1703,6 +1704,64 @@
                     decorateExGst(exGstEl.parentElement);
                 }
             }
+            this.syncSale();
+        },
+
+        /** The normal unit price for `n` units: bulk, agreed or retail. */
+        _normalUnitAt(n) {
+            const ladder = this._volumeLadder;
+            if (ladder && typeof Business !== 'undefined') {
+                const rung = Business.offerAtQuantity(ladder, n);
+                return rung ? rung.businessPrice : ladder.basePrice;
+            }
+            const agreed = this._contractPrice && this._contractPrice.yourPrice;
+            return agreed > 0 ? agreed : this._unitPrice;
+        },
+
+        /** How the quantity in the box divides during a limited-unit sale, or null. */
+        _saleSplit() {
+            const qtyInput = document.getElementById('qty-input');
+            const qty = Math.max(1, parseInt(qtyInput && qtyInput.value, 10) || 1);
+            return SaleOffer.split(SaleOffer.read(this.product), qty, n => this._normalUnitAt(n));
+        },
+
+        /**
+         * Limited-unit sale (ERR-427): "Sale: $5.00 each for the first 3. After
+         * that $10.00 each." Runs last in syncVolumePricing, so it has the final
+         * say on the visible price. The `content` attribute stays retail, as for
+         * the ladder. The bulk chips hide while the sale applies: their unit
+         * prices are for normal units only.
+         */
+        syncSale() {
+            const offer = SaleOffer.read(this.product);
+            const priceEl = document.getElementById('product-price');
+            const line = document.getElementById('product-sale-line');
+            const was = document.getElementById('product-price-was');
+            if (!offer || !priceEl || !line || !was) return;
+
+            const split = this._saleSplit();
+            const section = document.getElementById('volume-pricing');
+            if (section && section.childElementCount) section.hidden = !!split;
+            const breakLine = document.getElementById('product-break-line');
+            if (breakLine) breakLine.hidden = !!split;
+            const allOnSale = !!split && split.normalUnits === 0;
+            was.hidden = !allOnSale;
+            line.hidden = !split;
+            const sticky = document.getElementById('sticky-atc-price');
+            const show = split && !allOnSale ? split.normalUnit : allOnSale ? offer.price
+                : this._normalUnitAt(Math.max(1, parseInt((document.getElementById('qty-input') || {}).value, 10) || 1));
+            priceEl.textContent = formatPrice(show);
+            if (sticky) { sticky.textContent = formatPrice(show); sticky.dataset.businessLocked = '1'; }
+            const exGstEl = document.getElementById('product-exgst');
+            if (exGstEl && typeof decorateExGst === 'function') {
+                exGstEl.setAttribute('data-exgst', String(show));
+                decorateExGst(exGstEl.parentElement);
+            }
+            if (!split) return;
+            was.textContent = formatPrice(split.normalUnit);
+            line.textContent = allOnSale
+                ? `Sale: ${formatPrice(offer.price)} each for the first ${offer.remaining}. After that ${formatPrice(split.normalUnit)} each.`
+                : `You get ${split.saleUnits} at ${formatPrice(offer.price)} each and ${split.normalUnits} at ${formatPrice(split.normalUnit)} each.`;
         },
 
         /**
@@ -2067,7 +2126,11 @@
             const qty = Math.max(1, parseInt(qtyInput && qtyInput.value, 10) || 1);
             const ladder = this._volumeLadder;
             const rung = ladder && typeof Business !== 'undefined' ? Business.offerAtQuantity(ladder, qty) : null;
-            const unit = rung ? rung.businessPrice : this._unitPrice;
+            // Points follow what is paid, so a sale lowers them.
+            const split = this._saleSplit();
+            const unit = split
+                ? (SaleOffer.read(this.product).price * split.saleUnits + split.normalUnit * split.normalUnits) / qty
+                : rung ? rung.businessPrice : this._unitPrice;
             const earn = this.rewardPointsFor(this._rewardPoints, unit, qty, this._unitPrice);
             if (!earn) { line.hidden = true; line.textContent = ''; return; }
             // "Earn N reward points": the FE master checklist's own words
@@ -3291,7 +3354,7 @@
             // would refuse. Unknown stock ⇒ the cart's cap. Same rule as the
             // cart line (Cart.maxQuantityFor).
             const maxQty = (typeof Cart !== 'undefined' && typeof Cart.maxQuantityFor === 'function')
-                ? Cart.maxQuantityFor({ stock_quantity: info.stock_quantity })
+                ? Cart.maxQuantityFor({ stock_quantity: SaleOffer.stockOf(this.product) })
                 : 99;
             qtyInput.max = maxQty;
             const qtyIncreaseBtn = document.getElementById('qty-increase');
@@ -3349,7 +3412,7 @@
                         product_source: this.product.source || info.source || null,
                         // Item 17: lets the cart cap this line before the
                         // server has described it.
-                        stock_quantity: info.stock_quantity,
+                        stock_quantity: SaleOffer.stockOf(this.product),
                         // Read by the GA4 add_to_cart twin for `item_category`
                         // and by nothing else (ERR-256). The PDP is the only
                         // add-to-cart surface that knows the authoritative

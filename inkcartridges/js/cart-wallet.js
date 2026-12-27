@@ -247,6 +247,8 @@ const CartWallet = {
 
     _summary() { return (typeof Cart !== 'undefined' && Cart.serverSummary) || null; },
 
+    CHECK_TEXT: 'One moment — finishing a quick security check. Tap again in a few seconds.',
+
     /** Server cents for subtotal − discount + fee, or NaN when any part is missing. */
     _amountCents(fee) {
         const s = this._summary() || {};
@@ -409,10 +411,11 @@ const CartWallet = {
                 return; // not resolved ⇒ the sheet never opens on a provisional amount
             }
             if (this.isGuest && !this.turnstileToken) {
-                this._say('One moment — finishing a quick security check. Tap again in a few seconds.');
+                this._say(this.CHECK_TEXT);
                 return; // not resolved ⇒ the sheet stays closed
             }
             this._say('');
+            this._sheetCents = this._amount; // what the open sheet asks for
             const first = this._initialRate();
             event.resolve({ shippingRates: [first] });
         });
@@ -429,6 +432,7 @@ const CartWallet = {
                 if (!opt || !Number.isFinite(fee) || !(amount >= this.STRIPE_MIN_NZD_CENTS)) { event.reject(); return; }
                 this.shipping = { fee, tier: opt.tier || '', zone: opt.zone || '', zoneLabel: opt.zone_label || '' };
                 this.elements.update({ amount });
+                this._amount = this._sheetCents = amount;
                 event.resolve({
                     shippingRates: [{
                         id: 'nz-' + (opt.zone || 'standard'),
@@ -487,9 +491,12 @@ const CartWallet = {
         const ctx = Object.assign(Object.create(PaymentPage), {
             cartItems,
             checkoutData: built.data,
-            totals: { subtotal: s.subtotal, shipping: built.data.estimatedShipping, discount: s.discount, total: this._amountCents(built.data.estimatedShipping) / 100 },
+            totals: { subtotal: s.subtotal, shipping: built.data.estimatedShipping, discount: s.discount, total: this._sheetCents / 100 },
             isGuestCheckout: this.isGuest,
             turnstileToken: this.turnstileToken,
+            // `total` is what the wallet sheet asked for, not the cart as it is
+            // now, so orderTotalCheck can compare it.
+            shownTotal() { return this.totals.total; },
             showError(msg) { self._say(msg); },
             showEmailVerificationRequired() { self._say('Please verify your email address first, then try again.'); },
             // The backend refused the wallet's email. PaymentPage's own version
@@ -504,6 +511,15 @@ const CartWallet = {
             if (submitError) { fail(submitError.message); return; }
             const result = await ctx.createStripeOrder('stripe-cart-wallet');
             if (result.status !== 'confirm') { fail(); return; }
+            // Never confirm a figure the sheet did not show (ERR-427). This page
+            // cannot repaint an order, so the order goes and the cart reloads.
+            if (ctx.orderTotalCheck(result.order) === 'changed') {
+                this._resetTurnstile();
+                try { await API.cancelOrder(result.order_number, result.client_secret); } catch (_) { /* logged server-side */ }
+                await this._reloadCart();
+                fail('Your total changed before we could take the payment. Nothing has been charged. Check your cart, then pay again.');
+                return;
+            }
             sessionStorage.setItem('lastOrder', JSON.stringify(ctx.buildOrderSnapshot(result.order_number, 'stripe')));
             const { error } = await this.stripe.confirmPayment({
                 elements: this.elements,
@@ -516,13 +532,27 @@ const CartWallet = {
                 const msg = ctx.getStripeErrorMessage(error);
                 sessionStorage.removeItem('lastOrder');
                 this._resetTurnstile();
-                try { await API.cancelOrder(result.order_number); } catch (_) { /* logged server-side */ }
+                if (await ctx._cancelStaleOrder(result.order_number, result.client_secret) === 'paid') return;
                 fail(msg);
             }
         } catch (err) {
             this._resetTurnstile();
+            if (err && err.code === 'SALE_POOL_CHANGED') await this._reloadCart();
             fail((err && err.message) || 'Payment failed. Please try again.');
         }
+    },
+
+    /** Bring the cart's prices up to date after the server refused the old ones. */
+    async _reloadCart() {
+        try {
+            await Cart.loadFromServer(); Cart.updateUI();
+            // /checkout paints its own summary, from its own copy of the lines.
+            if (typeof CheckoutPage !== 'undefined') {
+                CheckoutPage.cartItems = Cart.items;
+                CheckoutPage.renderCart();
+                if (CheckoutPage.refreshLoyalty) await CheckoutPage.refreshLoyalty();
+            }
+        } catch (e) { DebugLog.warn('[CartWallet] cart reload failed:', e && e.message); }
     },
 
     async _startTurnstile() {
@@ -538,7 +568,9 @@ const CartWallet = {
             'refresh-expired': 'auto',
             callback: (token) => {
                 this.turnstileToken = token;
-                this._say('');
+                // Clears its own message only: a refusal must stay readable.
+                const said = document.getElementById('cart-wallet-status');
+                if (said && said.textContent === this.CHECK_TEXT) this._say('');
                 clearTimeout(this._refreshTimer);
                 this._refreshTimer = setTimeout(() => this._resetTurnstile(), this.TURNSTILE_REFRESH_MS);
             },
