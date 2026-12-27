@@ -192,6 +192,45 @@ export function computeInvoiceTotals(d) {
 }
 
 /**
+ * DISCOUNT ON THE WHOLE INVOICE (ERR-426). It is an ordinary credit line — no
+ * product code, quantity 1, a negative ex-GST price — so the server subtracts it
+ * and works GST out afterwards with no special case anywhere.
+ *
+ * What makes it recognisable after a save is `discount_note`, a stored field that
+ * is never printed without a `discount_saving` beside it. The description stays
+ * free text the operator may reword; the note is ours and has no input box.
+ */
+const TOTAL_DISCOUNT_NOTE = /^(?:(\d+(?:\.\d+)?)% )?off total$/;
+
+/** The marker to store: `30% off total`, or `off total` for a fixed amount. */
+export const totalDiscountNote = (percent = null) => (percent == null ? 'off total' : `${percent}% off total`);
+
+/** Is this line the whole-invoice discount (either kind)? */
+export function isTotalDiscount(l) {
+  return !!l && !String(l.code || '').trim() && !String(l.ref || '').trim()
+    && !(num(l.discountSaving) > 0) && l.discountEach == null && TOTAL_DISCOUNT_NOTE.test(String(l.discountNote || '').trim());
+}
+
+/** Its percentage, or null when it is a fixed amount or not one at all. */
+export function totalDiscountPercent(l) {
+  if (!isTotalDiscount(l)) return null;
+  const pct = Number(TOTAL_DISCOUNT_NOTE.exec(String(l.discountNote).trim())[1]);
+  return pct > 0 ? pct : null;
+}
+
+/**
+ * The unit price a percentage discount must carry: minus that share of every OTHER
+ * line's total, i.e. of the Sub Total as it stood without the discount. Credits and
+ * returns lower it; the Freight box is not a line and is not discounted. A document
+ * already at or below zero gets no discount, never a surcharge. Each line is rounded
+ * first, because that is what the server stores and what the document prints.
+ */
+export function totalDiscountPrice(lines, percent) {
+  const base = round2((lines || []).filter((l) => !isTotalDiscount(l)).reduce((s, l) => s + round2(num(l.qty) * round2(num(l.unitCost))), 0));
+  return round2(-Math.max(0, base) * percent / 100);
+}
+
+/**
  * Cost of goods for an invoice.
  *
  * costExGst sums only the lines whose cost we actually know. When unknownLines

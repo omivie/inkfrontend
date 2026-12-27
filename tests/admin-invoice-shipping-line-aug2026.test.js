@@ -399,7 +399,7 @@ test('§7 the code input keeps its data-line/data-lfield hooks', () => {
 test('§7 a pristine default row is REPLACED, so one click is a whole invoice', () => {
   const body = fnBody(CODE, 'function addShippingLine(');
   assert.match(body, /_draft\.lines\[0\] = shippingLine\(\)/);
-  assert.match(body, /_draft\.lines\.push\(shippingLine\(\)\)/);
+  assert.match(body, /pushLine\(shippingLine\(\)\)/);   // ERR-426: keeps a whole-invoice discount last
   assert.match(body, /data-lfield="unitCost"[\s\S]{0,80}\)/,
     'focus belongs on the amount — the description is already filled');
 });

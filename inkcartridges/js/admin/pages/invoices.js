@@ -31,6 +31,7 @@ import { parseQuickOrderPrefill, flipTargetFrom } from '../utils/quick-order-bri
 import {
   costOrNull, manualCostOrNull, lineSupplierCost, computeInvoiceTotals, computeInvoiceCogs, computeInvoiceProfit,
   normalizeInvoice, invoiceDocRows, computeInvoiceVolumeSavings, isReturnLine,
+  isTotalDiscount, totalDiscountPercent, totalDiscountPrice, totalDiscountNote,
 } from '../utils/invoice-math.js';
 import {
   PRICE_AUTO, PRICE_MANUAL, FREIGHT_CUSTOM, MAX_QUOTE_LINES,
@@ -697,6 +698,11 @@ function draftFromInvoice(rec) {
     volumePercent: l.volume_discount_percent ?? l.volumePercent ?? null,
     volumeSaving: l.volume_saving_excl_gst ?? l.volumeSaving ?? null,
     volumeQuantity: l.volume_quantity ?? l.volumeQuantity ?? null,
+    // Stored since backend migration 140. Without these two a reopened invoice
+    // forgot why a price was reduced, and the next save wiped the printed reason.
+    // They also carry the whole-invoice discount's marker (isTotalDiscount).
+    discountSaving: l.discount_saving_excl_gst ?? l.discountSaving ?? null,
+    discountNote: l.discount_note ?? l.discountNote ?? '',
     returnTo: l.return_to ?? (l.return_to_stock === true ? 'stock' : null),
   })) : [blankLine()];
   d.freight = num(rec.freight_excl_gst ?? rec.freight ?? 0);
@@ -821,6 +827,15 @@ function invoiceParties(d) {
   }
   return out;
 }
+
+/** A payload as comparable text. `volume_*` is display only and arrives late with a quote. */
+const payloadKey = (p) => JSON.stringify(p, (k, v) => (k.startsWith('volume_') ? undefined : v));
+
+/**
+ * Would a save change anything? Email and Download send the STORED document, so both
+ * must save first when this is true, or the customer gets the figures from before the edit.
+ */
+const hasUnsavedEdits = (d) => !d.id || payloadKey(buildPayload(d)) !== d._savedAs;
 
 function buildPayload(d) {
   return {
@@ -1703,7 +1718,9 @@ function renderSentHistory(payload, fallbackInfo) {
 // the line was believed to come back null) has been removed.
 async function openExisting(row) {
   const rec = await AdminAPI.getInvoice(row.id) || row;
-  openEditor(draftFromInvoice(rec));
+  const d = draftFromInvoice(rec);
+  d._savedAs = payloadKey(buildPayload(d));
+  openEditor(d);
 }
 
 // Quick Order hands off a staged prefill via sessionStorage['qo_invoice_prefill']
@@ -2118,6 +2135,11 @@ function bindEditorBody(drawer) {
   form.addEventListener('input', onFormInput);
   form.addEventListener('change', onFormInput);
   form.addEventListener('click', onFormClick);
+  form.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || !e.target.matches('[data-total-disc]')) return;
+    e.preventDefault();
+    applyTotalDiscount();
+  });
   form.addEventListener('focusout', onFormFocusOut);
   renderLines();
   attachTopAutocompletes();
@@ -2137,8 +2159,11 @@ function rebuildEditor() {
   // outlive it (ERR-179) — attachTopAutocompletes() drains its own register, so
   // only the line handles need doing here.
   destroyHandles(_acLineHandles);
+  const read = (sel) => _editorRefs.drawer.body.querySelector(sel);
+  const keep = totalDiscountPending() ? [read('[data-total-disc]').value, read('[data-total-disc-unit]').value] : null;
   _editorRefs.drawer.setBody(editorBodyHtml(_draft));
   bindEditorBody(_editorRefs.drawer);
+  if (keep) [read('[data-total-disc]').value, read('[data-total-disc-unit]').value] = keep;
 }
 
 function setPath(obj, path, val) {
@@ -2168,6 +2193,20 @@ function markCreditRow(priceEl, i) {
   // to "auto". One question, one function.
   const cost = priceEl.closest('.inv-line')?.querySelector('[data-lfield="supplierCost"]');
   if (cost) cost.placeholder = costPlaceholder(_draft.lines[i]);
+}
+
+/**
+ * A line discount is held as a net unit price plus the money it took off the whole
+ * line, and the second half prints ("Discount -$40.00"). It must follow the quantity.
+ * The per-unit figure is kept (this session only) so emptying the box to retype a
+ * quantity cannot lose it.
+ */
+function scaleDiscountSaving(l, qty) {
+  if (l.discountEach == null) {
+    if (!hasManualDiscount(l)) return;
+    l.discountEach = num(l.discountSaving) / (num(l.qty) || 1);
+  }
+  l.discountSaving = Math.max(0, round2(l.discountEach * num(qty))) || null;
 }
 
 function onFormInput(e) {
@@ -2208,6 +2247,7 @@ function onFormInput(e) {
       _draft.lines[i].returnTo = t.checked ? 'stock' : null;
       renderLines();
     } else if (_draft.lines[i]) {
+      if (f === 'qty') scaleDiscountSaving(_draft.lines[i], t.value);
       _draft.lines[i][f] = t.value;
       // Typing a cost promotes the line to a manual override; clearing the box
       // hands it back to auto (and back to "unknown" until a product is picked).
@@ -2235,6 +2275,10 @@ function onFormInput(e) {
       // the free-shipping goods total is. All three are worth a re-quote.
       // The cost moves the quote's margin (item 49), so it re-quotes too.
       if (f === 'code' || f === 'qty' || f === 'unitCost' || f === 'supplierCost') scheduleQuote();
+      if (f === 'qty' && e.type === 'input' && _draft.lines[i].discountEach != null) {
+        const disc = t.closest('.inv-line')?.querySelector('.inv-line__disc');
+        if (disc) disc.outerHTML = lineDiscountRow(_draft.lines[i], i);
+      }
       // The "Goods came back" strip says qty × what we get back — keep it true while typing by
       // swapping only the strip, never the input under the caret (ERR-179).
       if (f === 'qty' || f === 'unitCost' || f === 'supplierCost') {
@@ -2268,28 +2312,113 @@ function onFormInput(e) {
  * code column, exactly like a freight line always has.
  */
 function addCustomLine() {
-  const only = _draft.lines.length === 1 ? _draft.lines[0] : null;
-  const pristine = !!only && !(only.code || '').trim() && !(only.description || '').trim()
-    && !(only.ref || '').trim() && !num(only.unitCost);
+  const pristine = onlyRowIsBlank();
 
   if (pristine) _draft.lines[0] = customLine();
-  else _draft.lines.push(customLine());
-  const i = _draft.lines.length - 1;
+  const i = pristine ? 0 : pushLine(customLine());
 
   renderLines();
   refreshPreview();
   focusLineField(i, 'description');
 }
 
+/** Is the first row the untouched placeholder, with no other row but a whole-invoice discount? */
+function onlyRowIsBlank() {
+  const rows = _draft.lines.filter((l) => !isTotalDiscount(l));
+  const [l] = rows;
+  return rows.length === 1 && !(l.code || '').trim() && !(l.description || '').trim()
+    && !(l.ref || '').trim() && !num(l.unitCost);
+}
+
+/** Add a row, keeping the whole-invoice discount last. Returns the new row's index. */
+function pushLine(l) {
+  const at = _draft.lines.findIndex(isTotalDiscount);
+  const i = at < 0 ? _draft.lines.length : at;
+  _draft.lines.splice(i, 0, l);
+  return i;
+}
+
+/** What the whole-invoice discount box should show for these lines. */
+function totalDiscountShown(rows) {
+  const l = rows.find(isTotalDiscount);
+  if (!l) return { value: '', unit: 'pct' };
+  const pct = totalDiscountPercent(l);
+  return pct != null ? { value: pct, unit: 'pct' } : { value: -num(l.unitCost), unit: 'amt' };
+}
+
+function paintTotalDiscountBox() {
+  const box = _editorRefs?.drawer.body.querySelector('#inv-total-disc');
+  if (!box) return;
+  const { value, unit } = totalDiscountShown(_draft.lines);
+  box.querySelector('[data-total-disc]').value = value;
+  box.querySelector('[data-total-disc-unit]').value = unit;
+}
+
+/** Does the box say something the lines do not? Then a save would drop it silently. */
+function totalDiscountPending() {
+  const box = _editorRefs?.drawer.body.querySelector('#inv-total-disc');
+  if (!box) return false;
+  const typed = String(box.querySelector('[data-total-disc]').value).trim();
+  const unit = box.querySelector('[data-total-disc-unit]').value;
+  const shown = totalDiscountShown(_draft.lines);
+  if (typed === '') return shown.value !== '';
+  return num(typed) !== num(shown.value) || (shown.value !== '' && unit !== shown.unit);
+}
+
+/**
+ * Take money off the WHOLE invoice, before GST: a percentage or a fixed amount.
+ * Applying again replaces the one already there; an emptied box, or 0, removes it. A percentage
+ * keeps itself right from then on — see syncTotalDiscount().
+ */
+function applyTotalDiscount() {
+  const box = _editorRefs?.drawer.body.querySelector('#inv-total-disc');
+  if (!box || !_draft) return;
+  const typed = String(box.querySelector('[data-total-disc]').value).trim();
+  const value = round2(num(typed));
+  const isPct = box.querySelector('[data-total-disc-unit]').value === 'pct';
+  const removing = value === 0 && _draft.lines.some(isTotalDiscount);
+  if (!removing && !(value > 0)) { Toast.warning('Enter how much to take off the total.'); return; }
+  if (isPct && value > 100) { Toast.warning('A percentage discount can’t be more than 100%.'); return; }
+
+  _draft.lines = _draft.lines.filter((l) => !isTotalDiscount(l));
+  const goods = -totalDiscountPrice(_draft.lines, 100);
+  if (!isPct && goods > 0 && value > goods) Toast.warning(`${money(value)} off is more than the ${money(goods)} of goods on this invoice.`);
+  if (removing && !_draft.lines.length) _draft.lines.push(blankLine());
+  if (!removing) _draft.lines.push({
+    ...adjustmentLine(),
+    description: isPct ? `Discount ${value}%` : 'Discount',
+    unitCost: isPct ? totalDiscountPrice(_draft.lines, value) : -value,
+    discountNote: totalDiscountNote(isPct ? value : null),
+  });
+  paintTotalDiscountBox();
+  renderLines();
+  refreshPreview();
+  scheduleQuote();
+}
+
+/**
+ * Re-work a percentage discount after any change to the other lines. Called from
+ * refreshPreview(), which every edit already ends in, and it is synchronous there
+ * so a Save in the same frame can never send the old figure. Writes one read-only
+ * cell; the grid is never re-rendered under the caret (ERR-179).
+ */
+function syncTotalDiscount() {
+  const i = (_draft?.lines || []).findIndex((l) => totalDiscountPercent(l) != null);
+  if (i < 0) return false;
+  const price = totalDiscountPrice(_draft.lines, totalDiscountPercent(_draft.lines[i]));
+  if (price === num(_draft.lines[i].unitCost)) return false;
+  _draft.lines[i] = { ..._draft.lines[i], unitCost: price };
+  const cell = _editorRefs?.drawer.body.querySelector(`[data-line="${i}"][data-lfield="unitCost"]`);
+  if (cell) cell.value = price;
+  return true;
+}
+
 /** "Add credit / adjustment" — same pristine-row rule as addCustomLine; focus the amount. */
 function addAdjustmentLine() {
-  const only = _draft.lines.length === 1 ? _draft.lines[0] : null;
-  const pristine = !!only && !(only.code || '').trim() && !(only.description || '').trim()
-    && !(only.ref || '').trim() && !num(only.unitCost);
+  const pristine = onlyRowIsBlank();
 
   if (pristine) _draft.lines[0] = adjustmentLine();
-  else _draft.lines.push(adjustmentLine());
-  const i = _draft.lines.length - 1;
+  const i = pristine ? 0 : pushLine(adjustmentLine());
 
   renderLines();
   refreshPreview();
@@ -2298,12 +2427,9 @@ function addAdjustmentLine() {
 
 /** "Return / swap" — same pristine-row rule; focus the product code so the picker opens. */
 function addReturnLine() {
-  const only = _draft.lines.length === 1 ? _draft.lines[0] : null;
-  const pristine = !!only && !(only.code || '').trim() && !(only.description || '').trim()
-    && !(only.ref || '').trim() && !num(only.unitCost);
+  const pristine = onlyRowIsBlank();
   if (pristine) _draft.lines[0] = returnLine();
-  else _draft.lines.push(returnLine());
-  const i = _draft.lines.length - 1;
+  const i = pristine ? 0 : pushLine(returnLine());
   renderLines();
   refreshPreview();
   focusLineField(i, 'code');
@@ -2389,6 +2515,7 @@ function applyLineDiscount(i) {
     unitCost: netUnit,
     priceSource: PRICE_MANUAL,   // ours now; the ladder must never re-price it
     discountSaving: effective,
+    discountEach: null,
     discountNote: why,
     discountOpen: false,
   });
@@ -2442,6 +2569,7 @@ function foldCreditIntoPrevious(i) {
     unitCost: netUnit,
     priceSource: PRICE_MANUAL,
     discountSaving: round2(num(target.discountSaving) + effective),
+    discountEach: null,
     discountNote: (credit.description || '').trim() || target.discountNote || '',
     discountOpen: false,
   });
@@ -2474,13 +2602,10 @@ function focusLineField(i, lfield) {
  * filled and the figure is the one thing that must be typed.
  */
 function addShippingLine() {
-  const only = _draft.lines.length === 1 ? _draft.lines[0] : null;
-  const pristine = !!only && !(only.code || '').trim() && !(only.description || '').trim()
-    && !num(only.unitCost);
+  const pristine = onlyRowIsBlank();
 
   if (pristine) _draft.lines[0] = shippingLine();
-  else _draft.lines.push(shippingLine());
-  const i = _draft.lines.length - 1;
+  const i = pristine ? 0 : pushLine(shippingLine());
 
   suppressFreightAutofill();
   renderLines();
@@ -2515,7 +2640,8 @@ function onFormFocusOut(e) {
 function onFormClick(e) {
   const act = e.target.closest('[data-form-action]')?.dataset.formAction;
   if (!act) return;
-  if (act === 'add-line') { _draft.lines.push(blankLine()); renderLines(); refreshPreview(); scheduleQuote(); }
+  if (act === 'total-discount') { applyTotalDiscount(); }
+  else if (act === 'add-line') { pushLine(blankLine()); renderLines(); refreshPreview(); scheduleQuote(); }
   else if (act === 'add-shipping') { addShippingLine(); }
   else if (act === 'add-custom') { addCustomLine(); }
   else if (act === 'add-adjustment') { addAdjustmentLine(); }
@@ -2528,13 +2654,14 @@ function onFormClick(e) {
   else if (act === 'fold-credit') { foldCreditIntoPrevious(+e.target.closest('[data-line]').dataset.line); }
   else if (act === 'remove-line') {
     const i = +e.target.closest('[data-line]').dataset.line;
-    _draft.lines.splice(i, 1);
+    const [gone] = _draft.lines.splice(i, 1);
     if (!_draft.lines.length) _draft.lines.push(blankLine());
     // Positions shift, so every cached answer is now about the wrong row. Drop
     // them rather than re-index — a badge on the wrong line is worse than none.
     // The status goes back to idle with them, or the row claims a failure while
     // the replacement quote is still in flight (ERR-191).
     _quote = null; _quoteStatus = QUOTE_IDLE; _volumeOffers = [];
+    if (isTotalDiscount(gone)) paintTotalDiscountBox();
     renderLines(); refreshPreview(); scheduleQuote();
   } else if (act === 'apply-volume') {
     // The ONE path by which a hand-edited price is replaced: the operator asked.
@@ -2542,7 +2669,7 @@ function onFormClick(e) {
     const offer = _volumeOffers.find((o) => o.position === i);
     if (!offer || !_draft.lines[i]) return;
     _draft.lines[i] = {
-      ..._draft.lines[i],
+      ...clearDiscount(_draft.lines[i]),
       unitCost: offer.badge.unitPrice,
       priceSource: PRICE_AUTO,
       volumePercent: offer.badge.percent,
@@ -2562,7 +2689,7 @@ function onFormClick(e) {
     const offer = _volumeOffers.find((o) => o.position === i);
     if (!offer || offer.kind !== OFFER_CONTRACT || !_draft.lines[i]) return;
     _draft.lines[i] = {
-      ..._draft.lines[i],
+      ...clearDiscount(_draft.lines[i]),
       unitCost: offer.badge.unitPrice,
       priceSource: PRICE_AUTO,
       volumePercent: null,
@@ -2613,14 +2740,21 @@ async function onEditorFooterClick(e) {
   if (act === 'download') { downloadPdf(_draft); return; }
   if (act === 'save') { await saveInvoice(); return; }
   if (act === 'email') {
-    // Need a saved invoice (id + assigned number) before we can email its PDF.
-    if (!_draft.id) {
+    // The backend emails the STORED PDF, so whatever is on screen must be saved first:
+    // a new invoice (no id or number yet), and equally one edited since it was saved.
+    if (hasUnsavedEdits(_draft) || totalDiscountPending()) {
       if (!ensureInvoiceValid()) return;
       const btn = e.target.closest('[data-ed-action="email"]');
       if (btn) btn.disabled = true;
-      try { await persistDraft(); rebuildEditor(); loadData(); }
+      const token = _editorToken;
+      try {
+        await persistDraft(); loadData();
+        if (!editorAlive(token)) return;
+        if (hasUnsavedEdits(_draft)) { Toast.warning('The invoice changed while it was saving. Press Email again.'); return; }
+        rebuildEditor();
+      }
       catch (err) {
-        if (surfaceUnresolvedCodes(err, _editorToken)) return;
+        if (surfaceUnresolvedCodes(err, token)) return;
         Toast.error(saveErrorMessage(err)); return;
       }
       finally { if (btn) btn.disabled = false; }
@@ -2824,6 +2958,11 @@ function markInvoiceErrors(errs) {
 // Validate, paint the offending fields, scroll/focus the first. Returns true when OK.
 function ensureInvoiceValid() {
   clearInvoiceErrors();
+  if (totalDiscountPending()) {
+    Toast.warning('The discount on the whole invoice isn’t applied yet. Press Apply first, or put the box back as it was.');
+    _editorRefs.drawer.body.querySelector('[data-total-disc]').focus();
+    return false;
+  }
   const errs = validateInvoice(_draft);
   if (!errs.length) return true;
   const first = markInvoiceErrors(errs);
@@ -2856,12 +2995,15 @@ function serverTotals(rec) {
 // Upload the freshly-rendered PDF so the backend's stored copy (served by GET /:id/pdf
 // and attached to customer emails) matches the frontend layout 1:1. Best-effort: a
 // missing endpoint (404) or any error is logged, never surfaced — the save succeeded.
-async function syncStoredPdf() {
-  if (!_draft?.id) return;
-  const doc = buildInvoiceDoc(_draft);
+//
+// `d` is the document AS SAVED, never the live draft: the operator can keep typing while
+// the save is in flight, and the stored PDF must match the stored invoice.
+async function syncStoredPdf(d) {
+  if (!d?.id) return;
+  const doc = buildInvoiceDoc(d);
   if (!doc) return;   // jsPDF not loaded
   const base64 = (doc.output('datauristring').split(',')[1]) || '';
-  await AdminAPI.uploadInvoicePdf(_draft.id, base64, `Invoice-${_draft.invoice_number || _draft.id}.pdf`);
+  await AdminAPI.uploadInvoicePdf(d.id, base64, `Invoice-${d.invoice_number || d.id}.pdf`);
 }
 
 /**
@@ -2881,9 +3023,8 @@ async function syncStoredPdf() {
  * Fail-soft: resolveSkus returns null when the catalogue is unreachable, and an
  * outage of OURS must never be the reason an operator can't invoice a customer.
  */
-async function verifyLineCodes() {
-  const token = _editorToken;
-  const lines = _draft?.lines || [];
+async function verifyLineCodes(d, token) {
+  const lines = d?.lines || [];
   const resolved = await resolveSkus(codesToVerify(lines));
   if (!resolved) { warn('SKU verification skipped — catalogue unreachable'); return; }
   const errs = applyResolvedCodes(lines, resolved);
@@ -2896,18 +3037,28 @@ async function verifyLineCodes() {
   throw new Error(errs.length === 1 ? errs[0].msg : `${errs.length} lines have a code that isn’t a product SKU — pick each product from the list.`);
 }
 
+// One save at a time, and a save belongs to the draft it STARTED with: the operator can
+// close this invoice and open another before the reply lands, and the reply must never be
+// written into that one (ERR-426).
+let _saving = false;
 async function persistDraft() {
-  await verifyLineCodes();
-  const payload = buildPayload(_draft);
-  const saved = _draft.id
-    ? await AdminAPI.updateInvoice(_draft.id, payload)
+  if (_saving) throw new Error('An invoice is still being saved. Wait a moment, then try again.');
+  _saving = true;
+  try { return await writeDraft(_draft, _editorToken); } finally { _saving = false; }
+}
+async function writeDraft(d, token) {
+  await verifyLineCodes(d, token);
+  const payload = buildPayload(d);
+  const asSaved = structuredClone(d);
+  const saved = d.id
+    ? await AdminAPI.updateInvoice(d.id, payload)
     // CREATE only, outside buildPayload (its key set drives documentDrift): the backend
     // (mig 245) stores the link and flips the quick order in the invoice's transaction,
     // which is what lets it refuse QUICK_ORDER_INVOICED while this invoice is live.
-    : await AdminAPI.createInvoice({ ...payload, source_quick_order_id: flipTargetFrom(_draft) });
+    : await AdminAPI.createInvoice({ ...payload, source_quick_order_id: flipTargetFrom(d) });
   if (saved) {
-    _draft.id = saved.id ?? _draft.id;
-    if (saved.invoice_number) _draft.invoice_number = saved.invoice_number;
+    d.id = saved.id ?? d.id;
+    if (saved.invoice_number) d.invoice_number = saved.invoice_number;
     // The invoice EXISTS; something about it did not land (ERR-286). Say each
     // one, loudly and by name — a green "saved" over a dropped portal link is
     // how an invoice goes missing from a customer's portal with nobody told.
@@ -2915,25 +3066,26 @@ async function persistDraft() {
       Toast.warning(`Invoice ${saved.invoice_number || ''} saved, but: ${w}`.replace('  ', ' '), 12000);
     }
     const st = serverTotals(saved);
-    if (st) _draft._serverTotals = st;
-    noteRefEcho(payload, saved);
+    d._serverTotals = st;   // null falls back to computeTotals; never keep an older save's totals
+    d._savedAs = payloadKey({ ...payload, invoice_number: d.invoice_number || null });
+    if (editorAlive(token)) noteRefEcho(payload, saved);
     // ERR-385 — the echo has no `delivery` key ⇒ the server dropped it. Keep this
     // browser's copy (or clear it when the box was emptied) and say so on save.
     if (deliveryStoreState(saved) === 'server-missing') {
-      DeliveryKeep.write(_draft.id, payload.delivery);
-      _deliveryNotStored = !!payload.delivery;
+      DeliveryKeep.write(d.id, payload.delivery);
+      if (editorAlive(token)) _deliveryNotStored = !!payload.delivery;
     } else {
-      DeliveryKeep.write(_draft.id, null);   // the server is the truth now
-      _deliveryNotStored = false;
+      DeliveryKeep.write(d.id, null);   // the server is the truth now
+      if (editorAlive(token)) _deliveryNotStored = false;
     }
     // Push the rendered PDF up so the backend serves/emails the same document.
-    try { await syncStoredPdf(); }
+    try { await syncStoredPdf({ ...asSaved, id: d.id, invoice_number: d.invoice_number, _serverTotals: st }); }
     // POST /:id/pdf is live (probed 401, 2026-07-31); this stays non-fatal because
     // the invoice itself saved, but don't log it as an unbuilt endpoint.
     catch (err) { warn('stored-PDF sync failed (invoice itself saved)', err); }
     // Only now that the invoice truly exists: flip its source quick order (if any)
     // to status='invoiced' so the sale isn't counted twice.
-    await flipSourceQuickOrder();
+    await flipSourceQuickOrder(d);
   }
   return saved;
 }
@@ -3006,12 +3158,12 @@ function renderRefWarning() {
  * (so a later save retries) and tell the operator exactly what's wrong and how to
  * fix it, rather than swallow it behind a healthy-looking "Invoice saved".
  */
-async function flipSourceQuickOrder() {
-  const qoId = flipTargetFrom(_draft);
+async function flipSourceQuickOrder(d) {
+  const qoId = flipTargetFrom(d);
   if (!qoId) return;
   try {
     await AdminAPI.updateQuickOrder(qoId, { status: 'invoiced' });
-    _draft.source_quick_order_id = null;   // flipped — don't re-PUT on email/download re-save
+    d.source_quick_order_id = null;   // flipped — don't re-PUT on email/download re-save
   } catch (err) {
     warn('quick-order status flip failed', err);
     Toast.warning('Invoice saved, but the source quick order couldn’t be marked invoiced — '
@@ -3030,7 +3182,7 @@ async function flipSourceQuickOrder() {
  * Returns true when it handled the error (caller should stop).
  */
 function surfaceUnresolvedCodes(err, token) {
-  if (err?.code !== 'VALIDATION_FAILED') return false;
+  if (!editorAlive(token) || err?.code !== 'VALIDATION_FAILED') return false;
   if (!(err.details?.unresolved || Array.isArray(err.details))) return false;
   const errs = unresolvedLineErrors(_draft?.lines, err.details?.unresolved ?? err.details);
   if (!errs.length) return false;
@@ -3114,9 +3266,11 @@ async function saveInvoice() {
   const btn = _editorRefs?.drawer.footer.querySelector('[data-ed-action="save"]');
   if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
   try {
+    const d = _draft;
     const saved = await persistDraft();
     if (saved) {
-      const num = _draft.invoice_number || '';
+      const num = d.invoice_number || '';
+      if (!editorAlive(token)) { Toast.success(`Invoice ${num} saved.`); loadData(); return; }
       // The standing #inv-ref-warn note is the right surface for the paths that
       // KEEP the drawer open (Download PDF and Email both auto-save through
       // persistDraft without closing). This path closes it, so the note would be
@@ -3350,6 +3504,13 @@ function editorBodyHtml(d) {
           <button class="admin-btn admin-btn--ghost admin-btn--sm" data-form-action="add-adjustment" title="Take money off (a refund \u2014 type a negative amount, e.g. -50) or add an extra charge (positive). Amount is excl. GST; GST is added on top.">${icon('plus', 13, 13)} Add credit / adjustment</button>
           <button class="admin-btn admin-btn--ghost admin-btn--sm" data-form-action="add-return" title="The customer sent goods back. Pick the product: its price comes off as a credit and our cost comes back. For a swap, add the new item as a normal line too \u2014 the total is then the difference.">${icon('plus', 13, 13)} Return / swap</button>
         </div>
+        <div class="inv-total-disc" id="inv-total-disc">
+          <label class="inv-disc__f"><span>Discount on the whole invoice${gstSub(GST_EXCL)}</span>
+            <input class="admin-input inv-disc__amt" type="number" step="0.01" min="0" data-total-disc placeholder="e.g. 30" value="${escA(totalDiscountShown(d.lines).value)}"></label>
+          <select class="admin-select" data-total-disc-unit aria-label="Percent or dollars"><option value="pct">%</option><option value="amt"${totalDiscountShown(d.lines).unit === 'amt' ? ' selected' : ''}>$</option></select>
+          <button type="button" class="admin-btn admin-btn--ghost admin-btn--sm" data-form-action="total-discount">Apply</button>
+          <span class="inv-section__hint">Comes off the Sub Total before GST is added. Freight below is not discounted.</span>
+        </div>
         <div class="inv-freight" id="inv-freight">
           <label class="inv-field inv-field--freight"><span class="inv-field__label">Freight — 0 shows as “Free”${gstSub(GST_EXCL)}</span>
             <input class="admin-input" type="number" step="0.01" data-field="freight" value="${escA(d.freight)}">
@@ -3523,6 +3684,7 @@ function repaintLineNotes() {
  * with a product code and a whole quantity above 0, never on an invoice linked to an order.
  */
 function lineReturnRow(l, i) {
+  if (isTotalDiscount(l)) return '';
   const ret = isReturnLine(l);
   const credit = num(l.qty) * num(l.unitCost) < 0;
   if (!ret && (!credit || l.kind === 'shipping' || isCustomLine(l))) return '';
@@ -3542,6 +3704,7 @@ function lineReturnRow(l, i) {
 }
 
 function lineDiscountRow(l, i) {
+  if (isTotalDiscount(l)) return '';
   const applied = hasManualDiscount(l);
   if (!applied && !l.discountOpen) {
     return `<div class="inv-line__disc">
@@ -3675,7 +3838,12 @@ function lineQuoteNote(l, i) {
   // credit. So this is now an OFFER, not a rescue: folding it into the line
   // above is the same money said as a discount on one row instead of two.
   // Neither is wrong; the operator picks how the document should read.
-  if (num(l.unitCost) < 0 && i > 0) {
+  if (isTotalDiscount(l)) {
+    const pct = totalDiscountPercent(l);
+    bits.push(`<span class="inv-vol inv-vol--muted">${pct != null
+      ? `${esc(String(pct))}% off all the other lines, before GST — updates by itself when they change`
+      : 'Comes off the whole invoice, before GST'}</span>`);
+  } else if (num(l.unitCost) < 0 && i > 0) {
     bits.push(`<span class="inv-vol inv-vol--muted">Credit line — prints as its own row</span>`);
     bits.push(`<button type="button" class="inv-vol inv-vol--offer" data-form-action="fold-credit" data-line="${i}">Or take ${esc(money(Math.abs(num(l.unitCost) * (num(l.qty) || 1))))} off the line above</button>`);
   }
@@ -3793,6 +3961,11 @@ function renderLines() {
     // DOM either way — markInvoiceErrors and unresolvedLineErrors select on it.
     const ship = l.kind === 'shipping';
     const custom = isCustomLine(l);
+    const totalDisc = isTotalDiscount(l);
+    // Read-only: a percentage is worked out from the other rows, and typing in any
+    // price box clears discountNote, which would leave this row unrecognised and let
+    // the next Apply discount twice. Change it from the box under the lines.
+    const calc = totalDisc ? ' readonly tabindex="-1"' : '';
     // THREE shapes for one cell, because the box means three different things:
     //   shipping — no product and no reference. READ-ONLY, protective not
     //     cosmetic: a typed `FREIGHT` is not a products.sku and would be refused.
@@ -3803,20 +3976,20 @@ function renderLines() {
     //   product  — a real SKU, with the catalogue picker attached (.inv-ac).
     // All three keep data-line/data-lfield: markInvoiceErrors and
     // unresolvedLineErrors select on them.
-    const codeCell = ship
-      ? `<input class="admin-input inv-line__code--none" data-line="${i}" data-lfield="code" value="${escA(l.code)}" placeholder="— no product —" readonly tabindex="-1" title="A shipping charge carries no product code — the description is what prints." autocomplete="off">`
+    const codeCell = (ship || totalDisc)
+      ? `<input class="admin-input inv-line__code--none" data-line="${i}" data-lfield="code" value="${escA(l.code)}" placeholder="— no product —" readonly tabindex="-1" title="${ship ? 'A shipping charge' : 'A discount'} carries no product code — the description is what prints." autocomplete="off">`
       : custom
         ? `<input class="admin-input inv-line__ref" data-line="${i}" data-lfield="ref" value="${escA(l.ref || '')}" placeholder="Your ref" title="Your own reference — anything you like. It prints in the Product Code column of the customer's invoice and is never matched against the catalogue." autocomplete="off">`
         : `<div class="inv-ac"><input class="admin-input" data-line="${i}" data-lfield="code" value="${escA(l.code)}" placeholder="SKU / code" autocomplete="off"></div>`;
-    const descCell = (ship || custom)
-      ? `<input class="admin-input" data-line="${i}" data-lfield="description" value="${escA(l.description)}" placeholder="${ship ? 'What the freight is for' : 'What you are selling'}" title="${ship ? 'Free text — name any destination, NZ or international' : 'Free text — this is what identifies the item on the invoice'}" autocomplete="off">`
+    const descCell = (ship || custom || totalDisc)
+      ? `<input class="admin-input" data-line="${i}" data-lfield="description" value="${escA(l.description)}" placeholder="${ship ? 'What the freight is for' : totalDisc ? 'Discount' : 'What you are selling'}" title="${ship ? 'Free text — name any destination, NZ or international' : 'Free text — this is what identifies the item on the invoice'}" autocomplete="off">`
       : `<div class="inv-ac"><input class="admin-input" data-line="${i}" data-lfield="description" value="${escA(l.description)}" placeholder="Product description" autocomplete="off"></div>`;
     return `
-    <div class="inv-line${showCost ? '' : ' inv-line--nocost'}${ship ? ' inv-line--shipping' : ''}${custom ? ' inv-line--custom' : ''}" data-line="${i}">
+    <div class="inv-line${showCost ? '' : ' inv-line--nocost'}${ship || totalDisc ? ' inv-line--shipping' : ''}${custom ? ' inv-line--custom' : ''}" data-line="${i}">
       ${codeCell}
       ${descCell}
-      <input class="admin-input${num(l.qty) < 0 ? ' inv-line__price--credit' : ''}" type="number" step="1" data-line="${i}" data-lfield="qty" value="${escA(l.qty)}" title="Units. For goods the customer sent back, use Return / swap (or tick &#39;Goods came back&#39; on a credit line) so our cost comes back too — a negative quantity takes the money off but NOT the cost.">
-      <input class="admin-input${l.priceSource === PRICE_MANUAL ? ' inv-line__price--manual' : ''}${num(l.unitCost) < 0 ? ' inv-line__price--credit' : ''}" type="number" step="0.01" data-line="${i}" data-lfield="unitCost" value="${escA(l.unitCost)}" title="A NEGATIVE price is a credit line — money off, printed as its own row on the customer&#39;s invoice.">
+      <input class="admin-input${num(l.qty) < 0 ? ' inv-line__price--credit' : ''}" type="number" step="1" data-line="${i}" data-lfield="qty" value="${escA(l.qty)}"${calc} title="Units. For goods the customer sent back, use Return / swap (or tick &#39;Goods came back&#39; on a credit line) so our cost comes back too — a negative quantity takes the money off but NOT the cost.">
+      <input class="admin-input${l.priceSource === PRICE_MANUAL ? ' inv-line__price--manual' : ''}${num(l.unitCost) < 0 ? ' inv-line__price--credit' : ''}" type="number" step="0.01" data-line="${i}" data-lfield="unitCost" value="${escA(l.unitCost)}"${calc} title="A NEGATIVE price is a credit line — money off, printed as its own row on the customer&#39;s invoice.">
       ${costCell}
       <button class="admin-btn admin-btn--ghost admin-btn--sm inv-line__rm" data-form-action="remove-line" title="Remove line">${icon('trash', 12, 12)}</button>
       ${lineDiscountRow(l, i)}
@@ -4143,6 +4316,8 @@ async function loadFromCustomer(c) {
 let _previewFrame = null;
 
 function refreshPreview() {
+  // The discount changes what the goods come to, so free shipping is re-judged too.
+  if (syncTotalDiscount()) scheduleQuote();
   if (_previewFrame != null) return;
   _previewFrame = requestAnimationFrame(() => { _previewFrame = null; paintPreview(); });
 }
@@ -4253,19 +4428,24 @@ async function downloadPdf(d) {
     if (!ensureInvoiceValid()) return;
     // The invoice number is assigned by the backend on save. An unsaved draft has
     // none — so save it first (keeping the editor open) before producing the PDF,
-    // otherwise the document would print with no invoice number.
-    if (!d.id) {
+    // otherwise the document would print with no invoice number. An invoice edited since
+    // its last save is the same case: the PDF prints the server's totals, so without a
+    // save it would show the new rows above the old total.
+    if (hasUnsavedEdits(d)) {
+      const isNew = !d.id, token = _editorToken;
       const btn = _editorRefs.drawer.footer.querySelector('[data-ed-action="download"]');
       if (btn) btn.disabled = true;
       try {
         const saved = await persistDraft();
-        if (!saved) { Toast.error('Could not save the invoice to assign a number.'); return; }
-        Toast.success(`Invoice ${d.invoice_number || ''} saved — assigning number to the PDF.`.replace('  ', ' '));
-        rebuildEditor();   // reflect the new Invoice No in the header + preview
-        loadData();        // refresh the list behind the drawer
+        if (!saved) { Toast.error('Could not save the invoice, so no PDF was made.'); return; }
+        Toast.success(`Invoice ${d.invoice_number || ''} saved${isNew ? ' — assigning number to the PDF' : ' with your changes'}.`.replace('  ', ' '));
+        loadData();
+        if (!editorAlive(token)) return;
+        if (hasUnsavedEdits(d)) { Toast.warning('The invoice changed while it was saving. Press Download again.'); return; }
+        rebuildEditor();
       } catch (err) {
         warn('auto-save before download failed', err);
-        if (surfaceUnresolvedCodes(err, _editorToken)) return;
+        if (surfaceUnresolvedCodes(err, token)) return;
         Toast.error(saveErrorMessage(err));
         return;
       } finally {

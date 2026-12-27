@@ -77,7 +77,7 @@ test('create AND update both go through it', () => {
 });
 
 test('the save surfaces every warning as a warning toast', () => {
-  const persist = extractFunction(PAGE, 'persistDraft');
+  const persist = extractFunction(PAGE, 'writeDraft');
   assert.match(persist, /for \(const w of \(saved\._warnings \|\| \[\]\)\) \{\s*Toast\.warning\(/);
 });
 

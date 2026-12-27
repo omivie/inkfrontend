@@ -66,6 +66,38 @@ describing the same incident.
 
 **Files.** `js/admin/pages/china-stock.js`, `js/admin/{api,app}.js`, `js/{api,utils,cart,cart-drawer,cart-wallet,cart-deep-link,checkout-page,payment-page,order-totals,order-confirmation-page,product-detail-page,products,shop-page,business}.js`, `css/{components,pages}.css`, `tests/limited-sale-dec2026.test.js`; backend `src/routes/{orders,adminSalePools}.js`.
 
+---
+
+## ERR-426 — Admin invoices had no whole-invoice discount, and admin had no way to print the customer's receipt — **FIXED, DEPLOYED** (2026-12-28)
+
+**Request (owner).** Give a discount on the invoice total before GST, for example 30% off, the way a single line already can. Print the receipt the customer gets by email, for handing goods over in person.
+
+**Discount.** The box under the line buttons (`#inv-total-disc`) adds one generated line with no product code and a negative ex-GST price, always last. The backend already stores, totals and prints a credit line, so no backend change or migration is needed. GST is worked out after the discount. A percentage is recalculated from the other lines on every edit (`syncTotalDiscount()`, first call in `refreshPreview()`). The Freight box is not discounted. The line is recognised after a reopen by its stored `discount_note` ("30% off total" / "off total"), so its price is read-only: typing in a price box clears that note, and the next Apply would then discount twice.
+
+**Bug fixed on the way.** `draftFromInvoice()` did not restore `discount_saving_excl_gst` and `discount_note`, so reopening and saving an invoice wiped the printed reason of a per-line discount.
+
+**Receipt.** Orders, open an order, "Print Receipt". It opens `GET /api/admin/audit/invoice-preview/:orderId`. A sale made from an admin invoice opens that invoice's PDF instead, because its sales record leaves out custom items and discounts. An unpaid order has no receipt yet, and the message says so.
+
+**Second pass (independent review, then fixed).** The arithmetic was right; the steps around it were not.
+- Email and Download on a reopened invoice used the stored PDF, so an edit that was not yet saved was sent out with the old figures. Both now save first when `hasUnsavedEdits()` says so, and the stored PDF is built from the saved copy (`asSaved`), never from the live editor. Nothing is written when nothing was edited.
+- A discount typed in the box but not applied was lost without a word. Save, Email and Download now stop with a warning; Enter applies; an emptied box removes the discount.
+- A per-line "Discount −$X" is a line total, and it did not follow the quantity. `scaleDiscountSaving()` now scales it.
+- Each line is rounded before the percentage is taken, the way the server stores it.
+- "Print Receipt" on a quick order with no invoice opens nothing and says to create the invoice first (backend receipt is wrong there, BF-103). 403 and 404 have their own messages.
+
+**Third pass (second independent review, then fixed).** The save path trusted whichever invoice was open when the reply arrived.
+- Press Email or Download on invoice A, close it, open B before the reply: A's id and number were written into B, so the next Save overwrote A with B, and the email form was B's customer with A's PDF. `writeDraft(d, token)` now works only on the draft it started with, and nothing opens or prints once `editorAlive(token)` is false.
+- Two saves could overlap and leave the older PDF stored. `persistDraft()` runs one at a time; a second one says so. An edit made while a save is running stops Email and Download with "Press Email again" or "Press Download again".
+- Taking a bulk or contract price on a discounted line left its "$ off" claim behind; both offers now clear it.
+- A typed discount that was not applied survives removing a line and "Fill details from". An applied one goes back to "not applied" when an order replaces the lines, and Save stops until Apply is pressed.
+- 0 removes the discount, like an emptied box. A fixed amount larger than the goods warns but is allowed.
+
+**Known, not changed.** If a new invoice's save times out after the server stored it, saving again can create a second invoice when the number box was emptied (older than this change). A bulk-price note on a line is lost after a reopen and save (`utils/invoice-quote.js`, older than this change; the money does not change). The invoice PDF route is `super_admin` only.
+
+**Measured.** Test browser with a fake API: $200 less 30% gives sub total $140.00, GST $21.00, total $161.00; adding a $50 line, saving, reopening, changing a quantity and removing the discount all gave correct totals. The PDF tab opens under the live security headers. After the second pass, reading the stored PDF itself: 30% gives $161.00; reopen, change to 50%, Email stores $115.00; quantity 2 to 4, Download stores $230.00. After the third pass, in the same browser with a 1.5 s save: A edited, Email (then Download) pressed, B opened before the reply. A was saved with its own rows, B was untouched and then saved under its own number. Each fix was broken on purpose once and the tests failed every time. No live row was read or written.
+
+**Files.** `js/admin/pages/invoices.js`, `js/admin/utils/invoice-math.js`, `js/admin/utils/invoice-quote.js`, `js/admin/pages/orders.js`, `js/admin/api.js`, `js/admin/app.js` (version), `css/admin.css`, four admin HTML files (`?v=` only), `tests/admin-invoice-total-discount-dec2026.test.js`.
+
 ## ERR-425 — Planner calendar sat one day out in New Zealand, and the "next day" button did nothing — **FIXED, DEPLOYED** (2026-12-25)
 
 **Symptom.** A task due 25 Dec showed on the 26 Dec cell, the wrong day was marked as today, and "next day" stayed on the same day.
