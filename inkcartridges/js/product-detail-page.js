@@ -2344,19 +2344,28 @@
          * backend without the column). Static copy only. Inserted after
          * .product-info__header (a direct .product-info child) so CSS order 1
          * puts it below Add, like #chip-notice. LC436 pigment rows get the
-         * owner's exact LC436 wording.
+         * owner's exact LC436P wording (email of 25 Dec 2026, replaces the 21 Dec
+         * text); other pigment rows get the same text without the range name.
+         * The ink volume line of that email is the ink_volume_ml spec pill.
          */
         renderInkType(info) {
             if (!info || info.source !== 'compatible' || document.getElementById('ink-type')) return;
             let title, text;
             if (info.ink_type === 'pigment') {
+                const isLc436 = /LC436/i.test(`${info.sku || ''} ${info.name || ''}`);
                 title = 'Ink type: Pigment-based';
-                text = /LC436/i.test(`${info.sku || ''} ${info.name || ''}`)
-                    ? 'Our pigment-based compatible LC436 ink range has some important advantages over genuine Brother LC437 ink cartridges. A pigment-based ink is more durable than dye-based ink because it resists fading for longer and doesn\'t smudge as much when drying. Pigment-based ink also has good long term durability in the form of water-fastness and UV resistance.'
-                    : 'This is a pigment-based ink. Pigment-based ink is more durable than dye-based ink because it resists fading for longer and doesn\'t smudge as much when drying. It also has good long term durability in the form of water-fastness and UV resistance.';
+                text = `
+                    <p>${isLc436 ? 'The pigmented LC436P ink range' : 'Pigment ink'} can be advantageous when prints need to last or withstand handling. Compared with dye ink, it generally offers:</p>
+                    <ul>
+                        <li>Better resistance to water and smudging.</li>
+                        <li>Better resistance to fading from light.</li>
+                    </ul>
+                    <p><strong>NB:</strong> ${isLc436
+                        ? 'Don\'t mix the LC436P pigment inks with the standard more common LC436 dye ink range'
+                        : 'Don\'t mix pigment inks with dye inks'} as mixing ink types can cause poor results or loss of pigment suspension causing printhead problems.</p>`;
             } else if (info.ink_type === 'dye') {
                 title = 'Ink type: Dye-based';
-                text = 'This is a dye-based ink. Dye-based ink gives bright, vivid colours and smooth photo prints. Prints can fade sooner in direct sunlight and can smudge if they get wet, so keep important prints away from light and moisture.';
+                text = '<p>This is a dye-based ink. Dye-based ink gives bright, vivid colours and smooth photo prints. Prints can fade sooner in direct sunlight and can smudge if they get wet, so keep important prints away from light and moisture.</p>';
             } else {
                 return;
             }
@@ -2365,7 +2374,7 @@
             anchor.insertAdjacentHTML('afterend', `
                 <div class="ink-type" id="ink-type">
                     <p class="ink-type__title">${title}</p>
-                    <p>${text}</p>
+                    ${text}
                 </div>`);
         },
 
