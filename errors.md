@@ -49,6 +49,8 @@ describing the same incident.
 
 **Built.** Admin page `#china-stock` (owner only): paste an order, see landed cost and break-even per product, put units on sale, correct the price or count later. Product page, cards, cart, drawer, checkout, wallet and business prices show the sale price, how many are left, and one "Sale saving" row. Every price comes from the backend. A sale price below break-even is refused by the backend. New route `POST /api/admin/sale-pools/:productId`; guest checkout can now cancel its own unpaid order with its payment id, so an abandoned payment gives the sale units back.
 
+**Prepare now, activate later (owner, 2026-12-28).** The order, typed sale prices, ticks and end date are saved as they are typed: in the browser, and in the admin's own `admin_ui_prefs` row (`chinaStock.draft`), so another device can finish it. `?` or an empty number marks a line "not complete"; it is left out and named. Nothing reaches the shop before Activate. The page always says where the copy is ("Saved in your account" or "Saved in this browser only"). Activate first compares versions: when another device changed the order, that version is loaded and nothing is sent. `AdminAPI.setUiPref()` now merges its key into the row as the account holds it now; before, any column choice in an old tab wrote back that tab's old copy of every other key.
+
 **Payment faults found by the independent check, and fixed.**
 
 | Fault | Fix |
@@ -64,7 +66,7 @@ describing the same incident.
 
 **Deploy order.** Backend first, then the storefront. No migration.
 
-**Files.** `js/admin/pages/china-stock.js`, `js/admin/{api,app}.js`, `js/{api,utils,cart,cart-drawer,cart-wallet,cart-deep-link,checkout-page,payment-page,order-totals,order-confirmation-page,product-detail-page,products,shop-page,business}.js`, `css/{components,pages}.css`, `tests/limited-sale-dec2026.test.js`; backend `src/routes/{orders,adminSalePools}.js`.
+**Files.** `js/admin/pages/china-stock.js`, `js/admin/{api,app}.js`, `js/{api,utils,cart,cart-drawer,cart-wallet,cart-deep-link,checkout-page,payment-page,order-totals,order-confirmation-page,product-detail-page,products,shop-page,business}.js`, `css/{components,pages}.css`, `tests/{limited-sale-dec2026,admin-column-customization}.test.js`; backend `src/routes/{orders,adminSalePools}.js`.
 
 ---
 

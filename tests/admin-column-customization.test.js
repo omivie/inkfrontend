@@ -198,13 +198,14 @@ test('DataTable exposes setColumns that swaps columns and repaints', () => {
 
 test('AdminAPI exposes getUiPrefs and setUiPref', () => {
   assert.match(API_SRC, /\n {2}getUiPrefs\(\) \{/, 'getUiPrefs must exist');
-  assert.match(API_SRC, /async setUiPref\(key, value\)/, 'setUiPref must exist');
+  assert.match(API_SRC, /async setUiPref\(key, value\b/, 'setUiPref must exist');
 });
 
 test('UI prefs read + write the Supabase admin_ui_prefs table', () => {
   const get = extractFunction(API_SRC, 'getUiPrefs() {');
   const set = extractFunction(API_SRC, 'async setUiPref(');
-  assert.match(get, /from\('admin_ui_prefs'\)\.select\('prefs'\)/, 'getUiPrefs must read admin_ui_prefs');
+  assert.match(get, /this\.fetchUiPrefs\(\)/, 'getUiPrefs must read the account copy');
+  assert.match(extractFunction(API_SRC, 'async fetchUiPrefs() {'), /from\('admin_ui_prefs'\)\.select\('prefs'\)/, 'fetchUiPrefs must read admin_ui_prefs');
   assert.match(set, /from\('admin_ui_prefs'\)\.upsert\(/, 'setUiPref must upsert admin_ui_prefs');
   assert.match(set, /onConflict:\s*'user_id'/, 'upsert must conflict-target user_id');
 });

@@ -3251,6 +3251,9 @@ const AdminAPI = {
                           // concurrent callers so a second call can never
                           // observe the half-resolved (local-only) state.
 
+  _uiPrefsUnsaved: {},                // keys set here that the account does not hold yet
+  _uiPrefsWrite: Promise.resolve(),   // the last write, so writes run in order
+
   _uiPrefsAccountId() {
     return (typeof Auth !== 'undefined' && Auth.user && Auth.user.id) ? Auth.user.id : 'anon';
   },
@@ -3272,6 +3275,22 @@ const AdminAPI = {
   },
 
   /**
+   * What the account holds right now: an object ({} when nothing is saved yet),
+   * or null when nobody is signed in. Throws when the store does not answer, so
+   * a caller can tell "nothing saved" from "could not look".
+   */
+  async fetchUiPrefs() {
+    const sb = this._sb();
+    const uid = (typeof Auth !== 'undefined' && Auth.user) ? Auth.user.id : null;
+    if (!sb || !uid) return null;
+    const { data, error } = await sb
+      .from('admin_ui_prefs').select('prefs').eq('user_id', uid).maybeSingle();
+    if (error) throw error;
+    const prefs = data && data.prefs;
+    return (prefs && typeof prefs === 'object' && !Array.isArray(prefs)) ? prefs : {};
+  },
+
+  /**
    * Read this admin's full preference object — the localStorage copy reconciled
    * against Supabase. Always resolves to an object.
    *
@@ -3287,16 +3306,10 @@ const AdminAPI = {
     this._uiPrefsPromise = (async () => {
       let resolved = this._uiPrefsReadLocal();
       try {
-        const sb = this._sb();
-        const uid = (typeof Auth !== 'undefined' && Auth.user) ? Auth.user.id : null;
-        if (sb && uid) {
-          const { data, error } = await sb
-            .from('admin_ui_prefs').select('prefs').eq('user_id', uid).maybeSingle();
-          if (error) throw error;
-          if (data && data.prefs && typeof data.prefs === 'object' && !Array.isArray(data.prefs)) {
-            resolved = data.prefs;
-            this._uiPrefsWriteLocal(data.prefs);
-          }
+        const stored = await this.fetchUiPrefs();
+        if (stored && Object.keys(stored).length) {
+          resolved = stored;
+          this._uiPrefsWriteLocal(stored);
         }
       } catch (e) {
         adminApiWarn('getUiPrefs: using local cache (table missing or offline)', e);
@@ -3311,28 +3324,51 @@ const AdminAPI = {
    * Persist a single preference key. Writes localStorage synchronously (so the
    * change is durable even if Supabase rejects) then upserts the whole object
    * to Supabase. Returns true when the durable write succeeded.
+   *
+   * The row holds every key, so the write starts from what the account holds
+   * now, not from what this tab read an hour ago: otherwise a column choice in
+   * an old tab puts back an old China stock order saved from another device.
+   * Writes run one at a time, and a key that failed goes out with the next one.
+   * `once`: never send a failed value later. For a caller that checks the
+   * account copy before each save, an old value sent blindly undoes that check.
    */
-  async setUiPref(key, value) {
+  async setUiPref(key, value, once = false) {
     const next = { ...(this._uiPrefsCache || this._uiPrefsReadLocal()), [key]: value };
     // Keep cache AND the shared promise pointing at the new value, so a later
     // getUiPrefs() (or one still in flight) can never resurrect a stale object.
     this._uiPrefsCache = next;
     this._uiPrefsPromise = Promise.resolve(next);
     this._uiPrefsWriteLocal(next);
-    try {
-      const sb = this._sb();
-      const uid = (typeof Auth !== 'undefined' && Auth.user) ? Auth.user.id : null;
-      if (!sb || !uid) return false;
-      const { error } = await sb.from('admin_ui_prefs').upsert(
-        { user_id: uid, prefs: next, updated_at: new Date().toISOString() },
-        { onConflict: 'user_id' },
-      );
-      if (error) throw error;
-      return true;
-    } catch (e) {
-      adminApiWarn('setUiPref: saved locally only (table missing or offline)', e);
+    this._uiPrefsUnsaved = { ...this._uiPrefsUnsaved, [key]: value };
+    const failed = () => {
+      if (once && this._uiPrefsUnsaved[key] === value) delete this._uiPrefsUnsaved[key];
       return false;
-    }
+    };
+    const write = this._uiPrefsWrite.then(async () => {
+      try {
+        const stored = await this.fetchUiPrefs();
+        if (!stored) return failed();
+        const sent = this._uiPrefsUnsaved;
+        const prefs = { ...stored, ...sent };
+        const { error } = await this._sb().from('admin_ui_prefs').upsert(
+          { user_id: Auth.user.id, prefs, updated_at: new Date().toISOString() },
+          { onConflict: 'user_id' },
+        );
+        if (error) throw error;
+        // Keep only what was set while this write was on its way.
+        this._uiPrefsUnsaved = Object.fromEntries(
+          Object.entries(this._uiPrefsUnsaved).filter(([k, v]) => sent[k] !== v));
+        this._uiPrefsCache = { ...prefs, ...this._uiPrefsUnsaved };
+        this._uiPrefsPromise = Promise.resolve(this._uiPrefsCache);
+        this._uiPrefsWriteLocal(this._uiPrefsCache);
+        return true;
+      } catch (e) {
+        adminApiWarn('setUiPref: saved locally only (table missing or offline)', e);
+        return failed();
+      }
+    });
+    this._uiPrefsWrite = write;
+    return write;
   },
 
   async getRibbonBrands() {

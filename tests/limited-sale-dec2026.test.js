@@ -103,10 +103,11 @@ test('China stock page: lines parse, and one rate shares the shipping by price',
   const ctx = { GST_INCL: 'incl. GST', GST_EXCL: 'excl. GST' };
   vm.createContext(ctx);
   vm.runInContext(src + '\nglobalThis.T = { parseLines, costRate };', ctx);
-  const { lines, errors } = ctx.T.parseLines('A1\t5\t2.00\n\n✓ B2, 10, $4.00\nbad line\na1 1 1');
+  const { lines, missing, errors } = ctx.T.parseLines('A1\t5\t2.00\n\n✓ B2, 10, $4.00\nbad line\na1 1 1\nC3 ? 6\nD4 2\nE5\nF6 2.5\nG7 1 0');
+  assert.equal(missing.map(m => `${m.sku}:${m.what}`).join(), 'C3:quantity,D4:price,E5:quantity and price');
   assert.equal(lines.length, 2);
   assert.equal(lines[1].done, true);
-  assert.equal(errors.length, 2, 'a broken line and a repeated SKU');
+  assert.equal(errors.length, 4, 'a broken line, a repeated SKU, half a unit and a price of 0');
   // Goods 50, paid 100: each 1.00 of goods costs 2.00, so A1 is 4.00 and B2 is 8.00.
   const { goods, rate } = ctx.T.costRate(lines, 100);
   assert.equal(goods, 50);
@@ -141,21 +142,32 @@ function chinaPage(api) {
     Modal: { confirm: (o) => { ctx.confirmed = o; } },
     AdminAPI: api,
     localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
+    setTimeout: (f, ms) => setTimeout(f, ms).unref(), clearTimeout,
   };
   vm.createContext(ctx);
   vm.runInContext(src + `
     loadPools = async () => {};
-    globalThis.T = { apply, rowHtml, runPreview, confirmApply, changePool, page,
-      set(o) { if ('container' in o) _container = o.container; if (o.rows) _rows = o.rows; if (o.lines) _lines = o.lines; },
+    globalThis.T = { apply, rowHtml, runPreview, confirmApply, changePool, page, saveDraft, syncDraft, markDone,
+      draft: () => _draft,
+      set(o) { if (o.draft) _draft = o.draft; if ('container' in o) _container = o.container; if (o.rows) _rows = o.rows; if (o.lines) _lines = o.lines; },
       rows: () => _rows, busy: () => _busy };`, ctx);
   const open = (values = {}) => {
     const els = {};
-    const container = { querySelector: (sel) => (els[sel] = els[sel] || { value: '', innerHTML: '', textContent: '', disabled: false, addEventListener() {}, querySelectorAll: () => [] }), querySelectorAll: () => [] };
+    const container = { querySelector: (sel) => (els[sel] = els[sel] || { value: '', innerHTML: '', textContent: '', style: {}, disabled: false, addEventListener() {}, querySelectorAll: () => [] }), querySelectorAll: () => [] };
     for (const [id, value] of Object.entries(values)) container.querySelector('#' + id).value = value;
     return { container, els };
   };
   return { T: ctx.T, ctx, store, toasts, open };
 }
+/** The admin's account: one saved object that several devices share. */
+function account(row = {}) {
+  return {
+    row, down: false,
+    fetchUiPrefs() { return this.down ? Promise.reject(new Error('down')) : Promise.resolve(structuredClone(this.row)); },
+    setUiPref(key, value) { if (this.down) return Promise.resolve(false); this.row[key] = structuredClone(value); return Promise.resolve(true); },
+  };
+}
+const PREF = 'chinaStock.draft';
 const fakeRow = () => { const cell = { innerHTML: '', textContent: '', className: '' }; return { querySelector: () => cell, querySelectorAll: () => [], classList: { add() {} } }; };
 
 test('China stock: a held product starts unticked at its own price, and says the total', () => {
@@ -175,13 +187,13 @@ for (const how of ['open', 'left', 'reopened']) {
     let answer;
     const api = { applySalePools: () => new Promise((r) => { answer = r; }) };
     // Whatever the API method is called, the page gets this one.
-    const h = chinaPage(new Proxy(api, { get: () => api.applySalePools }));
+    const own = account();
+    const h = chinaPage(new Proxy(api, { get: (_, name) => (/UiPref/.test(name) ? own[name].bind(own) : api.applySalePools) }));
     const text = 'A1\t5\t2\nB2\t1\t3';
     const first = h.open({ 'cs-lines': text, 'cs-total': '100', 'cs-target': '20' });
-    h.store.admin_china_stock_draft = JSON.stringify({ text, total: '100', target: '20' });
-    h.T.set({ container: first.container, lines: [{ sku: 'A1', qty: 5, unit_cost: 2, index: 0 }], rows: [{ product_id: 'p1' }] });
-    const done = h.T.apply([{ tr: fakeRow(), row: { product_id: 'p1', landed_cost_ex_gst: 5 }, sku: 'A1', qty: 5, price: 20 }], null);
-    await tick();
+    h.T.set({ draft: { text, total: '100', target: '20', prices: { A1: '20', B2: '9' }, at: 1 }, container: first.container, lines: [{ sku: 'A1', qty: 5, unit_cost: 2, index: 0 }], rows: [{ product_id: 'p1' }] });
+    const done = h.T.apply([{ tr: fakeRow(), row: { product_id: 'p1', landed_cost_ex_gst: 5 }, sku: 'A1', qty: 5, price: 20 }], null, 1);
+    for (let i = 0; i < 20 && !answer; i++) await tick();
     let second = null;
     if (how !== 'open') h.T.set({ container: null });
     if (how === 'reopened') {
@@ -191,7 +203,9 @@ for (const how of ['open', 'left', 'reopened']) {
     assert.equal(h.T.busy(), true, 'a second save cannot start');
     answer({ applied: 1, refused: 0, results: [{ product_id: 'p1', ok: true, added: 5, pool_remaining: 5, sale_price: 20 }] });
     await done;
-    assert.match(JSON.parse(h.store.admin_china_stock_draft).text, /^✓ A1\t5\t2\nB2/);
+    const kept = JSON.parse(h.store.admin_china_stock_draft);
+    assert.match(kept.text, /^✓ A1\t5\t2\nB2/);
+    assert.deepEqual(kept.prices, { B2: '9' }, 'the next order does not get the old price');
     if (second) {
       assert.match(second.els['#cs-lines'].value, /^✓ A1/);
       assert.equal(h.T.rows().length, 0, 'the old prices are gone');
@@ -199,6 +213,105 @@ for (const how of ['open', 'left', 'reopened']) {
     assert.equal(h.T.busy(), false);
   });
 }
+
+test('China stock: an order prepared on one device opens on another, prices and ticks included', async () => {
+  const shared = account();
+  const a = chinaPage(shared);
+  a.T.saveDraft({ text: 'A1 5 2\nB2 ?', total: '100', target: '20', prices: { A1: '19.5' }, off: { A1: true }, ends: '2027-02-01' });
+  assert.equal(await a.T.syncDraft(), 'saved');
+  assert.equal(shared.row[PREF].known, undefined, 'only the order goes out');
+  const b = chinaPage(shared);
+  const page = b.open();
+  b.T.set({ container: page.container });
+  await b.T.syncDraft();
+  assert.match(page.els['#cs-lines'].value, /B2 \?/);
+  assert.equal(b.T.draft().ends, '2027-02-01');
+  b.T.set({ lines: [{ sku: 'a1', qty: 5, unit_cost: 2 }] });
+  const row = { sku: 'a1', product_id: 'p1', flags: [], suggested_sale_price: 25, retail_price: 40, break_even: 10, pool_remaining: 0, pool_price: null };
+  const html = b.T.rowHtml(row, 0);
+  assert.match(html, /value="19\.50"/);
+  assert.doesNotMatch(html, /data-pick[^>]* checked/);
+  // Units held at another price: the old choice must not come back.
+  assert.match(b.T.rowHtml({ ...row, pool_remaining: 3, pool_price: 18 }, 0), /value="18\.00"/);
+});
+
+test('China stock: an order activated on another device cannot be activated here again', async () => {
+  const shared = account();
+  const text = 'A1 5 2';
+  const start = { text, total: '100', target: '20' };
+  let applied = 0;
+  const api = () => Object.assign(Object.create(shared), { applySalePools: async () => { applied += 1; return { results: [{ product_id: 'p1', ok: true }] }; } });
+  const a = chinaPage(api());
+  a.T.saveDraft(start);
+  await a.T.syncDraft();
+  const b = chinaPage(api());
+  await b.T.syncDraft();
+  const press = (h, at) => {
+    const page = h.open({ 'cs-lines': text });
+    h.T.set({ container: page.container, lines: [{ sku: 'A1', qty: 5, unit_cost: 2 }], rows: [{ product_id: 'p1' }] });
+    return h.T.apply([{ tr: fakeRow(), row: { product_id: 'p1' }, sku: 'A1', qty: 5, price: 20 }], null, at ?? h.T.draft().at);
+  };
+  await press(a);
+  await a.T.syncDraft();
+  assert.equal(applied, 1);
+  await press(b);
+  assert.equal(applied, 1, 'nothing sent from the old copy');
+  assert.match(b.toasts.join(), /changed on another device/);
+  assert.match(b.T.draft().text, /^✓ A1/);
+  assert.equal(b.T.busy(), false);
+  // The new version came in while the question was open: the old answer is void too.
+  await press(b, 1);
+  assert.equal(applied, 1);
+});
+
+test('China stock: a save that fails says so, and goes out later', async () => {
+  const shared = account();
+  const h = chinaPage(shared);
+  const page = h.open();
+  h.T.set({ container: page.container });
+  shared.down = true;
+  h.T.saveDraft({ text: 'A1 5 2' });
+  assert.equal(await h.T.syncDraft(), 'offline');
+  assert.match(page.els['#cs-saved'].textContent, /this browser only/);
+  assert.equal(JSON.parse(h.store.admin_china_stock_draft).text, 'A1 5 2');
+  shared.down = false;
+  assert.equal(await h.T.syncDraft(), 'saved');
+  assert.equal(shared.row[PREF].text, 'A1 5 2');
+  // The save went through but its answer was lost: still our own version.
+  const real = shared.setUiPref;
+  shared.setUiPref = function (k, v) { real.call(this, k, v); return Promise.resolve(false); };
+  h.T.saveDraft({ text: 'A1 5 3' });
+  h.T.draft().at += 5;
+  assert.equal(await h.T.syncDraft(), 'offline');
+  assert.equal(await h.T.syncDraft(), 'saved');
+  assert.equal(h.T.draft().text, 'A1 5 3');
+});
+
+test('account preferences: a write keeps what another device saved, and two writes keep each other', async () => {
+  const src = read('admin/api.js');
+  const body = src.slice(src.indexOf('  _uiPrefsCache: null'), src.indexOf('  async getRibbonBrands()'));
+  let row = { 'products.columns': 1 }; let down = false;
+  const ctx = {
+    Auth: { user: { id: 'u' } }, adminApiWarn() {}, localStorage: { getItem: () => null, setItem() {} },
+    sb: { from: () => ({
+      select: () => ({ eq: () => ({ maybeSingle: async () => (down ? { error: new Error('down') } : { data: { prefs: structuredClone(row) } }) }) }),
+      upsert: async (r) => { await tick(); row = structuredClone(r.prefs); return {}; },
+    }) },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(`globalThis.A = { _sb: () => sb, ${body} };`, ctx);
+  await ctx.A.getUiPrefs();
+  row['chinaStock.draft'] = 'from another device';
+  assert.deepEqual(await Promise.all([ctx.A.setUiPref('a', 1), ctx.A.setUiPref('b', 2)]), [true, true]);
+  assert.deepEqual(row, { 'products.columns': 1, 'chinaStock.draft': 'from another device', a: 1, b: 2 });
+  down = true;
+  assert.equal(await ctx.A.setUiPref('c', 3), false);
+  assert.equal(await ctx.A.setUiPref('chinaStock.draft', 'old', true), false);
+  down = false;
+  assert.equal(await ctx.A.setUiPref('d', 4), true);
+  assert.equal(row.c, 3, 'a failed key goes out with the next write');
+  assert.equal(row['chinaStock.draft'], 'from another device', 'a once key does not');
+});
 
 test('China stock: numbers changed while the prices were worked out are not used', async () => {
   let answer;
