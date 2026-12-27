@@ -27,8 +27,13 @@ check() {
 	git merge-base --is-ancestor origin/main HEAD || stop "main is behind origin/main, merge that first"
 	# Every new commit, not only the end result: a push publishes all of them.
 	# ponytail: known key formats only, use gitleaks if other kinds of secrets show up
-	hits=$(git log -p --format='commit %h' origin/main..HEAD |
-		grep -cE '^\+.*((sk|rk)_live_[A-Za-z0-9]{16}|whsec_[A-Za-z0-9]{24}|sb_secret_[A-Za-z0-9_]{16}|gh[pousr]_[A-Za-z0-9]{30}|github_pat_[A-Za-z0-9_]{30}|-----BEGIN [A-Z ]*PRIVATE KEY)' || true)
+	# The eyJ part is a Supabase service_role JWT (three base64 alignments); the public anon key does not match.
+	new=$(mktemp)
+	git log -p -m --text --no-color --no-ext-diff --no-textconv --format='commit %h' origin/main..HEAD >"$new" || stop "secret scan could not read the commits"
+	rc=0
+	hits=$(LC_ALL=C grep -acE '^\+.*((sk|rk)_live_[A-Za-z0-9]{16}|whsec_[A-Za-z0-9]{24}|sb_secret_[A-Za-z0-9_]{16}|gh[pousr]_[A-Za-z0-9]{30}|github_pat_[A-Za-z0-9_]{30}|-----BEGIN [A-Z ]*PRIVATE KEY|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*(c2VydmljZV9yb2xl|NlcnZpY2Vfcm9sZ|zZXJ2aWNlX3JvbG))' "$new") || rc=$?
+	rm -f "$new"
+	[ "$rc" -le 1 ] || stop "secret scan failed"
 	[ "$hits" -eq 0 ] || stop "$hits new lines look like a secret key. Nothing was pushed."
 
 	log=$(mktemp) # node runs the test files in parallel by itself; splitting them further gave no speed
