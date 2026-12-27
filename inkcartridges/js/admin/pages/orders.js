@@ -3441,6 +3441,7 @@ function buildOrderModalContent(modal, o, events, breakdown, { detailLoadFailed 
     `<button class="admin-btn admin-btn--ghost admin-btn--sm" data-action="shipping-info" title="Jump to the carrier, tracking number and tracking link for this order">${icon('fulfillment', 13, 13)} Shipping</button>`,
     `<button class="admin-btn admin-btn--ghost admin-btn--sm" data-action="add-note">${icon('dashboard', 13, 13)} Add Note</button>`,
     `<button class="admin-btn admin-btn--ghost admin-btn--sm" data-action="resend-invoice">${icon('mail', 13, 13)} Resend Invoice</button>`,
+    `<button class="admin-btn admin-btn--ghost admin-btn--sm" data-action="print-receipt" title="Open the same PDF the customer gets by email, ready to print">${icon('download', 13, 13)} Print Receipt</button>`,
     `<button class="admin-btn admin-btn--danger admin-btn--sm" data-action="create-refund">${icon('refunds', 13, 13)} Refund</button>`,
   ];
   // Blocked orders keep a DISABLED button carrying the reason, rather than no
@@ -3475,6 +3476,41 @@ function buildOrderModalContent(modal, o, events, breakdown, { detailLoadFailed 
   bindShippingSection(o);
 }
 
+/**
+ * Open the document the customer was emailed, in a new tab, to print and hand over.
+ *
+ * A sale that came from an operator invoice has no receipt of its own: what that
+ * customer is emailed is the invoice PDF, so that is what opens. (Its sales record
+ * also leaves out custom items and discounts, so a receipt built from it would not
+ * add up.) A quick order with no invoice yet gets neither: the server's receipt for one
+ * says it was paid by card and leaves out free-text and credit rows, so the operator is
+ * sent to make the invoice instead of handing over a wrong document. Website orders open
+ * their receipt.
+ */
+async function printOrderReceipt(order) {
+  const fromInvoice = !!order.invoice_id && orderChannel(order) !== ORDER_CHANNEL.WEB;
+  if (!fromInvoice && orderChannel(order) === ORDER_CHANNEL.QUICK_ORDER) {
+    Toast.warning('This quick order has no invoice yet. Create its invoice first, then print that.');
+    return;
+  }
+  // Opened before the await, or the browser treats it as a pop-up and blocks it.
+  const tab = window.open('', '_blank');
+  if (!tab) { Toast.error('Your browser blocked the new tab. Allow pop-ups for this site, then try again.'); return; }
+  try {
+    tab.location.href = fromInvoice
+      ? await AdminAPI.downloadInvoicePdf(order.invoice_id)
+      : await AdminAPI.getOrderReceiptUrl(order.id);
+  } catch (err) {
+    tab.close();
+    window.DebugLog?.warn?.('[orders] receipt print failed:', err?.message);
+    Toast.error(err?.status === 403
+      ? 'Your admin role can’t open this document. Ask the owner to print it.'
+      : err?.status !== 404 ? 'Couldn’t open the receipt. Please try again.'
+        : fromInvoice ? 'The invoice for this order no longer exists.'
+          : 'There is no receipt for this order yet. One is created when the order is paid.');
+  }
+}
+
 function bindModalActions(modal, order, deleteRight = null) {
   // Delegated, not bound to the button itself: a successful resend replaces the
   // [data-om-sent] cell's innerHTML, which would discard a direct listener.
@@ -3487,6 +3523,7 @@ function bindModalActions(modal, order, deleteRight = null) {
   modal.querySelector('[data-action="shipping-info"]')?.addEventListener('click', () => focusShippingSection());
   modal.querySelector('[data-action="add-note"]')?.addEventListener('click', () => showNoteModal(order));
   modal.querySelector('[data-action="create-refund"]')?.addEventListener('click', () => showRefundModal(order));
+  modal.querySelector('[data-action="print-receipt"]')?.addEventListener('click', () => printOrderReceipt(order));
   modal.querySelector('[data-action="resend-invoice"]')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     if (!confirm(`Resend invoice email for ${order.order_number || order.id}?`)) return;

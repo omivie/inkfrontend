@@ -3778,6 +3778,24 @@ const AdminAPI = {
 
   // ---- Orders → Compliance (audit log only; payment breakdown + invoice preview deleted 2026-12-21) ----
 
+  // The PDF the customer was emailed for this order (receipt, or invoice on Net 30),
+  // rendered by the same backend function. Returns a Blob object URL.
+  // 404 = no receipt exists yet: one is only created once the order is paid.
+  async getOrderReceiptUrl(orderId) {
+    const token = window.Auth?.session?.access_token;
+    if (!token) throw new Error('Not authenticated');
+    const resp = await fetch(`${Config.API_URL}/api/admin/audit/invoice-preview/${encodeURIComponent(orderId)}`, {
+      credentials: 'omit',
+      headers: { 'Authorization': `Bearer ${token}` },
+    });
+    if (!resp.ok) {
+      const err = new Error(`Receipt fetch failed: ${resp.status}`);
+      err.status = resp.status;
+      throw err;
+    }
+    return URL.createObjectURL(await resp.blob());
+  },
+
   async getAuditLogs(params = {}) {
     try {
       const qs = new URLSearchParams();
@@ -4857,7 +4875,7 @@ const AdminAPI = {
       credentials: 'omit',
       headers: { 'Authorization': `Bearer ${token}` },
     });
-    if (!resp.ok) throw new Error(`Invoice PDF fetch failed: ${resp.status}`);
+    if (!resp.ok) throw Object.assign(new Error(`Invoice PDF fetch failed: ${resp.status}`), { status: resp.status });
     const blob = await resp.blob();
     return URL.createObjectURL(blob);
   },

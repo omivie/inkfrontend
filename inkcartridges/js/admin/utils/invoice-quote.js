@@ -810,7 +810,7 @@ export const hasManualDiscount = (l) => {
 
 /** Strip a manual discount claim from a line without touching its price. */
 export function clearDiscount(line) {
-  return { ...line, discountSaving: null, discountNote: '' };
+  return { ...line, discountSaving: null, discountNote: '', discountEach: null };
 }
 
 // =========================================================================

@@ -333,7 +333,7 @@ test('§5 retyping the price clears the discount claim', () => {
   const body = fnBody(INVOICES, 'function onFormInput(');
   assert.match(body, /clearDiscount\(clearVolume\(_draft\.lines\[i\]\)\)/);
   assert.deepEqual(plain(clearDiscount({ unitCost: 59, discountSaving: 40, discountNote: 'x' })),
-    { unitCost: 59, discountSaving: null, discountNote: '' });
+    { unitCost: 59, discountSaving: null, discountNote: '', discountEach: null });
 });
 
 test('§5 a quote reply must NOT withdraw a discount the operator gave', () => {

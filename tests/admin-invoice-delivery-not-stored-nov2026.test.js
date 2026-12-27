@@ -88,12 +88,12 @@ test('reopen: server-missing + a kept copy ⇒ restored and labelled; no copy �
 });
 
 test('save: echo without `delivery` keeps the copy + flags the toast; echo WITH it clears the copy (self-retiring)', () => {
-  const fn = block(INVOICES, 'async function persistDraft(', '/**\n * Did the invoice service keep');
+  const fn = block(INVOICES, 'async function writeDraft(', '/**\n * Did the invoice service keep');
   const keep = fn.indexOf("if (deliveryStoreState(saved) === 'server-missing') {");
-  assert.ok(keep > fn.indexOf('_draft.id = saved.id ?? _draft.id'), 'a NEW invoice is kept under its new id');
-  assert.match(fn, /DeliveryKeep\.write\(_draft\.id, payload\.delivery\);\s*_deliveryNotStored = !!payload\.delivery;/);
-  assert.match(fn, /else \{\s*DeliveryKeep\.write\(_draft\.id, null\);/);
-  assert.ok(keep < fn.indexOf('syncStoredPdf()'), 'decided before the PDF upload, which can fail');
+  assert.ok(keep > fn.indexOf('d.id = saved.id ?? d.id'), 'a NEW invoice is kept under its new id');
+  assert.match(fn, /DeliveryKeep\.write\(d\.id, payload\.delivery\);\s*if \(editorAlive\(token\)\) _deliveryNotStored = !!payload\.delivery;/);
+  assert.match(fn, /else \{\s*DeliveryKeep\.write\(d\.id, null\);/);
+  assert.ok(keep < fn.indexOf('syncStoredPdf('), 'decided before the PDF upload, which can fail');
 });
 
 // ── Backend 2026-11-22 (migration 215): `delivery` is stored, GET always has the key ──

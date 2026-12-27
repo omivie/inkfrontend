@@ -297,7 +297,7 @@ test('§5 a custom row renders no product picker and no SKU box', () => {
   assert.doesNotMatch(custom, /inv-ac/, 'no catalogue dropdown offering to turn it into a product line');
   assert.doesNotMatch(custom, /data-lfield="code"/);
   // And the description box on a custom row is equally picker-free.
-  assert.match(body, /const descCell = \(ship \|\| custom\)/,
+  assert.match(body, /const descCell = \(ship \|\| custom \|\| totalDisc\)/,
     'a custom row must not open a product dropdown on its description either');
 });
 

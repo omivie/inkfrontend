@@ -5566,6 +5566,10 @@ button.order-sent:focus-visible { outline: 2px solid var(--cyan); outline-offset
   font-size: 11.5px; color: var(--text-muted, #6b7280); text-decoration: underline;
 }
 .inv-disc__undo:hover { color: var(--danger, #ef4444); }
+/* Discount on the whole invoice (ERR-426): one row between the lines and Freight. */
+.inv-total-disc { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-top: 12px; }
+.inv-total-disc .admin-select { width: 64px; height: 30px; padding-top: 0; padding-bottom: 0; }
+.inv-total-disc .inv-section__hint { margin: 0; flex: 1 1 220px; align-self: center; }
 /* "Goods came back" strip under a credit line (ERR-411). Same full-width slot as the discount
    strip, and swapped on its own while typing — never the inputs (ERR-179). */
 .inv-line__ret {
