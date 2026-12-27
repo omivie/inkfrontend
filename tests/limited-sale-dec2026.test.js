@@ -278,6 +278,40 @@ for (const [how, answer, asksAgain] of [['paid after all', { ok: false, code: 'O
   });
 }
 
+for (const [how, answer, order, goes, says] of [
+  ['charged although Stripe said error', { ok: false, code: 'ORDER_ALREADY_PAID' }, { total_amount: 32 }, '/order-confirmation?order=N8', false],
+  ['really refused', { ok: true }, { total_amount: 32 }, '', true],
+  ['a new total, stopped before the charge', { ok: true }, { total_amount: 35 }, '', true],
+]) {
+  test(`Apple Pay / Google Pay on checkout: ${how}`, async () => {
+    const cancelled = [];
+    const ctx = payPage({ cancelOrder: async (...a) => { cancelled.push(a); return answer; } });
+    const { P } = ctx;
+    const on = {};
+    let charges = 0, failed = 0;
+    const el = { remove() {}, dataset: {}, disabled: false };
+    ctx.document.getElementById = () => el;
+    Object.assign(P, {
+      walletDiag: { say() {}, violations: [] }, totals: { total: 32 }, shownTotal: () => 32, isSubmitting: false,
+      showServerTotal() {},
+      stripe: {
+        elements: () => ({ create: () => ({ on: (n, f) => { on[n] = f; }, mount() {} }), submit: async () => ({}) }),
+        confirmPayment: async () => { charges++; return { error: { code: 'api_connection_error', message: 'lost' } }; },
+      },
+      createStripeOrder: async () => ({ status: 'confirm', order_number: 'N8', client_secret: 'pi_8_secret_x', order }),
+    });
+    P.initExpressCheckout({ totalCents: 3200 });
+    on.ready({ availablePaymentMethods: { applePay: true } });
+    await on.confirm({ paymentFailed: () => { failed++; } });
+    assert.equal(charges, order.total_amount === 32 ? 1 : 0);
+    assert.equal(failed, 1, 'the wallet sheet must close');
+    assert.deepEqual(cancelled, [['N8', 'pi_8_secret_x']]);
+    assert.equal(ctx.window.location.href, goes);
+    assert.equal(Boolean(ctx.shown), says);
+    assert.equal(P.isSubmitting, !says);
+  });
+}
+
 test('no card path cancels directly after an error: only the helper knows a paid order', () => {
   // payment-page: the helper itself. cart-wallet: before confirmPayment, nothing charged yet.
   for (const f of ['payment-page.js', 'cart-wallet.js']) {
