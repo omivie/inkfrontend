@@ -290,7 +290,8 @@ test('§20 prepaint: flag off ⇒ off; a remembered no-wallet device ⇒ hidden;
 });
 
 test('§20 Stripe.js and payment-page.js start BEFORE the cart is ready, and the ECE mounts before it too', async () => {
-    const h = wallet({ readyMs: 80, stripeMs: 20 });
+    // The cart is far slower than Stripe here: with 60 ms between them a busy machine failed this test.
+    const h = wallet({ readyMs: 600, stripeMs: 20 });
     const done = h.w.init();
     await sleep(60);
     assert.equal(h.w.state, 'loading', 'ECE ready but the amount is provisional ⇒ still loading');
