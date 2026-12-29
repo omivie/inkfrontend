@@ -645,6 +645,12 @@
 
 /* ---- Data Tables ---- */
 .admin-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+/* China stock: headings stay on screen. A box with overflow auto or hidden ties sticky
+   headings to that box, not to the page. So body gets clip (same as modern-effects.css),
+   and the wrap gets its own height, or no overflow at all when the table fits. */
+.admin:has(.cs-table-box) { overflow-x: clip; }
+.cs-table-box .admin-table-wrap { max-height: calc(100vh - 80px); }
+.cs-table-box--fits .admin-table-wrap { max-height: none; overflow: visible; }
 .admin-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .admin-table th {
   text-align: left; padding: 6px 10px;
