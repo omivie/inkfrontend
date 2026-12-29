@@ -4051,10 +4051,6 @@ function showNoteModal(order) {
 }
 
 function showRefundModal(order) {
-  const createdAt = new Date(order.created_at);
-  const now = new Date();
-  const minutesSinceCreation = (now - createdAt) / 60000;
-  const canFullRefund = minutesSinceCreation <= 10;
   const total = order.total_amount ?? order.total ?? null;
 
   if (total == null || isNaN(total) || total <= 0) {
@@ -4075,9 +4071,8 @@ function showRefundModal(order) {
       <div class="admin-form-group">
         <label>Amount (NZD)</label>
         <input class="admin-input" type="number" step="0.01" min="0.01" id="refund-amount"
-          max="${total}" value="${canFullRefund ? total : ''}"
-          placeholder="${canFullRefund ? 'Full refund allowed' : 'Partial refund only'}">
-        ${!canFullRefund ? '<div class="admin-form-help">Order is older than 10 minutes \u2014 partial refund only.</div>' : '<div class="admin-form-help">Full refund allowed (order within 10 min).</div>'}
+          max="${total}" value="${total}">
+        <div class="admin-form-help">Full order total. Enter less for a partial refund.</div>
       </div>
       <div class="admin-form-group">
         <label>Reason Code *</label>
@@ -4090,6 +4085,7 @@ function showRefundModal(order) {
           <option value="customer_request">Customer request</option>
           <option value="duplicate">Duplicate order</option>
           <option value="fraud">Fraud / Unauthorized</option>
+          <option value="out_of_stock">No stock</option>
           <option value="other">Other</option>
         </select>
       </div>
@@ -4114,10 +4110,6 @@ function showRefundModal(order) {
 
     if (!amount || amount <= 0) { Toast.warning('Enter a valid amount'); return; }
     if (amount > total) { Toast.warning('Amount cannot exceed order total.'); return; }
-    if (!canFullRefund && amount >= total) {
-      Toast.warning('Full refund not allowed after 10 minutes. Use partial refund.');
-      return;
-    }
     if (!reasonCode) { Toast.warning('Reason code is required'); return; }
 
     const btn = modal.footer.querySelector('[data-action="submit"]');

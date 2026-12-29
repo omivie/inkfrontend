@@ -41,6 +41,26 @@ describing the same incident.
 
 ---
 
+## ERR-428 — Admin could not record a full refund on an order older than 10 minutes, and "No stock" was not a refund reason — **FIXED, NOT DEPLOYED** (2026-12-29)
+
+**Request (owner).** "Make it so that we are allowed to do complete refunds", and add no stock as a reason.
+
+**Cause.** The 10-minute rule stood in three places: the refund form on an order (`orders.js`), the form on the Refunds page (`refunds.js`), and `POST /api/admin/refunds` in the backend. The backend already accepted the reason `out_of_stock`; neither form offered it.
+
+**Fix.** The rule is gone from all three. The form on an order starts with the full order total. Both forms offer "No stock" (`out_of_stock`). The backend still refuses an amount above the order total, and refunds that add up past it.
+
+**What this form does and does not do (unchanged).** "Create Refund" records the refund and emails the customer. It does not send money back. Only the order status change to "Refunded" calls Stripe. That route also inserts its own refund row for the full total, without a check for earlier rows, so doing both lists the refund twice.
+
+**Known, not changed.** When a "No stock" refund is marked processed, the backend creates a one-use $10 coupon for the customer. From the code, the email that carries the coupon code is skipped, because a refund email for that order already exists from the creation step.
+
+**Measured.** Both forms run in Node with a fake API and an old $100 order: $100 is sent, and $100.01 is refused on the order form. The backend route answers 201 for a full refund on an old order and 400 above the total (mocked database). Not measured: a real refund, or the live database's own rules for `reason_code`.
+
+**Deploy order.** Backend first, then the website. No migration.
+
+**Files.** `js/admin/pages/{orders,refunds}.js`, `js/admin/app.js` and `html/admin/index.html` (version), `tests/full-refund-any-age-dec2026.test.js`; backend `src/routes/admin.js`, `__tests__/security-admin-roles-dec2026.test.js`.
+
+---
+
 ## ERR-427 — The backend could sell a limited number of units at a sale price, but the shop never showed it, and three payment faults could charge a buyer twice or at the wrong total — **FIXED, DEPLOYED** (2026-12-29)
 
 **Request (owner).** Stock ordered direct from China must sell before supplier stock, at a sale price, and only for the units we hold. "We have 3 at $5; more than 3 costs the normal $10." Also: the break-even price of each product with shipping and fees included, and an admin page for these orders.

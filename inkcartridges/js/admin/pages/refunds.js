@@ -274,6 +274,7 @@ function showCreateRefundFlow() {
           <option value="customer_request">Customer request</option>
           <option value="duplicate">Duplicate order</option>
           <option value="fraud">Fraud / Unauthorized</option>
+          <option value="out_of_stock">No stock</option>
           <option value="other">Other</option>
         </select>
       </div>
@@ -313,14 +314,9 @@ function showCreateRefundFlow() {
       const exact = window.OrderNumber.pickExact(orders, val);
       if (exact) {
         foundOrder = exact;
-        const created = new Date(foundOrder.created_at);
-        const minAgo = ((Date.now() - created) / 60000).toFixed(0);
-        const canFull = minAgo <= 10;
         const orderTotal = foundOrder.total_amount ?? foundOrder.total ?? 0;
         orderInfo.innerHTML = `Found: ${esc(window.OrderNumber.forDisplay(foundOrder.order_number) || foundOrder.id?.slice(0, 8))} \u2014 ${formatPrice(orderTotal)} \u2014 ${esc(foundOrder.status || '')}`;
-        amountHelp.textContent = canFull
-          ? `Full refund allowed (order is ${minAgo}min old, within 10min window)`
-          : `Partial refund only (order is ${minAgo}min old, past 10min window)`;
+        amountHelp.textContent = `Up to ${formatPrice(orderTotal)} for a full refund.`;
       } else if (orders.length) {
         // Candidates came back, but none of them IS the order that was asked
         // for. A refund must never be attached to a near-miss, so name what did
@@ -352,15 +348,6 @@ function showCreateRefundFlow() {
 
     if (!amount || amount <= 0) { Toast.warning('Enter a valid amount'); return; }
     if (!reasonCode) { Toast.warning('Reason code is required'); return; }
-
-    // Full refund rule enforcement
-    const created = new Date(foundOrder.created_at);
-    const minAgo = (Date.now() - created) / 60000;
-    const refundTotal = foundOrder.total_amount ?? foundOrder.total;
-    if (minAgo > 10 && refundTotal && amount >= refundTotal) {
-      Toast.warning('Full refund not allowed after 10 minutes. Use partial refund.');
-      return;
-    }
 
     const btn = modal.footer.querySelector('[data-action="submit"]');
     btn.disabled = true;
