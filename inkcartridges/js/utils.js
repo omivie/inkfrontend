@@ -2551,8 +2551,8 @@ const SaleOffer = (function () {
         return { saleUnits, normalUnits, normalUnit };
     }
 
-    /** "3 left at this price", for a card. */
-    function leftLabel(offer) { return `${offer.remaining} left at this price`; }
+    /** "On sale: 3 left at this price", for a card. */
+    function leftLabel(offer) { return `On sale: ${offer.remaining} left at this price`; }
 
     return { read, stockOf, split, leftLabel };
 })();

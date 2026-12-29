@@ -53,7 +53,9 @@ describing the same incident.
 
 **Coupon removed (owner, 2026-12-29).** When a "No stock" refund was marked processed, the backend created a one-use $10 coupon for the customer. That step is gone (backend PR #19). Coupons that already exist stay valid.
 
-**Known, not changed.** `createRefund`, `updateRefundStatus` and `deleteRefund` in `js/admin/api.js` do not check `resp.ok`, so the forms can show success after the backend refused the request. The status "Refunded" does not check for refunds that are already recorded, so on a Stripe order it can pay money that was already returned by hand.
+**Refused refunds and the list, fixed later the same day.** `createRefund`, `updateRefundStatus` and `deleteRefund` in `js/admin/api.js` did not check `resp.ok`, so the forms said "Refund created" after the backend refused the request. They now throw, and the forms show the backend's reason. The Refunds page had three list faults of its own: `getRefunds` dropped the row count in `meta`, so only the newest 20 rows could be opened; a failed load read as an empty list; and a new refund was not visible from page 2 onward. The tab "Queue (Pending/Failed)" only ever asked for pending rows and is now named "Queue (Pending)".
+
+**Known, not changed.** The status "Refunded" does not check for refunds that are already recorded, so on a Stripe order it can pay money that was already returned by hand.
 
 **Measured.** Both forms run in Node with a fake API and an old $100 order: $100 is sent, and $100.01 is refused on the order form. The backend route answers 201 for a full refund on an old order and 400 above the total (mocked database). Not measured: a real refund, or the live database's own rules for `reason_code`.
 

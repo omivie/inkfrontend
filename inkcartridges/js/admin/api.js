@@ -1211,7 +1211,9 @@ const AdminAPI = {
       if (filters.status) params.set('status', filters.status);
       if (filters.search) params.set('search', filters.search);
       const resp = await window.API.get(`/api/admin/refunds?${params}`);
-      return resp?.data ?? null;
+      if (!resp?.data) return null;
+      // The row count is in `meta`. Without it the list ends at the first 20 rows.
+      return { ...resp.data, pagination: resp.meta ?? null };
     } catch (e) {
       adminApiWarn('Failed to load refunds', e);
       return null;
@@ -1227,6 +1229,7 @@ const AdminAPI = {
         reason_code: reasonCode,
         reason_note: reasonNote || null,
       });
+      if (resp && resp.ok === false) throw errorFromEnvelope(resp, 'The refund was not saved');
       return resp?.data ?? null;
     } catch (e) {
       DebugLog.warn('[AdminAPI] createRefund failed:', e.message);
@@ -1237,6 +1240,7 @@ const AdminAPI = {
   async updateRefundStatus(refundId, status) {
     try {
       const resp = await window.API.put(`/api/admin/refunds/${refundId}`, { status });
+      if (resp && resp.ok === false) throw errorFromEnvelope(resp, 'The refund was not updated');
       return resp?.data ?? null;
     } catch (e) {
       DebugLog.warn('[AdminAPI] updateRefundStatus failed:', e.message);
@@ -1247,6 +1251,7 @@ const AdminAPI = {
   async deleteRefund(refundId) {
     try {
       const resp = await window.API.delete(`/api/admin/refunds/${refundId}`);
+      if (resp && resp.ok === false) throw errorFromEnvelope(resp, 'The refund was not deleted');
       return resp?.data ?? null;
     } catch (e) {
       DebugLog.warn('[AdminAPI] deleteRefund failed:', e.message);

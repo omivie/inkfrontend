@@ -85,7 +85,8 @@ async function loadRefunds() {
   const data = await AdminAPI.getRefunds(filters, _page, 20);
   if (!_table) return; // destroyed during await
   if (!data) {
-    _table.setData([], null);
+    // Not an empty list: a refund that was just created must not look lost.
+    _table.setError('Refunds could not be loaded', loadRefunds);
     return;
   }
   const rows = Array.isArray(data) ? data : (data.refunds || data.data || []);
@@ -111,7 +112,7 @@ function renderContent() {
 
   // Tabs
   html += `<div class="admin-tabs">
-    <button class="admin-tab${_tab === 'queue' ? ' active' : ''}" data-tab="queue">Queue (Pending/Failed)</button>
+    <button class="admin-tab${_tab === 'queue' ? ' active' : ''}" data-tab="queue">Queue (Pending)</button>
     <button class="admin-tab${_tab === 'all' ? ' active' : ''}" data-tab="all">All Refunds</button>
     ${AdminAuth.isOwner() ? `<button class="admin-tab${_tab === 'analytics' ? ' active' : ''}" data-tab="analytics">Analytics</button>` : ''}
   </div>`;
@@ -356,6 +357,7 @@ function showCreateRefundFlow() {
       await AdminAPI.createRefund(foundOrder.id, { type, amount, reasonCode, reasonNote });
       Toast.success(`${type === 'chargeback' ? 'Chargeback' : 'Refund'} created`);
       Modal.close();
+      _page = 1; // the newest refund is on the first page
       loadRefunds();
     } catch (e) {
       Toast.error(`Failed: ${e.message}`);
