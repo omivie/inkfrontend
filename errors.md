@@ -50,11 +50,14 @@ the apply route refuses that.
 
 **Fix (backend `computePreview`).** Every unit now earns the same share of its landed cost above
 break-even. The share is the smallest one that keeps the profit of the whole order at or above what it
-was. Limits that always hold: never under the target price, never above 1% under the competitor, always
-below the normal price. So equal costs give equal prices unless a limit stops it.
+was. Limits, strongest first: below the normal price, not under the target price, 1% under the competitor. So equal costs give equal prices unless a limit stops it.
 
 **Also.** The table shows "China price" (their currency) and "Usual supplier" (`cost_price`, ex GST).
 A price the admin typed is kept; only suggestions changed.
+
+**Known limits.** A product already held at a fixed sale price still counts in the evening, so the others
+can be set too low when part of an order is a top-up. A competitor price above 5 times the China cost is
+ignored by the anchor lookup. The order total holds only when every row is activated.
 
 **Files.** Backend `src/routes/adminSalePools.js`, `__tests__/sale-pools-dec2026.test.js` ·
 `inkcartridges/js/admin/pages/china-stock.js` · `tests/limited-sale-dec2026.test.js`.
