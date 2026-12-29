@@ -41,7 +41,7 @@ describing the same incident.
 
 ---
 
-## ERR-428 — Admin could not record a full refund on an order older than 10 minutes, and "No stock" was not a refund reason — **FIXED, NOT DEPLOYED** (2026-12-29)
+## ERR-428 — Admin could not record a full refund on an order older than 10 minutes, and "No stock" was not a refund reason — **FIXED** (2026-12-29)
 
 **Request (owner).** "Make it so that we are allowed to do complete refunds", and add no stock as a reason.
 
@@ -51,7 +51,9 @@ describing the same incident.
 
 **What this form does and does not do (unchanged).** "Create Refund" records the refund and emails the customer. It does not send money back. Only the order status change to "Refunded" calls Stripe. That route also inserts its own refund row for the full total, without a check for earlier rows, so doing both lists the refund twice.
 
-**Known, not changed.** When a "No stock" refund is marked processed, the backend creates a one-use $10 coupon for the customer. From the code, the email that carries the coupon code is skipped, because a refund email for that order already exists from the creation step.
+**Coupon removed (owner, 2026-12-29).** When a "No stock" refund was marked processed, the backend created a one-use $10 coupon for the customer. That step is gone (backend PR #19). Coupons that already exist stay valid.
+
+**Known, not changed.** `createRefund`, `updateRefundStatus` and `deleteRefund` in `js/admin/api.js` do not check `resp.ok`, so the forms can show success after the backend refused the request. The status "Refunded" does not check for refunds that are already recorded, so on a Stripe order it can pay money that was already returned by hand.
 
 **Measured.** Both forms run in Node with a fake API and an old $100 order: $100 is sent, and $100.01 is refused on the order form. The backend route answers 201 for a full refund on an old order and 400 above the total (mocked database). Not measured: a real refund, or the live database's own rules for `reason_code`.
 
