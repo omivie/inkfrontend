@@ -61,7 +61,7 @@ test('ERR-320: no coupon path stores the aggregate summary.discount as the coupo
     assert.doesNotMatch(code, /\? summary\.discount : 0;/);
     assert.doesNotMatch(code, /: \(summary\.discount \|\| 0\)\)/);
     assert.doesNotMatch(code, /coupon\.discount_amount \|\| summary\?\.discount \|\| 0/);
-    assert.equal((code.match(/this\._couponPart\(|self\._couponPart\(/g) || []).length, 4, 'all four coupon re-reads use the split');
+    assert.equal((code.match(/this\._couponPart\(|self\._couponPart\(/g) || []).length, 5, 'every coupon re-read uses the split (the fifth is calculateDiscount, ERR-427)');
 });
 
 test('the cart never prints a local "you qualify for free shipping" — only the server can make that promise', () => {

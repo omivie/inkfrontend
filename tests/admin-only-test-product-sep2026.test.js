@@ -641,7 +641,7 @@ test('§10 validateCart returns a terminal `blocked` instead of throwing', () =>
     };
     vm.createContext(sandbox);
     Object.assign(sandbox, { setTimeout, clearTimeout, Date, Promise });
-    vm.runInContext(`globalThis.Cart = { validationState: 'unknown', validationErrors: [], ${body} };`, sandbox);
+    vm.runInContext(`globalThis.Cart = { validationState: 'unknown', validationErrors: [], expectedSaleUnits: () => ({}), ${body} };`, sandbox);
     return sandbox.Cart;
   };
 

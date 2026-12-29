@@ -3251,8 +3251,21 @@ const AdminAPI = {
                           // concurrent callers so a second call can never
                           // observe the half-resolved (local-only) state.
 
+  _uiPrefsUnsaved: {},                // keys set here that the account does not hold yet
+  _uiPrefsWrite: Promise.resolve(),   // the last write, so writes run in order
+
   _uiPrefsAccountId() {
     return (typeof Auth !== 'undefined' && Auth.user && Auth.user.id) ? Auth.user.id : 'anon';
+  },
+
+  /** Another account signed in: what is kept in memory belongs to the last one. */
+  _uiPrefsSwitch() {
+    const uid = this._uiPrefsAccountId();
+    if (this._uiPrefsOwner === uid) return;
+    this._uiPrefsOwner = uid;
+    this._uiPrefsCache = null;
+    this._uiPrefsPromise = null;
+    this._uiPrefsUnsaved = {};
   },
 
   _uiPrefsLocalKey() {
@@ -3272,6 +3285,32 @@ const AdminAPI = {
   },
 
   /**
+   * What the account holds right now: an object ({} when nothing is saved yet),
+   * or null when nobody is signed in. Throws when the store does not answer, so
+   * a caller can tell "nothing saved" from "could not look".
+   */
+  async fetchUiPrefs() {
+    const row = await this._uiPrefsRow();
+    return row && row.prefs;
+  },
+
+  /** The row as it is now: { prefs, stamp }. `stamp` is null when there is no row yet. */
+  async _uiPrefsRow() {
+    const sb = this._sb();
+    const uid = (typeof Auth !== 'undefined' && Auth.user) ? Auth.user.id : null;
+    if (!sb || !uid) return null;
+    const { data, error } = await sb
+      .from('admin_ui_prefs').select('prefs, updated_at').eq('user_id', uid).maybeSingle();
+    if (error) throw error;
+    if (this._uiPrefsAccountId() !== uid) return null; // someone else signed in meanwhile
+    const prefs = data && data.prefs;
+    return {
+      prefs: (prefs && typeof prefs === 'object' && !Array.isArray(prefs)) ? prefs : {},
+      stamp: data ? data.updated_at : null,
+    };
+  },
+
+  /**
    * Read this admin's full preference object — the localStorage copy reconciled
    * against Supabase. Always resolves to an object.
    *
@@ -3282,25 +3321,22 @@ const AdminAPI = {
    * instead of the durable cross-device prefs.
    */
   getUiPrefs() {
+    this._uiPrefsSwitch();
+    const uid = this._uiPrefsAccountId();
     if (this._uiPrefsCache) return Promise.resolve(this._uiPrefsCache);
     if (this._uiPrefsPromise) return this._uiPrefsPromise;
     this._uiPrefsPromise = (async () => {
       let resolved = this._uiPrefsReadLocal();
       try {
-        const sb = this._sb();
-        const uid = (typeof Auth !== 'undefined' && Auth.user) ? Auth.user.id : null;
-        if (sb && uid) {
-          const { data, error } = await sb
-            .from('admin_ui_prefs').select('prefs').eq('user_id', uid).maybeSingle();
-          if (error) throw error;
-          if (data && data.prefs && typeof data.prefs === 'object' && !Array.isArray(data.prefs)) {
-            resolved = data.prefs;
-            this._uiPrefsWriteLocal(data.prefs);
-          }
+        const stored = await this.fetchUiPrefs();
+        if (stored && Object.keys(stored).length) {
+          resolved = stored;
+          this._uiPrefsWriteLocal(stored);
         }
       } catch (e) {
         adminApiWarn('getUiPrefs: using local cache (table missing or offline)', e);
       }
+      if (this._uiPrefsAccountId() !== uid) return resolved; // also after a failed read
       this._uiPrefsCache = resolved;  // publish only the fully-reconciled value
       return resolved;
     })();
@@ -3309,30 +3345,74 @@ const AdminAPI = {
 
   /**
    * Persist a single preference key. Writes localStorage synchronously (so the
-   * change is durable even if Supabase rejects) then upserts the whole object
-   * to Supabase. Returns true when the durable write succeeded.
+   * change is durable even if Supabase rejects) then writes the whole object
+   * to Supabase, only over the row it has just read. Returns true when the
+   * durable write succeeded.
+   *
+   * The row holds every key, so the write starts from what the account holds
+   * now, not from what this tab read an hour ago: otherwise a column choice in
+   * an old tab puts back an old China stock order saved from another device.
+   * Writes run one at a time, and a key that failed goes out with the next one.
+   * `still(prefs)`: for a caller that checked the account copy before this save.
+   * The value is written only while this says true for the row as it is now, and
+   * a failed one is never sent later: an old value sent blindly undoes the check.
    */
-  async setUiPref(key, value) {
+  async setUiPref(key, value, still = null) {
+    value = value && JSON.parse(JSON.stringify(value)); // a caller may go on changing its own object
+    const born = Date.now();
+    this._uiPrefsSwitch();
+    const uid = this._uiPrefsAccountId();
     const next = { ...(this._uiPrefsCache || this._uiPrefsReadLocal()), [key]: value };
     // Keep cache AND the shared promise pointing at the new value, so a later
     // getUiPrefs() (or one still in flight) can never resurrect a stale object.
-    this._uiPrefsCache = next;
-    this._uiPrefsPromise = Promise.resolve(next);
-    this._uiPrefsWriteLocal(next);
-    try {
-      const sb = this._sb();
-      const uid = (typeof Auth !== 'undefined' && Auth.user) ? Auth.user.id : null;
-      if (!sb || !uid) return false;
-      const { error } = await sb.from('admin_ui_prefs').upsert(
-        { user_id: uid, prefs: next, updated_at: new Date().toISOString() },
-        { onConflict: 'user_id' },
-      );
-      if (error) throw error;
-      return true;
-    } catch (e) {
-      adminApiWarn('setUiPref: saved locally only (table missing or offline)', e);
-      return false;
+    if (!still) {
+      this._uiPrefsCache = next;
+      this._uiPrefsPromise = Promise.resolve(next);
+      this._uiPrefsWriteLocal(next);
+      this._uiPrefsUnsaved = { ...this._uiPrefsUnsaved, [key]: value };
     }
+    // A write that never ends must not hold back the later ones.
+    const before = new Promise(resolve => {
+      const timer = setTimeout(resolve, 4000);
+      this._uiPrefsWrite.then(() => { clearTimeout(timer); resolve(); });
+    });
+    const write = before.then(async () => {
+      try {
+        for (let tries = 0; tries < 3; tries += 1) {
+          const row = await this._uiPrefsRow();
+          // Signed out, or someone else signed in. The owner check: they did, and left again.
+          if (!row || this._uiPrefsAccountId() !== uid || this._uiPrefsOwner !== uid) return false;
+          if (still && (Date.now() - born > 8000 || !still(row.prefs))) return false;
+          const sent = still ? { ...this._uiPrefsUnsaved, [key]: value } : this._uiPrefsUnsaved;
+          // No row yet: what only this browser has goes in too, but never an unchecked order.
+          const { 'chinaStock.draft': _, ...own } = row.stamp ? {} : this._uiPrefsReadLocal();
+          const prefs = { ...own, ...row.prefs, ...sent };
+          // Only over the row that was just read. A write from another tab or device in
+          // between, or this one landing minutes late, changes nothing.
+          const next = { prefs, updated_at: new Date(Math.max(Date.now(), (Date.parse(row.stamp) || 0) + 1)).toISOString() };
+          const table = this._sb().from('admin_ui_prefs');
+          const { data, error } = await (row.stamp
+            ? table.update(next).eq('user_id', uid).eq('updated_at', row.stamp)
+            : table.insert({ user_id: uid, ...next })).select('user_id');
+          if (error && error.code !== '23505') throw error; // 23505: another tab made the row first
+          if (!data?.length) continue;
+          if (this._uiPrefsAccountId() !== uid) return true;
+          // Keep only what was set while this write was on its way.
+          this._uiPrefsUnsaved = Object.fromEntries(
+            Object.entries(this._uiPrefsUnsaved).filter(([k, v]) => sent[k] !== v));
+          this._uiPrefsCache = { ...prefs, ...this._uiPrefsUnsaved };
+          this._uiPrefsPromise = Promise.resolve(this._uiPrefsCache);
+          this._uiPrefsWriteLocal(this._uiPrefsCache);
+          return true;
+        }
+        return false;
+      } catch (e) {
+        adminApiWarn('setUiPref: saved locally only (table missing or offline)', e);
+        return false;
+      }
+    });
+    this._uiPrefsWrite = write;
+    return write;
   },
 
   async getRibbonBrands() {
@@ -4901,6 +4981,37 @@ const AdminAPI = {
     const resp = await window.API.delete(`/api/admin/shipping/rates/${id}`);
     if (resp && resp.ok === false) throw errorFromEnvelope(resp, 'Delete failed');
     return true;
+  },
+
+  // =========================================================================
+  // Admin — Limited-unit sale of our own stock (pages/china-stock.js, ERR-427)
+  // =========================================================================
+  async previewSalePools(payload) {
+    const resp = await window.API.post('/api/admin/sale-pools/preview', payload);
+    if (!resp || resp.ok === false) throw errorFromEnvelope(resp, 'Preview failed');
+    return resp.data ?? null;
+  },
+  /** Adds units: sending the same rows twice doubles them. */
+  async applySalePools(rows) {
+    const resp = await window.API.post('/api/admin/sale-pools/apply', { confirm: true, rows });
+    if (!resp || resp.ok === false) throw errorFromEnvelope(resp, 'Save failed');
+    return resp.data ?? null;
+  },
+  async getSalePools() {
+    const resp = await window.API.get('/api/admin/sale-pools?include_ended=true');
+    if (!resp || resp.ok === false || !Array.isArray(resp.data?.pools)) throw errorFromEnvelope(resp, 'Load failed');
+    return resp.data;
+  },
+  /** Sets the price and the count (it does not add). Refused when the count moved. */
+  async correctSalePool(productId, { sale_price, remaining, expected_remaining }) {
+    const resp = await window.API.post(`/api/admin/sale-pools/${encodeURIComponent(productId)}`, { sale_price, remaining, expected_remaining });
+    if (!resp || resp.ok === false) throw errorFromEnvelope(resp, 'Save failed');
+    return resp.data ?? null;
+  },
+  async endSalePool(productId) {
+    const resp = await window.API.delete(`/api/admin/sale-pools/${encodeURIComponent(productId)}`);
+    if (!resp || resp.ok === false) throw errorFromEnvelope(resp, 'End sale failed');
+    return resp.data ?? null;
   },
 
   // =========================================================================

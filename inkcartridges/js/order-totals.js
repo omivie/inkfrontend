@@ -202,8 +202,11 @@
         // exactly the `other` in cart.js's computeDiscountBreakdown, so the
         // shopper never sees the same dollars twice.
         const discountTotal = pick(o.discount_amount, o.discount, o.discountTotal);
+        // Limited-unit sale (ERR-427), inside the aggregate too. Without its own
+        // row the coupon's name would be printed on the sale saving.
+        const saleDiscount = pick(o.sale_discount_amount, o.sale_discount, o.saleDiscount);
         const otherDiscount = discountTotal !== null
-            ? Math.max(0, discountTotal - (loyaltyDiscount || 0) - (b2bDiscount || 0))
+            ? Math.max(0, discountTotal - (loyaltyDiscount || 0) - (b2bDiscount || 0) - (saleDiscount || 0))
             // IDEMPOTENCE: normalise() must be safe to run on its OWN output.
             // order-confirmation-page.js normalises once in transformAPIOrder and
             // again in renderTotals, and the transform does not carry
@@ -263,6 +266,7 @@
                 + (shipping || 0)
                 - (loyaltyDiscount || 0)
                 - (b2bDiscount || 0)
+                - (saleDiscount || 0)
                 - (otherDiscount || 0);
             const delta = Math.round((total - expected) * 100) / 100;
             footing = {
@@ -294,6 +298,7 @@
             loyaltyPoints: loyaltyPoints,
             b2bDiscount: b2bDiscount,
             b2bMeta: b2bMeta,
+            saleDiscount: saleDiscount,
             otherDiscount: otherDiscount,
             couponCode: couponCode,
             discountTotal: discountTotal,
@@ -355,6 +360,13 @@
             out.push({
                 key: 'b2b', label: label,
                 value: '-' + format(o.b2bDiscount), kind: 'negative', amount: o.b2bDiscount
+            });
+        }
+
+        if (positive(o.saleDiscount)) {
+            out.push({
+                key: 'sale', label: 'Sale saving',
+                value: '-' + format(o.saleDiscount), kind: 'negative', amount: o.saleDiscount
             });
         }
 

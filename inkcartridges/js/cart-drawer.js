@@ -295,7 +295,7 @@ const CartDrawer = {
                 <a class="cart-drawer__thumb" href="${Security.escapeAttr(link)}">${img ? `<img src="${Security.escapeAttr(img)}" alt="" loading="lazy">` : ''}</a>
                 <div class="cart-drawer__info">
                     <a class="cart-drawer__name" href="${Security.escapeAttr(link)}">${Security.escapeHtml(name)}</a>
-                    <span class="cart-drawer__upsell-price">${formatPrice(p.retail_price)}</span>
+                    <span class="cart-drawer__upsell-price">${formatPrice((SaleOffer.read(p) || { price: p.retail_price }).price)}</span>
                 </div>
                 <button type="button" class="cart-drawer__upsell-add add-to-cart-btn"
                     data-product-id="${Security.escapeAttr(p.id || '')}"

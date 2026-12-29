@@ -286,7 +286,10 @@
             // Only honour it when a coupon is actually applied — otherwise a
             // stale discountAmount would show a phantom discount row.
             if (typeof Cart !== 'undefined' && Cart.appliedCoupon && Cart.discountAmount) {
-                this.totals.discount = Cart.discountAmount;
+                // `discountAmount` falls back to the AGGREGATE when the coupon
+                // carries no amount of its own, so a server summary's own coupon
+                // part wins (ERR-427: the aggregate now also holds sale savings).
+                this.totals.discount = Cart.serverSummary ? this._couponPart(Cart.serverSummary) : Cart.discountAmount;
             } else {
                 this.totals.discount = 0;
             }
@@ -305,6 +308,7 @@
             const b2b = computeDiscountBreakdown(serverSummary);
             this.totals.b2bDiscount = b2b.b2b;
             this.totals.b2bMeta = b2b.b2bMeta;
+            this.totals.saleDiscount = b2b.sale;
 
             // ERR-169. Two ways this page can be quietly wrong about a discount,
             // and until now it reported neither — a null serverSummary read as
@@ -394,9 +398,7 @@
 
             // Shipping not known yet ⇒ neither is the total (ERR-305): "Calculating…",
             // never a placeholder figure that changes a moment later.
-            this.totals.total = Number.isFinite(this.totals.shipping)
-                ? this.totals.subtotal - this.totals.discount - (this.totals.loyaltyDiscount || 0) - (this.totals.b2bDiscount || 0) + this.totals.shipping
-                : null;
+            this.totals.total = this._displayTotal();
             this.updateTotalsDisplay();
             this.updateShippingInfo();
             // Labels for BOTH areas, memoised on (region, cart). Not awaited: the
@@ -628,11 +630,49 @@
             return on;
         },
 
+        /**
+         * Volume and sale savings from a re-read cart summary (ERR-427). A coupon
+         * or points can move units between the sale price and the normal price
+         * (the backend keeps whichever basket is cheaper), so these two are read
+         * again with every summary, not only on page load.
+         */
+        _adoptLineSavings(summary) {
+            if (!summary) return;
+            const parts = computeDiscountBreakdown(summary);
+            this.totals.b2bDiscount = parts.b2b;
+            if (parts.b2bMeta) this.totals.b2bMeta = parts.b2bMeta;
+            this.totals.saleDiscount = parts.sale;
+        },
+
+        /** Everything that changes what an order costs, as one string. */
+        _orderKey() {
+            const lines = (typeof Cart !== 'undefined' && Cart.items) || this.cartItems || [];
+            const t = this.totals;
+            const area = document.querySelector('input[name="delivery_type"]:checked');
+            return JSON.stringify([lines.map(i => [i.id, i.quantity]), this._quotablePostcode(), area && area.value, t.discount, t.loyaltyDiscount || 0]);
+        },
+
+        /**
+         * subtotal − every discount + shipping; null while shipping is unknown. DISPLAY ONLY.
+         * A pending order with other figures (showOrderTotal) wins while nothing
+         * about the purchase changed: it is what the next press pays (ERR-427).
+         */
+        _displayTotal() {
+            const held = this._orderShown;
+            if (held && held.key === this._orderKey()) {
+                if (held.shipping != null) this.totals.shipping = held.shipping;
+                return held.total;
+            }
+            this._orderShown = null;
+            const t = this.totals;
+            return Number.isFinite(t.shipping)
+                ? t.subtotal - t.discount - (t.loyaltyDiscount || 0) - (t.b2bDiscount || 0) - (t.saleDiscount || 0) + t.shipping
+                : null;
+        },
+
         /** Recompute the display total from the parts and repaint through ONE renderer. */
         _repaintShippingAndTotal() {
-            this.totals.total = Number.isFinite(this.totals.shipping)
-                ? this.totals.subtotal - this.totals.discount - (this.totals.loyaltyDiscount || 0) - (this.totals.b2bDiscount || 0) + this.totals.shipping
-                : null;
+            this.totals.total = this._displayTotal();
             this.updateTotalsDisplay();
         },
 
@@ -804,6 +844,15 @@
                 }
             }
 
+            // Limited sale saving (ERR-427), its own row: it is not a coupon.
+            const saleRow = document.getElementById('checkout-sale-row');
+            const saleEl = document.getElementById('checkout-sale-discount');
+            if (saleRow && saleEl) {
+                const sd = this.totals.saleDiscount || 0;
+                saleRow.hidden = !(sd > 0);
+                if (sd > 0) saleEl.textContent = `-$${sd.toFixed(2)}`;
+            }
+
             this.renderPointsLine();
 
             // Show loyalty points discount if applied
@@ -856,6 +905,7 @@
                         ${BrandSource.badgeHTML(item)}
                         <h3 class="checkout-summary__item-title">${Security.escapeHtml(((typeof ProductName !== 'undefined') ? ProductName.clean(item) : item.name) || '')}</h3>
                         <p class="checkout-summary__item-variant">${Security.escapeHtml(item.brand || item.sku || '')}</p>
+                        ${typeof Cart !== 'undefined' && typeof Cart.saleNote === 'function' && Cart.saleNote(item) ? `<p class="checkout-summary__item-variant">${Cart.saleNote(item)}</p>` : ''}
                     </div>
                     <span class="checkout-summary__item-price">$${(item.price * item.quantity).toFixed(2)}</span>
                 </li>
@@ -2103,6 +2153,7 @@
                                 if (summary.discount != null) this.totals.discount = this._couponPart(summary, cartRes.data);
                                 else this.totals.discount = serverDiscount;
                                 this._adoptCartShipping(summary);
+                                this._adoptLineSavings(summary);
                             } else {
                                 this.totals.discount = serverDiscount;
                             }
@@ -2172,6 +2223,7 @@
                         this.totals.discount = activeCoupon && summary?.discount ? this._couponPart(summary, cartRes.data) : 0;
                         if (summary?.subtotal != null) this.totals.subtotal = summary.subtotal;
                         this._adoptCartShipping(summary);
+                        this._adoptLineSavings(summary);
 
                         const discountRow = document.getElementById('checkout-discount-row');
                         const discountEl = document.getElementById('checkout-discount');
@@ -2346,6 +2398,7 @@
                         self.totals.discount = self.appliedCoupon ? (summary.coupon_discount != null ? summary.coupon_discount : self._couponPart(summary, data)) : 0;
                         self.totals.loyaltyDiscount = summary.loyalty_discount_amount || 0;
                         self._adoptCartShipping(summary);
+                        self._adoptLineSavings(summary);
                     }
                     self._repaintShippingAndTotal();
                     render(data.loyalty || null);
@@ -2462,6 +2515,7 @@
                 if (s) {
                     if (s.subtotal != null) this.totals.subtotal = s.subtotal;
                     this._adoptCartShipping(s);
+                    this._adoptLineSavings(s);
                 }
             } catch (e) { /* ignore */ }
 
@@ -2487,6 +2541,7 @@
             try { cartRes = await API.getCart(); } catch (e) { return; }
 
             const summary = cartRes?.data?.summary;
+            this._adoptLineSavings(summary);
             const coupon = cartRes?.data?.coupon || summary?.coupon;
             const discountRow = document.getElementById('checkout-discount-row');
             const discountEl = document.getElementById('checkout-discount');
@@ -2554,6 +2609,8 @@
                     discountEl.textContent = '-$0.00';
                 }
             }
+            // The fresh summary can carry another sale saving (ERR-427).
+            this._repaintShippingAndTotal();
         },
 
         // Clear all validation errors from the form
@@ -2856,6 +2913,8 @@
             const total = Number(order && order.total_amount);
             if (Number.isFinite(ship)) this.totals.shipping = ship;
             if (Number.isFinite(total)) this.totals.total = total;
+            this._orderShown = Number.isFinite(total)
+                ? { key: this._orderKey(), shipping: Number.isFinite(ship) ? ship : null, total } : null;
             this._shippingSource = 'order';
             this.updateTotalsDisplay();
         },

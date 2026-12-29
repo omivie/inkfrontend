@@ -61,9 +61,9 @@
     <link rel="preload" href="/assets/fonts/plus-jakarta-sans-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/css/base.css?v=9ac3d8a9">
     <link rel="stylesheet" href="/css/layout.css?v=86874728">
-    <link rel="stylesheet" href="/css/components.css?v=38d10d66">
+    <link rel="stylesheet" href="/css/components.css?v=6e46dcb3">
     <link rel="stylesheet" href="/css/modern-effects.css?v=9a8a4cf9">
-    <link rel="stylesheet" href="/css/pages.css?v=974fa402">
+    <link rel="stylesheet" href="/css/pages.css?v=7083f778">
     <link rel="stylesheet" href="/css/search.css?v=c6187359">
 </head>
 <body>
@@ -298,6 +298,7 @@
                                 <dd class="buy-box__value buy-box__value--price">
                                     <span class="product-info__price" id="product-price" itemprop="price" content=""><span class="skeleton" style="display:inline-block;width:80px;height:1.2em;"></span></span>
                                     <meta itemprop="priceCurrency" content="NZD">
+                                    <s class="product-info__was" id="product-price-was" aria-label="Normal price" hidden></s>
                                     <span class="product-info__gst">Incl. GST</span>
                                     <span class="product-info__exgst" id="product-exgst" data-exgst="" hidden></span>
                                     <!-- Reward points NEXT TO the price (FE master checklist item 6,
@@ -306,6 +307,8 @@
                                          1366x599. Filled by syncPointsLine(); hidden when the
                                          product carries no reward_points. -->
                                     <span class="product-info__points" id="product-points-line" data-testid="product-points" hidden></span>
+                                    <!-- Limited-unit sale (ERR-427), filled by syncSale(). -->
+                                    <span class="product-info__sale" id="product-sale-line" data-testid="product-sale" role="status" hidden></span>
                                 </dd>
 
                                 <dt class="buy-box__label">Availability</dt>
@@ -559,17 +562,17 @@
 
     <script defer src="/js/config.js?v=a6f21280"></script>
     <script defer src="/js/security.js?v=1c62d553"></script>
-    <script defer src="/js/api.js?v=4ae386d4"></script>
+    <script defer src="/js/api.js?v=f3af2125"></script>
     <script defer src="/js/schema.js?v=dd78df4e"></script>
-    <script defer src="/js/utils.js?v=23f04caf"></script>
+    <script defer src="/js/utils.js?v=5c916235"></script>
     <script defer src="/js/auth.js?v=53e5098e"></script>
-    <script defer src="/js/business.js?v=cb786305"></script>
+    <script defer src="/js/business.js?v=10145d95"></script>
     <script defer src="/js/printer-context.js?v=ee09e81f"></script>
-    <script defer src="/js/cart.js?v=ebda56c8"></script>
-    <script defer src="/js/cart-drawer.js?v=b2263e1f"></script>
+    <script defer src="/js/cart.js?v=17c6787e"></script>
+    <script defer src="/js/cart-drawer.js?v=3d1fd06c"></script>
     <script defer src="/js/cart-analytics.js?v=84cbf2de"></script>
     <script defer src="/js/favourites.js?v=e934d05a"></script>
-    <script defer src="/js/products.js?v=53e05c61"></script>
+    <script defer src="/js/products.js?v=895402dd"></script>
     <link rel="prefetch" href="/js/search.js?v=ddf5701f" as="script">
     <script defer src="/js/main.js?v=2e9aad4d"></script>
     <script defer src="/js/legal-config.js?v=49c6df5d"></script>
@@ -578,7 +581,7 @@
     <script defer src="/js/modern-effects.js?v=2a4368fc"></script>
 
     <script defer src="/js/reorder-reminders.js?v=22449682"></script>
-    <script defer src="/js/product-detail-page.js?v=96c9b87a"></script>
+    <script defer src="/js/product-detail-page.js?v=6837144f"></script>
     <script defer src="/js/analytics.js?v=8c9ee196"></script>
     <script defer src="/js/site-guard.js?v=a5b1a1d7"></script>
 </body>

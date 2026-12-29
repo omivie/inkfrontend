@@ -1519,6 +1519,14 @@ a.product-card__contact-btn {
     font-size: 0.85em;
 }
 
+/* "3 left at this price": limited-unit sale (ERR-427). */
+.product-card__sale-left {
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--color-success-dark, #15803d);
+}
+
 /* "Save $X (Y%)" — small inline pill in the .product-card__info-row strip
    that sits between the image and the title. Deliberately NOT an image
    overlay — overlaying text on product photos hides cartridge detail and

@@ -2508,6 +2508,56 @@ const BrandSource = (function () {
 
 if (typeof window !== 'undefined') window.BrandSource = BrandSource;
 
+// Limited-unit sale (ERR-427): we hold a few units of our own that sell at a
+// lower price, and every unit after them sells at the normal price. The backend
+// sends `product.sale` only while such a sale runs. This is the ONE reader.
+// Do not read `product.sale_price`: ribbon payloads use that key for their
+// normal retail price.
+const SaleOffer = (function () {
+    /** @returns {{price:number, remaining:number, normal:number}|null} */
+    function read(product) {
+        const s = product && product.sale;
+        if (!s || typeof s !== 'object') return null;
+        const price = Number(s.price);
+        const remaining = Math.floor(Number(s.remaining));
+        const normal = Number(s.normal_price != null ? s.normal_price : product.retail_price);
+        if (!(price > 0) || !(remaining >= 1) || !(normal > price)) return null;
+        // A cached response can outlive the sale.
+        if (s.ends_at && !(new Date(s.ends_at).getTime() > Date.now())) return null;
+        return { price, remaining, normal };
+    }
+
+    /** Units a shopper can buy: supplier stock plus our own. null = unknown. */
+    function stockOf(product) {
+        const stock = product ? product.stock_quantity : null;
+        if (stock == null) return stock;
+        const offer = read(product);
+        return offer ? Math.max(0, Number(stock)) + offer.remaining : stock;
+    }
+
+    /**
+     * How `qty` units divide: ours at the sale price, the rest at the normal
+     * unit price for that many (`unitAt(n)`: bulk or agreed price, from the
+     * backend). null when the shopper pays less without the sale, which is when
+     * the backend skips it too. Selection only: the cart total is the backend's.
+     */
+    function split(offer, qty, unitAt) {
+        if (!offer || !(qty >= 1)) return null;
+        const saleUnits = Math.min(qty, offer.remaining);
+        const normalUnits = qty - saleUnits;
+        const normalUnit = Number(unitAt(normalUnits || 1));
+        const without = Number(unitAt(qty)) * qty;
+        if (!(normalUnit > 0) || !(offer.price * saleUnits + normalUnit * normalUnits < without)) return null;
+        return { saleUnits, normalUnits, normalUnit };
+    }
+
+    /** "3 left at this price", for a card. */
+    function leftLabel(offer) { return `${offer.remaining} left at this price`; }
+
+    return { read, stockOf, split, leftLabel };
+})();
+if (typeof window !== 'undefined') window.SaleOffer = SaleOffer;
+
 // ---------------------------------------------------------------------------
 // COMPATIBILITY PROVENANCE — one vocabulary (ERR-135)
 //
@@ -4687,6 +4737,7 @@ if (typeof module !== 'undefined' && module.exports) {
         SeriesCodes,
         SearchMatch,
         BrandSource,
+        SaleOffer,
         CompatSource,
         canonicalizeCategory,
         TrustStats,

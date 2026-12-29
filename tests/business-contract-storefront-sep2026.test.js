@@ -218,7 +218,7 @@ test('the contract line renders even when there is no ladder at all', () => {
   const fn = PDP.match(/async renderVolumePricing\(info\)[\s\S]*?this\._volumeLadder = ladder;/)[0];
   const contractIdx = fn.indexOf('this.renderContractPrice()');
   // ERR-371: the bail-out also clears the 3+ line (item 26a) on its way out.
-  const bailIdx = fn.indexOf('if (!ladder) { this.syncBreakLine(null); return; }');
+  const bailIdx = fn.indexOf('if (!ladder) { this.syncBreakLine(null); this.syncSale(); return; }');
   assert.ok(contractIdx > 0 && bailIdx > contractIdx,
     'renderContractPrice() must run BEFORE the no-ladder bail-out');
 });

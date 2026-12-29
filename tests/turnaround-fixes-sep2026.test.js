@@ -489,7 +489,7 @@ test('§9 Checkout never waits for Turnstile at the click (ERR-305 superseded th
     // payment page mints it. The click waits for validate only, capped.
     const code = stripComments(read('js/cart.js'));
     assert.doesNotMatch(code, /_takeTurnstileToken|prefetchTurnstile|TURNSTILE_CLICK_WAIT_MS/);
-    assert.match(lift(code, 'async validateCart(acknowledgePriceChanges)'), /API\.validateCart\(null, acknowledgePriceChanges\)/);
+    assert.match(lift(code, 'async validateCart(acknowledgePriceChanges)'), /API\.validateCart\(null, acknowledgePriceChanges, this\.expectedSaleUnits\(\)\)/);
     const cap = Number((code.match(/CHECKOUT_VALIDATE_CAP_MS:\s*(\d+)/) || [])[1]);
     assert.ok(cap > 0 && cap < 1000, `click cap ${cap}ms must leave room under the 1s target`);
 });

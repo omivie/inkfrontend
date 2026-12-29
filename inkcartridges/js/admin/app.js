@@ -1,7 +1,7 @@
 /**
  * Admin SPA — Entry point, router, shell
  */
-const APP_VERSION = '2026.12.28-invoice-total-discount';
+const APP_VERSION = '2026.12.28-china-stock';
 
 // STATIC IMPORTS CARRY NO `?v=` TOKEN — do not add one (ERR-124).
 //
@@ -116,6 +116,8 @@ const NAV_ITEMS = [
   { key: 'price-monitor', label: 'Competitor prices', icon: 'finance', parent: 'pricing', ownerOnly: true },
   { key: 'cc-market-intel', label: 'Market intel', icon: 'finance', parent: 'pricing', ownerOnly: true },
   { key: 'supplier-prices', label: 'Suppliers', icon: 'suppliers', ownerOnly: true },
+  // The one home of the limited-unit sale price of our own imports. ERR-427.
+  { key: 'china-stock', label: 'China stock', icon: 'suppliers', parent: 'supplier-prices', ownerOnly: true },
   { key: 'sync-report', label: 'Feed review', icon: 'products', ownerOnly: true },
   { key: 'pending-changes', label: 'Field changes', icon: 'orders', parent: 'sync-report', ownerOnly: true, badge: true },
   { key: 'genuine-image-audit', label: 'Image review', icon: 'image', ownerOnly: true },

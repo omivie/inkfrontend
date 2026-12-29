@@ -34,6 +34,7 @@ const ROOT = path.join(__dirname, '..');
 const INK = path.join(ROOT, 'inkcartridges');
 const read = (p) => fs.readFileSync(p, 'utf8');
 
+globalThis.SaleOffer = require(path.join(INK, 'js', 'utils.js')).SaleOffer; // a page global (ERR-427)
 const DeepLink = require(path.join(INK, 'js', 'cart-deep-link.js'));
 const DEEP_SRC = read(path.join(INK, 'js', 'cart-deep-link.js'));
 const CART_SRC = read(path.join(INK, 'js', 'cart.js'));

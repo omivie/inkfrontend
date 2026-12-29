@@ -41,6 +41,41 @@ describing the same incident.
 
 ---
 
+## ERR-427 — The backend could sell a limited number of units at a sale price, but the shop never showed it, and three payment faults could charge a buyer twice or at the wrong total — **FIXED, DEPLOYED** (2026-12-29)
+
+**Request (owner).** Stock ordered direct from China must sell before supplier stock, at a sale price, and only for the units we hold. "We have 3 at $5; more than 3 costs the normal $10." Also: the break-even price of each product with shipping and fees included, and an admin page for these orders.
+
+**What existed.** Backend migration 262 (`products.sale_price`, `sale_qty_remaining`, `sale_landed_cost`, `sale_ends_at`) already split a line into sale units and normal units. No storefront page used it, and admin had no screen.
+
+**Built.** Admin page `#china-stock` (owner only): paste an order, see landed cost and break-even per product, put units on sale, correct the price or count later. Product page, cards, cart, drawer, checkout, wallet and business prices show the sale price, how many are left, and one "Sale saving" row. Every price comes from the backend. A sale price below break-even is refused by the backend. New route `POST /api/admin/sale-pools/:productId`; guest checkout can now cancel its own unpaid order with its payment id, so an abandoned payment gives the sale units back.
+
+**Prepare now, activate later (owner, 2026-12-28).** The order, typed sale prices, ticks and end date are saved as they are typed: in the browser, and in the admin's own `admin_ui_prefs` row (`chinaStock.draft`), so another device can finish it. `?` or an empty number marks a line "not complete"; it is left out and named. "ABC123,1,250" can mean two things, so it is refused. Nothing reaches the shop before Activate. The page always says where the copy is ("Saved in your account" or "Saved in this browser only").
+
+**Why one order line cannot be sent twice.** Activate adds units, so a second send sells stock we do not have. The ticked lines get `✓?` (sent, not confirmed) in the account before the units are added. A confirmed answer makes it `✓`. Only a clear refusal takes the mark off; a timeout, a server fault or `DATABASE_ERROR` keeps `✓?`, and the operator deletes it by hand after a look at the list. `AdminAPI.setUiPref()` writes only over the row version that it has just read (`updated_at`), so of two devices that press in the same second one is told "changed on another device" and sends nothing, and a save that arrives late changes nothing. The lines cannot be edited while Activate runs. The order belongs to one admin account, also in the browser copy. Before this, any column choice in an old tab wrote back that tab's old copy of every other key.
+
+**The browser can repeat a request by itself.** Chromium sends a POST again when the connection breaks after the backend has saved, and the page sees one normal answer. The independent check measured 10 units added for 5. The page now compares the new count with the old one and says "On sale, but 5 units more than you activated", so the operator can correct "Units left". This shows the fault, it does not stop it: only an `expected_remaining` check inside `apply_sale_pool` would.
+
+**Limit.** An admin tab that was opened before this release still writes the whole row blindly and can undo a mark. Reload every open admin tab once. Only a check inside `apply_sale_pool` would close that too.
+
+**Payment faults found by the independent check, and fixed.**
+
+| Fault | Fix |
+|---|---|
+| Stripe answered with an error although the card was charged; the page invited a second payment (card, Apple/Google Pay on checkout, cart wallet) | Every card path calls `_cancelStaleOrder()`. The backend answers 409 `ORDER_ALREADY_PAID` when Stripe or the order row says paid, and the buyer goes to the confirmation page |
+| After "your total is now $35", a coupon changed the page to $25 but an order of $35 still counted as seen | `orderTotalCheck()` accepts only the figure on the page now; the wallet compares with the figure its open sheet shows (`_sheetCents`) |
+| Closing the PayPal window cancelled the order while the buyer could still approve it | Closing cancels nothing. The next press asks PayPal first, then lets the order go |
+| An order stopped because its total changed kept the sale units, so the buyer was blocked by their own order | The stopped order is cancelled at once |
+
+**Limits.** The ribbons page cards and the favourites page still show the normal price; the cart total is right. A count of 0 with a price kept starts again if a cancelled order gives units back.
+
+**Measured.** Fake Stripe and PayPal in a real browser: every fault above was reproduced on the earlier code and is gone. Not measured: real Stripe, PayPal, Apple Pay, Google Pay or Safari. No sale was opened and no live row was written.
+
+**Deploy order.** Backend first, then the storefront. No migration.
+
+**Files.** `js/admin/pages/china-stock.js`, `js/admin/{api,app}.js`, `js/{api,utils,cart,cart-drawer,cart-wallet,cart-deep-link,checkout-page,payment-page,order-totals,order-confirmation-page,product-detail-page,products,shop-page,business}.js`, `css/{components,pages}.css`, `tests/{limited-sale-dec2026,admin-column-customization}.test.js`; backend `src/routes/{orders,adminSalePools}.js`.
+
+---
+
 ## ERR-426 — Admin invoices had no whole-invoice discount, and admin had no way to print the customer's receipt — **FIXED, DEPLOYED** (2026-12-28)
 
 **Request (owner).** Give a discount on the invoice total before GST, for example 30% off, the way a single line already can. Print the receipt the customer gets by email, for handing goods over in person.

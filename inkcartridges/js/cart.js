@@ -87,7 +87,7 @@
  * @param {object|null} summary  the API cart `summary` object
  * @param {number} [total]       aggregate discount; defaults to summary.discount
  * @param {object|number|null} [b2bBlock]  the response-level `volume_discount`
- * @returns {{loyalty:number, b2b:number, other:number, total:number,
+ * @returns {{loyalty:number, b2b:number, sale:number, other:number, total:number,
  *            b2bMeta:(object|null), shortfall:number}}
  *          `shortfall` > 0 means the named rows sum to MORE than the aggregate
  *          being deducted — i.e. we are about to show a discount we are not
@@ -119,7 +119,12 @@ function computeDiscountBreakdown(summary, total, b2bBlock) {
     // actually be DEDUCTED. A negative residual is not a rounding artefact — it
     // means one of the named rows is not inside the aggregate at all.
     // Half a cent of tolerance keeps float noise out of it.
-    const residual = aggregate - loyalty - b2b;
+    // The limited sale (backend migration 262, ERR-427): `sale_discount` is what
+    // the units sold at a sale price save against the normal price. The backend
+    // puts it INSIDE `discount`, so it comes out of the residual here; left in,
+    // checkout would read it as a coupon, and drop it when there is no coupon.
+    const sale = num(s.sale_discount);
+    const residual = aggregate - loyalty - b2b - sale;
 
     // ── THE CONTRACT SPLIT IS A BREAKDOWN OF `b2b`, NOT AN ADDITION TO IT ──
     //
@@ -145,6 +150,7 @@ function computeDiscountBreakdown(summary, total, b2bBlock) {
     return {
         loyalty,
         b2b,
+        sale,
         other: Math.max(0, residual),
         total: aggregate,
         b2bMeta,
@@ -1638,13 +1644,25 @@ const Cart = {
                         line_total_after_discount: Number(item.line_total_after_discount),
                         unit_price: item.volume_unit_price != null ? Number(item.volume_unit_price) : null,
                         line_savings: item.volume_line_savings != null ? Number(item.volume_line_savings) : 0,
+                        // Limited sale split (ERR-427), stamped with the same
+                        // quantity: N units at the sale price, the rest at unit_price.
+                        sale_units: Number(item.sale_units) > 0 ? Number(item.sale_units) : 0,
+                        sale_unit_price: Number(item.sale_unit_price) > 0 ? Number(item.sale_unit_price) : null,
                         next_break: Object.prototype.hasOwnProperty.call(item, 'volume_next_break') ? item.volume_next_break : undefined
                     }
                     : null,
+                // How many units the shopper was shown at the sale price. POST
+                // /api/orders refuses (SALE_POOL_CHANGED) when fewer are left,
+                // so nobody pays the normal price for a unit shown on sale.
+                sale_units: Number(item.sale_units) > 0 ? Number(item.sale_units) : 0,
                 // Item 17: the line's stock, so every quantity cap can use it
                 // (maxQuantityFor). Absent ⇒ null = unknown, never 0.
-                stock_quantity: (item.product.stock_quantity != null && Number.isFinite(Number(item.product.stock_quantity)))
-                    ? Number(item.product.stock_quantity) : null
+                // `available_quantity` = supplier stock + our own units, so it
+                // comes first; stock_quantity alone would block our last units.
+                stock_quantity: (function () {
+                    const n = item.available_quantity != null ? item.available_quantity : item.product.stock_quantity;
+                    return n != null && Number.isFinite(Number(n)) ? Number(n) : null;
+                })()
             };
             parsed.key = self.cartItemKey(parsed);
             // printer_slug is a CLIENT-SIDE annotation — the server cart has no
@@ -2318,6 +2336,29 @@ const Cart = {
      * Checks stock availability and price consistency.
      * Returns { valid: boolean, errors: array, priceChanges: array }
      */
+    /**
+     * "3 × $5.00 sale price, 1 × $10.00" from the server's own split (ERR-427),
+     * or '' when the line has no sale units or a quantity change is in flight.
+     */
+    saleNote: function(item) {
+        const f = this.lineTotalFigures(item);
+        if (!f || !(f.sale_units > 0) || !(f.sale_unit_price > 0)) return '';
+        const rest = f.quantity - f.sale_units;
+        const normal = Number.isFinite(f.unit_price) && f.unit_price > 0 ? f.unit_price : Number(item.price);
+        return f.sale_units + ' × ' + formatPrice(f.sale_unit_price) + ' sale price' +
+            (rest > 0 ? ', ' + rest + ' × ' + formatPrice(normal) : '');
+    },
+
+    /** { product_id: units } the cart shows at a sale price right now (ERR-427). */
+    expectedSaleUnits: function() {
+        const map = {};
+        (this.items || []).forEach((item) => {
+            const n = Math.min(Number(item.sale_units) || 0, item.quantity);
+            if (n > 0) map[item.id] = n;
+        });
+        return map;
+    },
+
     async validateCart(acknowledgePriceChanges) {
         if (typeof API === 'undefined') {
             return { valid: false, errors: ['Unable to validate cart. Please try again.'], priceChanges: [] };
@@ -2334,11 +2375,12 @@ const Cart = {
         // listed those price changes no longer describes it (item 9).
         if (acknowledgePriceChanges) this._prevalidated = null;
         try {
-            const response = await API.validateCart(null, acknowledgePriceChanges);
+            const response = await API.validateCart(null, acknowledgePriceChanges, this.expectedSaleUnits());
             if (response.ok) {
                 const data = response.data || {};
                 const errors = [];
                 const priceChanges = [];
+                let saleChanged = false;
 
                 // Parse issues array from backend response
                 // Backend returns: { cart_item_id, sku, issue, name?, available?, old_price?, new_price? }
@@ -2352,6 +2394,8 @@ const Cart = {
                                 oldPrice: issue.old_price,
                                 newPrice: issue.new_price
                             });
+                        } else if (issue.code === 'SALE_POOL_CHANGED') {
+                            saleChanged = true;
                         } else if (issue.issue === 'Product is no longer available') {
                             errors.push(`"${label}" is no longer available`);
                         } else {
@@ -2374,11 +2418,11 @@ const Cart = {
                     });
                 }
 
-                const valid = errors.length === 0 && priceChanges.length === 0 && data.is_valid !== false;
+                const valid = errors.length === 0 && priceChanges.length === 0 && !saleChanged && data.is_valid !== false;
                 this.validationState = valid ? 'valid' : 'invalid_price';
                 this.validationErrors = errors;
 
-                return { valid, errors, priceChanges };
+                return saleChanged ? { valid, errors, priceChanges, saleChanged } : { valid, errors, priceChanges };
             } else if (typeof AdminOnlyRefusal !== 'undefined' && AdminOnlyRefusal.is(response)) {
                 // A REFUSAL IS NOT AN OUTAGE, AND IT MUST NOT BE THROWN (ERR-246).
                 //
@@ -2544,6 +2588,20 @@ const Cart = {
                     self._setCheckoutBusy(checkoutLink, false);
                     if (typeof showToast === 'function') {
                         showToast(result.errors[0] || 'This cart can\u2019t be checked out.', 'error', 7000);
+                    }
+                    return;
+                }
+
+                // Fewer sale units are left than the cart shows (ERR-427). Stay
+                // here with the new prices on screen: POST /api/orders refuses
+                // the old ones, and /checkout is the wrong place to learn that.
+                if (result.saleChanged) {
+                    self._prevalidated = null;
+                    await self.loadFromServer();
+                    self.updateUI(); // loadFromServer adopts, it does not repaint
+                    self._setCheckoutBusy(checkoutLink, false);
+                    if (typeof showToast === 'function') {
+                        showToast('Fewer sale items are left than your cart showed. Your cart now shows the new prices.', 'warning', 7000);
                     }
                     return;
                 }
@@ -3077,6 +3135,9 @@ const Cart = {
     unitPriceFor: function(item) {
         const retail = Number(item && item.price);
         const f = this.lineTotalFigures(item);
+        // Every unit on sale ⇒ the sale price. A split line shows its normal
+        // unit price here; lineTotalHtml spells the split out.
+        if (f && f.sale_units >= f.quantity && f.sale_unit_price > 0) return f.sale_unit_price;
         if (f) return Number.isFinite(f.unit_price) && f.unit_price > 0 ? f.unit_price : retail;
         const qty = Number(item && item.quantity);
         let best = null;
@@ -3213,7 +3274,7 @@ const Cart = {
             hide('cart-points-earn-worth');
             points.dataset.points = 'pending';
         }
-        ['cart-savings-row', 'cart-loyalty-row', 'cart-b2b-row', 'cart-b2b-note',
+        ['cart-sale-row', 'cart-savings-row', 'cart-loyalty-row', 'cart-b2b-row', 'cart-b2b-note',
             'cart-shipping-message', 'cart-shipping-bar'].forEach(hide);
     },
 
@@ -3236,10 +3297,16 @@ const Cart = {
                 '<span class="cart-item__total-now">' + formatPrice(Math.round(unit * item.quantity * 100) / 100) + '</span>' +
                 '<span class="cart-item__total-unit">' + formatPrice(unit) + ' each · volume price</span>';
         }
+        const before = Number.isFinite(f.line_total) ? f.line_total : item.price * item.quantity;
+        const saleNote = this.saleNote(item);
+        if (saleNote) {
+            return '<s class="cart-item__total-was">' + formatPrice(before) + '</s> ' +
+                '<span class="cart-item__total-now">' + formatPrice(f.line_total_after_discount) + '</span>' +
+                '<span class="cart-item__total-unit">' + saleNote + '</span>';
+        }
         if (!(f.line_savings > 0)) {
             return formatPrice(f.line_total_after_discount);
         }
-        const before = Number.isFinite(f.line_total) ? f.line_total : item.price * item.quantity;
         return '<s class="cart-item__total-was">' + formatPrice(before) + '</s> ' +
             '<span class="cart-item__total-now">' + formatPrice(f.line_total_after_discount) + '</span>' +
             (Number.isFinite(f.unit_price)
@@ -3277,7 +3344,7 @@ const Cart = {
      * @param {number} discount  aggregate discount (Cart.getDiscount())
      */
     _renderDiscountRows: function(discount) {
-        const { loyalty, b2b, other, b2bMeta, shortfall, contract, contractLineCount } = computeDiscountBreakdown(this.serverSummary, discount);
+        const { loyalty, b2b, sale, other, b2bMeta, shortfall, contract, contractLineCount } = computeDiscountBreakdown(this.serverSummary, discount);
 
         // The footing gate (ERR-169). Called from HERE rather than from the two
         // summary renderers because this is the one function both of them share —
@@ -3298,6 +3365,7 @@ const Cart = {
             }
         };
 
+        setRow('cart-sale-row', 'cart-sale', sale);
         setRow('cart-savings-row', 'cart-savings', other);
         setRow('cart-loyalty-row', 'cart-loyalty-discount', loyalty);
         setRow('cart-b2b-row', 'cart-b2b-discount', b2b);
