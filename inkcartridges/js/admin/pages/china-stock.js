@@ -29,6 +29,8 @@ const DRAFT_KEY = 'admin_china_stock_draft'; // this browser
 const PREF_KEY = 'chinaStock.draft';         // the admin's account
 /** Marks a line whose units are on sale already. It still counts in the total. */
 const DONE = '✓';
+/** Sent, but the shop has not confirmed it. Never sent again by itself. */
+const SENT = '✓?';
 
 let _container = null;
 let _table = null;
@@ -51,9 +53,11 @@ let _syncTimer = null;
 const money = (n) => (n == null || !Number.isFinite(Number(n)) ? '—' : `$${Number(n).toFixed(2)}`);
 const $ = (id) => _container && _container.querySelector(`#${id}`);
 
+const strip = (raw) => raw.replace(/✓\??/, '').trim();
+
 /** The fields of a line without its mark. A pasted row keeps its empty cells. */
 function cells(raw) {
-  const bare = raw.replace(DONE, '').trim();
+  const bare = strip(raw);
   return bare.includes('\t') ? bare.split('\t').map(c => c.trim()) : bare.split(/[\s,;]+/).filter(Boolean);
 }
 
@@ -70,10 +74,12 @@ export function parseLines(text) {
   const seen = new Set();
   String(text || '').split('\n').forEach((raw, index) => {
     const done = raw.trim().startsWith(DONE);
+    const unsure = raw.trim().startsWith(SENT);
     const parts = cells(raw);
     if (!parts[0]) return;
     // "ABC123 1,250" is 1250 units without a price, not 1 unit at 250.
-    const unclear = /^[^\s,;]+ +\d+,\d[^\t]*$/.test(raw.replace(DONE, '').trim());
+    // "ABC123,1,250" can mean both, so it is refused too.
+    const unclear = /^[^\s,;]+( +\d+,\d[^\t]*$|[\s,;]+\d{1,3},\d{3}(?!\d))/.test(strip(raw));
     const [sku, qtyText, costText] = parts;
     const qty = Number(qtyText);
     const cost = Number(String(costText || '').replace(/^(US)?\$/i, ''));
@@ -93,7 +99,7 @@ export function parseLines(text) {
       missing.push({ sku, what: noQty && noCost ? 'quantity and price' : noQty ? 'quantity' : 'price' });
       return;
     }
-    lines.push({ sku, qty, unit_cost: cost, done, index });
+    lines.push({ sku, qty, unit_cost: cost, done, unsure, index });
   });
   return { lines, missing, errors };
 }
@@ -128,7 +134,8 @@ function say(text, problem) {
 /** Keep a change: in the browser at once, in the account when typing pauses. */
 function saveDraft(change) {
   // Always a new stamp, also for two changes in one millisecond.
-  _draft = { ..._draft, ...change, at: Math.max(Date.now(), (_draft.at || 0) + 1) };
+  // The random part: two devices never make the same stamp.
+  _draft = { ..._draft, ...change, at: Math.max(Date.now(), (_draft.at || 0) + 1) + Math.random() };
   storeDraft();
   say('Saving…');
   clearTimeout(_syncTimer);
@@ -142,31 +149,37 @@ function saveDraft(change) {
  */
 function syncDraft() {
   clearTimeout(_syncTimer);
-  _sync = _sync.then(syncNow).catch(() => {
-    say(storeDraft() ? 'Saved in this browser only: your account did not answer. The next change tries again.'
+  _sync = _sync.then(() => syncNow()).catch(() => {
+    say(loadDraft().at >= (_draft.at || 0) || storeDraft() ? 'Saved in this browser only: your account did not answer. The next change tries again.'
       : 'Not saved: your account did not answer and this browser keeps nothing. Leave this page open and try again.', true);
     return 'offline';
   });
   return _sync;
 }
 
+const NOT_KEPT = 'This order was changed on another device. You see that version now. The last change made here was not kept.';
+
 const inTime = (promise) => Promise.race([promise,
   new Promise((_, reject) => { setTimeout(() => reject(new Error('timeout')), 8000); })]);
 
-async function syncNow() {
+async function syncNow(again = true) {
+  const owner = _owner;
   const stored = await inTime(AdminAPI.fetchUiPrefs());
   // Another admin can sign in with this page open. Their account never gets this order.
-  if (!stored || AdminAPI._uiPrefsAccountId() !== _owner) throw new Error('not signed in');
+  if (!stored || _owner !== owner || AdminAPI._uiPrefsAccountId() !== owner) throw new Error('not signed in');
   const theirs = stored[PREF_KEY];
   const known = _draft.known || [];
-  if (theirs && !known.includes(theirs.at)) {
+  // Every new version has a higher stamp. A lower one than was saved from here is an
+  // old order that an admin tab from before an update put back: ours goes over it.
+  const old = theirs && theirs.at < (_draft.saved || 0);
+  if (theirs && !old && theirs.at !== _draft.at && !known.includes(theirs.at)) {
     const lost = _draft.at && _draft.saved !== _draft.at;
     _draft = { ...theirs, known: [theirs.at], saved: theirs.at };
     _replaced += 1;
     storeDraft();
     fillForm();
-    say(lost ? 'This order was changed on another device. You see that version now. The last change made here was not kept.'
-      : 'Saved in your account.', lost);
+    say(lost ? NOT_KEPT : 'Saved in your account.', lost);
+    if (lost) Toast.warning(`China stock: ${NOT_KEPT}`);
     return 'changed';
   }
   const { at } = _draft;
@@ -176,13 +189,27 @@ async function syncNow() {
     _draft.known = [...new Set([...(theirs ? [theirs.at] : []), ...[...known, at].slice(-20)])];
     storeDraft();
     const { known: _, saved: _s, ...copy } = _draft;
-    if (!await inTime(AdminAPI.setUiPref(PREF_KEY, copy, true))) throw new Error('not saved');
-    _draft.known = [at]; _draft.saved = at;
-    storeDraft();
+    // Only over the version checked above.
+    if (!await inTime(AdminAPI.setUiPref(PREF_KEY, copy, (now) => now[PREF_KEY]?.at === theirs?.at))) {
+      if (again && _owner === owner) return syncNow(false); // look again: another device may have saved
+      throw new Error('not saved');
+    }
+    if (_owner !== owner) throw new Error('not signed in');
   }
+  if (at && _draft.saved !== at) { _draft.known = [at]; _draft.saved = at; storeDraft(); }
   if (_draft.at === at) say(at ? 'Saved in your account. You can finish it later, on any device.' : '');
   return 'saved';
 }
+
+/** Another tab of this browser typed: go on from its copy, or the next change here would erase it. */
+window.addEventListener('storage', (e) => {
+  if (!_owner || e.key !== draftKey() || !e.newValue) return;
+  const theirs = JSON.parse(e.newValue);
+  if (!(theirs.at > (_draft.at || 0))) return;
+  _draft = { ...theirs, known: [...(theirs.known || []), theirs.at] };
+  _replaced += 1;
+  fillForm();
+});
 
 /** Put the saved order in the form. Prices on the page belong to the old numbers. */
 function fillForm() {
@@ -193,6 +220,11 @@ function fillForm() {
   clearPrices();
 }
 
+/** While Activate runs, the lines on the page must stay the lines that are sent. */
+function lockLines() {
+  if ($('cs-lines')) $('cs-lines').readOnly = _busy;
+}
+
 function clearPrices() {
   _rows = [];
   $('cs-result').innerHTML = '';
@@ -201,16 +233,15 @@ function clearPrices() {
 const without = (map, keys) => Object.fromEntries(Object.entries(map || {}).filter(([k]) => !keys.has(k)));
 
 /**
- * Put the mark on these lines or take it off, in the saved order and in the open
+ * Put this mark on these lines ('' takes it off), in the saved order and in the open
  * page. `sold`: the shop confirmed them, so their prices are not needed any more
  * and the next order does not start from them.
  */
-function setDone(skus, on, sold = false) {
+function setDone(skus, mark, sold = false) {
   const want = new Set(skus.map(s => s.toUpperCase()));
   const text = String(_draft.text || '').split('\n').map(raw => {
     if (!want.has((cells(raw)[0] || '').toUpperCase())) return raw;
-    const bare = raw.replace(DONE, '').trim();
-    return on ? `${DONE} ${bare}` : bare;
+    return `${mark} ${strip(raw)}`.trim();
   }).join('\n');
   const change = { text };
   if (sold) {
@@ -239,7 +270,7 @@ function rowHtml(row, i) {
   const notes = (row.flags || []).map(f => FLAG_TEXT[f]).filter(Boolean);
   const held = row.pool_remaining || 0;
   if (held > 0 && !line.done) notes.push(`We hold ${held} already${row.pool_price != null ? ` at ${money(row.pool_price)}` : ''}. Tick only to add ${line.qty} more: ${held + line.qty} in total.`);
-  if (line.done) notes.push('Already put on sale.');
+  if (line.done) notes.push(line.unsure ? `Sent, but not confirmed. Look for it in the list below. Delete the ${SENT} only when its units are not there.` : 'Already put on sale.');
   const usable = !!row.product_id && !line.done;
   // Held units have one price already. Another one here would be refused.
   const key = line.sku.toUpperCase();
@@ -293,10 +324,11 @@ function keepChoice(tr) {
 function renderPreview(total, missing) {
   const { goods, rate } = costRate(_lines, total);
   const done = _lines.filter(l => l.done).length;
+  const unsure = _lines.filter(l => l.unsure).length;
   const ready = _rows.filter((r, i) => r.product_id && !_lines[i].done).length;
   const absent = _lines.length - done - ready;
   $('cs-result').innerHTML = `
-    <p style="margin:var(--spacing-4) 0 0"><strong>${ready} ready to activate</strong>${done ? `, ${done} on sale already` : ''}${absent ? `, ${absent} not on the website` : ''}${missing.length ? `, ${missing.length} not complete` : ''}.</p>
+    <p style="margin:var(--spacing-4) 0 0"><strong>${ready} ready to activate</strong>${done - unsure ? `, ${done - unsure} on sale already` : ''}${unsure ? `, ${unsure} not confirmed` : ''}${absent ? `, ${absent} not on the website` : ''}${missing.length ? `, ${missing.length} not complete` : ''}.</p>
     ${missing.length ? `<p style="color:var(--danger, #dc2626);margin:4px 0 0">Not complete: ${missing.map(m => `${esc(m.sku)} (${m.what})`).join(', ')}.
       These are left out, so the costs below are too high until you fill them in.</p>` : ''}
     <p style="margin:var(--spacing-4) 0 8px">Goods total ${goods.toFixed(2)} in the supplier's currency.
@@ -367,6 +399,7 @@ async function runPreview() {
     $('cs-errors').textContent = `Could not work out the prices: ${e.message}`;
   } finally {
     _busy = false;
+    lockLines();
     if (_container) $('cs-preview').disabled = false;
   }
 }
@@ -398,7 +431,7 @@ function confirmApply() {
     title: 'Activate these sale prices now?',
     body: `<p>Customers see these prices at once. Do this only when the goods are here and checked, and the total paid is final.</p>
       <ul>${picked.map(p => `<li>${esc(p.row.sku)}: the first ${(p.row.pool_remaining || 0) + p.qty} at ${money(p.price)}, then ${money(p.row.retail_price)}</li>`).join('')}</ul>
-      <p>${endsAt ? `The sale ends after ${esc(endsAt.toLocaleDateString('en-NZ'))}.` : 'No end date: the sale ends when the units are sold.'}</p>
+      <p>${endsAt ? `The sale ends after ${esc(endsAt.toLocaleDateString('en-NZ'))}.` : `No end date: the sale ends when the units are sold.${picked.some(p => p.row.pool_remaining > 0) ? ' If the units we hold have an end date ahead, it ends the sale for the new units too.' : ''}`}</p>
       ${missing.length ? `<p style="color:var(--danger, #dc2626)">Not complete: ${missing.map(m => esc(m.sku)).join(', ')}. Their share of the shipping is now on the other products, so the cost recorded for these is too high. It stays that way.</p>` : ''}`,
     footer: `<button class="admin-btn admin-btn--ghost" data-action="cancel">Cancel</button>
       <button class="admin-btn admin-btn--primary" data-action="go">Activate</button>`,
@@ -419,7 +452,11 @@ async function apply(picked, endsAt, at) {
   if (_busy || !_container) { Toast.warning(BUSY_TEXT); return; }
   _busy = true;
   const page = _container;
+  const owner = _owner;
+  const mark = (list, sign, sold) => (_owner === owner ? setDone(list, sign, sold) : Promise.resolve('offline'));
+  const marks = () => new Set(parseLines(_draft.text).lines.filter(l => l.done).map(l => l.sku.toUpperCase()));
   if ($('cs-apply')) $('cs-apply').disabled = true;
+  lockLines();
   const skus = picked.map(p => p.sku);
   // No answer in time counts as no answer: the shop must not change a minute after the press.
   const synced = (sync) => inTime(sync).catch(() => 'offline');
@@ -430,22 +467,23 @@ async function apply(picked, endsAt, at) {
     if (_draft.at !== at) { Toast.warning(CHANGED); return; } // perhaps activated there already
     if (first !== 'saved') { Toast.warning(OFFLINE); return; }
     // A table or box from before the marks must not send a marked line again.
-    const marked = new Set(parseLines(_draft.text).lines.filter(l => l.done).map(l => l.sku.toUpperCase()));
-    const again = skus.filter(s => marked.has(s.toUpperCase()));
+    const again = skus.filter(s => marks().has(s.toUpperCase()));
     if (again.length) {
       Toast.warning(`Nothing was activated. Marked ${DONE} already: ${again.join(', ')}. Work out the prices again.`);
       return;
     }
     // Marked in the account before the units are added: a second device, a reload
     // or a lost answer must not send the same lines again.
-    // ponytail: two devices pressing in the same second can still both pass. Only a
-    // check inside the backend's apply can stop that.
+    // Two devices in the same second: the account takes one save, the other sees 'changed'.
+    // ponytail: an admin tab from before this page existed writes the whole row blindly
+    // and can undo the marks. A check inside the backend's apply would close that too.
     const replaced = _replaced;
-    const second = await synced(setDone(skus, true));
-    if (_replaced !== replaced) { Toast.warning(CHANGED); return; }
-    if (second !== 'saved') {
-      setDone(skus, false);
-      Toast.warning(OFFLINE);
+    const second = await synced(mark(skus, SENT));
+    if (_replaced !== replaced || _owner !== owner) { Toast.warning(CHANGED); return; }
+    // Typing over the lines in this moment takes the marks off again.
+    if (second !== 'saved' || skus.some(s => !marks().has(s.toUpperCase()))) {
+      mark(skus, '');
+      Toast.warning(second === 'saved' ? CHANGED : OFFLINE);
       return;
     }
     const data = await AdminAPI.applySalePools(picked.map(p => ({
@@ -460,8 +498,10 @@ async function apply(picked, endsAt, at) {
     const ok = done.length;
     // Only a clear refusal takes the mark off. DATABASE_ERROR or no answer can hide a save.
     const refused = picked.filter(p => REFUSED[byId.get(p.row.product_id)?.error_code]);
-    if (refused.length) setDone(refused.map(p => p.sku), false);
-    if (ok) setDone(done.map(p => p.sku), true, true);
+    const unsure = picked.filter(p => !done.includes(p) && !refused.includes(p));
+    if (refused.length) mark(refused.map(p => p.sku), '');
+    if (unsure.length) mark(unsure.map(p => p.sku), SENT);
+    if (ok) mark(done.map(p => p.sku), DONE, true);
     if (_container && _container !== page) {
       // Left and opened again: its prices were worked out before these units.
       _rows = [];
@@ -471,24 +511,37 @@ async function apply(picked, endsAt, at) {
       const res = byId.get(p.row.product_id);
       const cell = p.tr.querySelector('[data-result]');
       if (res && res.ok) {
-        cell.textContent = 'On sale';
+        // The browser itself can send a request a second time when the connection breaks.
+        const extra = res.pool_remaining - (p.row.pool_remaining || 0) - p.qty;
+        _rows.forEach(r => { if (r.product_id === p.row.product_id) { r.pool_remaining = res.pool_remaining; r.pool_price = p.price; } });
+        cell.textContent = extra > 0 ? `On sale, but ${extra} units more than you activated. Click it in the list below and correct "Units left".` : 'On sale';
+        if (extra > 0) Toast.warning(`China stock, ${p.sku}: ${cell.textContent}`, 0);
         p.tr.querySelectorAll('input').forEach(el => { el.disabled = true; el.checked = false; });
       } else {
-        cell.textContent = REFUSED[res?.error_code] || `Not sure if this is on sale${res?.error_code ? ` (${res.error_code})` : ''}. Its line has a ${DONE} now. Delete the ${DONE} only if the list below does not have these units.`;
+        cell.textContent = REFUSED[res?.error_code] || `Not sure if this is on sale${res?.error_code ? ` (${res.error_code})` : ''}. Its line has a ${SENT} now. Delete the ${SENT} only if the list below does not have these units.`;
       }
     }
     if (ok === picked.length) Toast.success(`${ok} on sale.`);
-    else Toast.warning(`${ok} of ${picked.length} on sale. See the reasons in the table.`);
+    else if (_container === page) Toast.warning(`${ok} of ${picked.length} on sale. See the reasons in the table.`);
+    else Toast.warning(`China stock: ${ok} of ${picked.length} on sale. ${[[refused, 'Refused'], [unsure, 'Not sure']].filter(([l]) => l.length).map(([l, t]) => `${t}: ${l.map(p => p.sku).join(', ')}`).join('. ')}. Open that page and look at the list.`);
   } catch (e) {
+    // A code and no 5xx: the server refused the whole request before any line.
+    if (e.code && !(e.status >= 500)) {
+      mark(skus, '');
+      Toast.error(`China stock: nothing was activated. ${e.message}`);
+      return;
+    }
     // A timeout can hide a save that went through; a second try would add the units again.
+    mark(skus, SENT);
     if (_container) {
       $('cs-result').innerHTML = '';
-      $('cs-errors').textContent = `The answer did not arrive: ${e.message}. Some units may be on sale already, so these lines have a ${DONE} now and are not sent again: ${skus.join(', ')}. Wait a minute, open this page again and look at the list below. Delete the ${DONE} only for a product whose units are not there.`;
+      $('cs-errors').textContent = `The answer did not arrive: ${e.message}. Some units may be on sale already, so these lines have a ${SENT} now and are not sent again: ${skus.join(', ')}. Wait a minute, open this page again and look at the list below. Delete the ${SENT} only for a product whose units are not there.`;
     } else {
       Toast.error('China stock: the answer did not arrive. Some units may be on sale already. Check the list there before you try again.');
     }
   } finally {
     _busy = false;
+    lockLines();
     if ($('cs-apply')) $('cs-apply').disabled = false;
   }
   await loadPools();
@@ -574,8 +627,12 @@ export default {
   title: 'China stock',
 
   async init(container) {
-    _container = container;
     const owner = AdminAPI._uiPrefsAccountId();
+    if (owner === 'anon') {
+      container.innerHTML = '<p>You are signed out. Sign in again to see your saved order.</p>';
+      return;
+    }
+    _container = container;
     if (_owner !== owner) { _owner = owner; _draft = loadDraft(); }
     container.innerHTML = `
       <div class="admin-page-content">
@@ -602,6 +659,7 @@ export default {
         <div id="cs-pools"></div>
       </div>`;
     fillForm();
+    lockLines();
     let touched = false;
     ['cs-lines', 'cs-total', 'cs-target'].forEach(id => $(id).addEventListener('input', () => {
       touched = true;

@@ -205,9 +205,9 @@ test('UI prefs read + write the Supabase admin_ui_prefs table', () => {
   const get = extractFunction(API_SRC, 'getUiPrefs() {');
   const set = extractFunction(API_SRC, 'async setUiPref(');
   assert.match(get, /this\.fetchUiPrefs\(\)/, 'getUiPrefs must read the account copy');
-  assert.match(extractFunction(API_SRC, 'async fetchUiPrefs() {'), /from\('admin_ui_prefs'\)\.select\('prefs'\)/, 'fetchUiPrefs must read admin_ui_prefs');
-  assert.match(set, /from\('admin_ui_prefs'\)\.upsert\(/, 'setUiPref must upsert admin_ui_prefs');
-  assert.match(set, /onConflict:\s*'user_id'/, 'upsert must conflict-target user_id');
+  assert.match(extractFunction(API_SRC, 'async _uiPrefsRow() {'), /from\('admin_ui_prefs'\)\.select\('prefs, updated_at'\)/, 'fetchUiPrefs must read admin_ui_prefs');
+  assert.match(set, /\.eq\('updated_at', row\.stamp\)/, 'only over the row that was read');
+  assert.doesNotMatch(set, /\.upsert\(/, 'an unchecked write can remove what another tab saved');
 });
 
 test('UI prefs are scoped to the account id and cached in localStorage', () => {

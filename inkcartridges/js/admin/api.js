@@ -3290,14 +3290,24 @@ const AdminAPI = {
    * a caller can tell "nothing saved" from "could not look".
    */
   async fetchUiPrefs() {
+    const row = await this._uiPrefsRow();
+    return row && row.prefs;
+  },
+
+  /** The row as it is now: { prefs, stamp }. `stamp` is null when there is no row yet. */
+  async _uiPrefsRow() {
     const sb = this._sb();
     const uid = (typeof Auth !== 'undefined' && Auth.user) ? Auth.user.id : null;
     if (!sb || !uid) return null;
     const { data, error } = await sb
-      .from('admin_ui_prefs').select('prefs').eq('user_id', uid).maybeSingle();
+      .from('admin_ui_prefs').select('prefs, updated_at').eq('user_id', uid).maybeSingle();
     if (error) throw error;
+    if (this._uiPrefsAccountId() !== uid) return null; // someone else signed in meanwhile
     const prefs = data && data.prefs;
-    return (prefs && typeof prefs === 'object' && !Array.isArray(prefs)) ? prefs : {};
+    return {
+      prefs: (prefs && typeof prefs === 'object' && !Array.isArray(prefs)) ? prefs : {},
+      stamp: data ? data.updated_at : null,
+    };
   },
 
   /**
@@ -3319,7 +3329,6 @@ const AdminAPI = {
       let resolved = this._uiPrefsReadLocal();
       try {
         const stored = await this.fetchUiPrefs();
-        if (this._uiPrefsAccountId() !== uid) return resolved;
         if (stored && Object.keys(stored).length) {
           resolved = stored;
           this._uiPrefsWriteLocal(stored);
@@ -3327,6 +3336,7 @@ const AdminAPI = {
       } catch (e) {
         adminApiWarn('getUiPrefs: using local cache (table missing or offline)', e);
       }
+      if (this._uiPrefsAccountId() !== uid) return resolved; // also after a failed read
       this._uiPrefsCache = resolved;  // publish only the fully-reconciled value
       return resolved;
     })();
@@ -3335,17 +3345,19 @@ const AdminAPI = {
 
   /**
    * Persist a single preference key. Writes localStorage synchronously (so the
-   * change is durable even if Supabase rejects) then upserts the whole object
-   * to Supabase. Returns true when the durable write succeeded.
+   * change is durable even if Supabase rejects) then writes the whole object
+   * to Supabase, only over the row it has just read. Returns true when the
+   * durable write succeeded.
    *
    * The row holds every key, so the write starts from what the account holds
    * now, not from what this tab read an hour ago: otherwise a column choice in
    * an old tab puts back an old China stock order saved from another device.
    * Writes run one at a time, and a key that failed goes out with the next one.
-   * `once`: never send a failed value later. For a caller that checks the
-   * account copy before each save, an old value sent blindly undoes that check.
+   * `still(prefs)`: for a caller that checked the account copy before this save.
+   * The value is written only while this says true for the row as it is now, and
+   * a failed one is never sent later: an old value sent blindly undoes the check.
    */
-  async setUiPref(key, value, once = false) {
+  async setUiPref(key, value, still = null) {
     value = value && JSON.parse(JSON.stringify(value)); // a caller may go on changing its own object
     const born = Date.now();
     this._uiPrefsSwitch();
@@ -3353,35 +3365,47 @@ const AdminAPI = {
     const next = { ...(this._uiPrefsCache || this._uiPrefsReadLocal()), [key]: value };
     // Keep cache AND the shared promise pointing at the new value, so a later
     // getUiPrefs() (or one still in flight) can never resurrect a stale object.
-    this._uiPrefsCache = next;
-    this._uiPrefsPromise = Promise.resolve(next);
-    this._uiPrefsWriteLocal(next);
-    if (!once) this._uiPrefsUnsaved = { ...this._uiPrefsUnsaved, [key]: value };
+    if (!still) {
+      this._uiPrefsCache = next;
+      this._uiPrefsPromise = Promise.resolve(next);
+      this._uiPrefsWriteLocal(next);
+      this._uiPrefsUnsaved = { ...this._uiPrefsUnsaved, [key]: value };
+    }
     // A write that never ends must not hold back the later ones.
     const before = new Promise(resolve => {
-      const timer = setTimeout(resolve, 10000);
+      const timer = setTimeout(resolve, 4000);
       this._uiPrefsWrite.then(() => { clearTimeout(timer); resolve(); });
     });
     const write = before.then(async () => {
       try {
-        const stored = await this.fetchUiPrefs();
-        if (!stored || this._uiPrefsAccountId() !== uid) return false; // signed out, or someone else signed in
-        if (once && Date.now() - born > 8000) return false; // the caller has given up already
-        const sent = once ? { ...this._uiPrefsUnsaved, [key]: value } : this._uiPrefsUnsaved;
-        const prefs = { ...stored, ...sent };
-        const { error } = await this._sb().from('admin_ui_prefs').upsert(
-          { user_id: uid, prefs, updated_at: new Date().toISOString() },
-          { onConflict: 'user_id' },
-        );
-        if (error) throw error;
-        if (this._uiPrefsAccountId() !== uid) return true;
-        // Keep only what was set while this write was on its way.
-        this._uiPrefsUnsaved = Object.fromEntries(
-          Object.entries(this._uiPrefsUnsaved).filter(([k, v]) => sent[k] !== v));
-        this._uiPrefsCache = { ...prefs, ...this._uiPrefsUnsaved };
-        this._uiPrefsPromise = Promise.resolve(this._uiPrefsCache);
-        this._uiPrefsWriteLocal(this._uiPrefsCache);
-        return true;
+        for (let tries = 0; tries < 3; tries += 1) {
+          const row = await this._uiPrefsRow();
+          // Signed out, or someone else signed in. The owner check: they did, and left again.
+          if (!row || this._uiPrefsAccountId() !== uid || this._uiPrefsOwner !== uid) return false;
+          if (still && (Date.now() - born > 8000 || !still(row.prefs))) return false;
+          const sent = still ? { ...this._uiPrefsUnsaved, [key]: value } : this._uiPrefsUnsaved;
+          // No row yet: what only this browser has goes in too, but never an unchecked order.
+          const { 'chinaStock.draft': _, ...own } = row.stamp ? {} : this._uiPrefsReadLocal();
+          const prefs = { ...own, ...row.prefs, ...sent };
+          // Only over the row that was just read. A write from another tab or device in
+          // between, or this one landing minutes late, changes nothing.
+          const next = { prefs, updated_at: new Date(Math.max(Date.now(), (Date.parse(row.stamp) || 0) + 1)).toISOString() };
+          const table = this._sb().from('admin_ui_prefs');
+          const { data, error } = await (row.stamp
+            ? table.update(next).eq('user_id', uid).eq('updated_at', row.stamp)
+            : table.insert({ user_id: uid, ...next })).select('user_id');
+          if (error && error.code !== '23505') throw error; // 23505: another tab made the row first
+          if (!data?.length) continue;
+          if (this._uiPrefsAccountId() !== uid) return true;
+          // Keep only what was set while this write was on its way.
+          this._uiPrefsUnsaved = Object.fromEntries(
+            Object.entries(this._uiPrefsUnsaved).filter(([k, v]) => sent[k] !== v));
+          this._uiPrefsCache = { ...prefs, ...this._uiPrefsUnsaved };
+          this._uiPrefsPromise = Promise.resolve(this._uiPrefsCache);
+          this._uiPrefsWriteLocal(this._uiPrefsCache);
+          return true;
+        }
+        return false;
       } catch (e) {
         adminApiWarn('setUiPref: saved locally only (table missing or offline)', e);
         return false;

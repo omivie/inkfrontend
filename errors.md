@@ -41,7 +41,7 @@ describing the same incident.
 
 ---
 
-## ERR-427 — The backend could sell a limited number of units at a sale price, but the shop never showed it, and three payment faults could charge a buyer twice or at the wrong total — **BUILT, NOT DEPLOYED** (2026-12-28)
+## ERR-427 — The backend could sell a limited number of units at a sale price, but the shop never showed it, and three payment faults could charge a buyer twice or at the wrong total — **FIXED, DEPLOYED** (2026-12-29)
 
 **Request (owner).** Stock ordered direct from China must sell before supplier stock, at a sale price, and only for the units we hold. "We have 3 at $5; more than 3 costs the normal $10." Also: the break-even price of each product with shipping and fees included, and an admin page for these orders.
 
@@ -49,7 +49,13 @@ describing the same incident.
 
 **Built.** Admin page `#china-stock` (owner only): paste an order, see landed cost and break-even per product, put units on sale, correct the price or count later. Product page, cards, cart, drawer, checkout, wallet and business prices show the sale price, how many are left, and one "Sale saving" row. Every price comes from the backend. A sale price below break-even is refused by the backend. New route `POST /api/admin/sale-pools/:productId`; guest checkout can now cancel its own unpaid order with its payment id, so an abandoned payment gives the sale units back.
 
-**Prepare now, activate later (owner, 2026-12-28).** The order, typed sale prices, ticks and end date are saved as they are typed: in the browser, and in the admin's own `admin_ui_prefs` row (`chinaStock.draft`), so another device can finish it. `?` or an empty number marks a line "not complete"; it is left out and named. Nothing reaches the shop before Activate. The page always says where the copy is ("Saved in your account" or "Saved in this browser only"). Activate first compares versions: when another device changed the order, that version is loaded and nothing is sent. The ticked lines get their ✓ in the account before the units are added, and only a clear refusal takes it off again. So a second device, a reload, a lost answer or a hidden save cannot add the same units twice, and Activate does nothing while the account does not answer. The saved order belongs to one admin account, also in the browser copy. Left open: two devices that press Activate in the same second. Only a check inside `apply_sale_pool` can stop that. `AdminAPI.setUiPref()` now merges its key into the row as the account holds it now; before, any column choice in an old tab wrote back that tab's old copy of every other key.
+**Prepare now, activate later (owner, 2026-12-28).** The order, typed sale prices, ticks and end date are saved as they are typed: in the browser, and in the admin's own `admin_ui_prefs` row (`chinaStock.draft`), so another device can finish it. `?` or an empty number marks a line "not complete"; it is left out and named. "ABC123,1,250" can mean two things, so it is refused. Nothing reaches the shop before Activate. The page always says where the copy is ("Saved in your account" or "Saved in this browser only").
+
+**Why one order line cannot be sent twice.** Activate adds units, so a second send sells stock we do not have. The ticked lines get `✓?` (sent, not confirmed) in the account before the units are added. A confirmed answer makes it `✓`. Only a clear refusal takes the mark off; a timeout, a server fault or `DATABASE_ERROR` keeps `✓?`, and the operator deletes it by hand after a look at the list. `AdminAPI.setUiPref()` writes only over the row version that it has just read (`updated_at`), so of two devices that press in the same second one is told "changed on another device" and sends nothing, and a save that arrives late changes nothing. The lines cannot be edited while Activate runs. The order belongs to one admin account, also in the browser copy. Before this, any column choice in an old tab wrote back that tab's old copy of every other key.
+
+**The browser can repeat a request by itself.** Chromium sends a POST again when the connection breaks after the backend has saved, and the page sees one normal answer. The independent check measured 10 units added for 5. The page now compares the new count with the old one and says "On sale, but 5 units more than you activated", so the operator can correct "Units left". This shows the fault, it does not stop it: only an `expected_remaining` check inside `apply_sale_pool` would.
+
+**Limit.** An admin tab that was opened before this release still writes the whole row blindly and can undo a mark. Reload every open admin tab once. Only a check inside `apply_sale_pool` would close that too.
 
 **Payment faults found by the independent check, and fixed.**
 
