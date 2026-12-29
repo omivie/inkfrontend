@@ -34,6 +34,7 @@ const SENT = '✓?';
 
 let _container = null;
 let _table = null;
+let _fit = null;
 let _lines = [];
 let _rows = [];
 let _busy = false;
@@ -667,6 +668,13 @@ export default {
       clearPrices(); // old prices beside new numbers would be wrong prices
     }));
     $('cs-preview').addEventListener('click', runPreview);
+    // The headings stay on screen: against the page when the table fits, inside
+    // its own scroll box when it is wider than the screen (admin.css, .cs-table-box).
+    _fit = new ResizeObserver(entries => entries.forEach(({ target }) => {
+      const table = target.querySelector('table');
+      target.classList.toggle('cs-table-box--fits', !!table && table.offsetWidth <= target.clientWidth);
+    }));
+    ['cs-result', 'cs-pools'].forEach(id => { $(id).classList.add('cs-table-box'); _fit.observe($(id)); });
     _table = new DataTable($('cs-pools'), {
       columns: COLUMNS, rowKey: 'product_id', onRowClick: changePool,
       emptyMessage: 'Nothing on sale yet.',
@@ -682,6 +690,8 @@ export default {
     if (_draft.at && _draft.saved !== _draft.at) syncDraft();
     _table?.destroy?.();
     _table = null;
+    _fit?.disconnect();
+    _fit = null;
     _container = null;
     _rows = [];
     _lines = [];
