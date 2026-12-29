@@ -305,7 +305,7 @@ function paintRoom(tr) {
   const problem = room < 0 ? 'Loses money'
     : row.retail_price != null && price >= row.retail_price ? 'Not below the normal price' : '';
   cell.textContent = problem || money(room);
-  cell.style.color = problem ? 'var(--danger, #dc2626)' : '';
+  cell.style.color = problem ? 'var(--danger, #dc2626)' : room > 0 ? 'var(--green-text, #15803d)' : '';
 }
 
 /** Keep a typed price or a tick. Units we hold are never ticked by an old choice. */
