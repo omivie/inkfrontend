@@ -287,7 +287,7 @@ function rowHtml(row, i) {
       <td style="text-align:right">${money(row.floor_price)}</td>
       <td style="text-align:right">${row.competitor ? money(row.competitor.price) : '—'}</td>
       <td style="text-align:right">${money(row.retail_price)}</td>
-      <td><input class="admin-input" type="number" step="0.01" min="0.01" data-price style="width:90px"
+      <td style="text-align:right"><input class="admin-input" type="number" step="0.01" min="0.01" data-price style="width:90px;text-align:right"
         aria-label="Sale price for ${esc(row.sku)}" value="${price != null ? Number(price).toFixed(2) : ''}" ${usable ? '' : 'disabled'}></td>
       <td style="text-align:right" data-room></td>
       <td data-result></td>
@@ -333,11 +333,11 @@ function renderPreview(total, missing) {
       These are left out, so the costs below are too high until you fill them in.</p>` : ''}
     <p style="margin:var(--spacing-4) 0 8px">Goods total ${goods.toFixed(2)} in the supplier's currency.
       Each 1.00 of goods costs us <strong>NZ$${rate.toFixed(4)}</strong> with shipping and fees.</p>
-    <div class="admin-table-wrap"><table class="admin-table" id="cs-table">
+    <div class="admin-table-wrap"><table class="admin-table" id="cs-table" style="font-variant-numeric:tabular-nums">
       <thead><tr>
-        <th></th><th>Product</th><th>Qty</th><th>Share of cost</th><th>Our cost${gstSub(GST_EXCL)}</th>
-        <th>Break-even${gstSub(GST_INCL)}</th><th>Price for target${gstSub(GST_INCL)}</th><th>Competitor${gstSub(GST_INCL)}</th>
-        <th>Normal price${gstSub(GST_INCL)}</th><th>Sale price${gstSub(GST_INCL)}</th><th>Above break-even, each${gstSub(GST_INCL)}</th><th></th>
+        <th></th><th>Product</th><th class="cell-right">Qty</th><th class="cell-right">Share of cost</th><th class="cell-right">Our cost${gstSub(GST_EXCL)}</th>
+        <th class="cell-right">Break-even${gstSub(GST_INCL)}</th><th class="cell-right">Price for target${gstSub(GST_INCL)}</th><th class="cell-right">Competitor${gstSub(GST_INCL)}</th>
+        <th class="cell-right">Normal price${gstSub(GST_INCL)}</th><th class="cell-right">Sale price${gstSub(GST_INCL)}</th><th class="cell-right">Above break-even, each${gstSub(GST_INCL)}</th><th></th>
       </tr></thead>
       <tbody>${_rows.map(rowHtml).join('')}</tbody>
     </table></div>
@@ -642,7 +642,7 @@ export default {
           <span id="cs-saved" role="status" style="font-size:13px"></span></p>
         <div class="admin-form-group">
           <label for="cs-lines">Products: SKU, quantity, supplier price each. One per line, or paste from a spreadsheet. Write ? for a number you do not know yet.</label>
-          <textarea class="admin-input" id="cs-lines" rows="10" spellcheck="false" style="font-family:monospace;height:auto" placeholder="ABC123 5 2.50"></textarea>
+          <textarea class="admin-input" id="cs-lines" rows="10" spellcheck="false" style="font-family:monospace;height:auto;tab-size:16" placeholder="ABC123 5 2.50"></textarea>
         </div>
         <div style="display:flex;gap:12px;align-items:end;flex-wrap:wrap">
           <div class="admin-form-group"><label for="cs-total">Total paid in NZ$: goods, shipping and fees, without import GST</label>
