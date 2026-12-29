@@ -185,6 +185,18 @@ test('China stock: a held product starts unticked at its own price, and says the
   assert.match(held, /value="18\.00"/);
 });
 
+test('China stock: a row shows the China price and the usual supplier price, and as many cells as headers', () => {
+  const { T } = chinaPage({});
+  T.set({ lines: [{ sku: 'A1', qty: 5, unit_cost: 2, done: false }] });
+  const row = { sku: 'A1', product_id: 'p1', name: 'A', flags: [], suggested_sale_price: 20, retail_price: 40, break_even: 10, landed_cost_ex_gst: 5, supplier_price_ex_gst: 12.3, pool_remaining: 0, pool_price: null };
+  const html = T.rowHtml(row, 0);
+  assert.match(html, />2\.00<[\s\S]*>\$5\.00<[\s\S]*>\$12\.30</);
+  assert.doesNotMatch(T.rowHtml({ ...row, supplier_price_ex_gst: null }, 0), /NaN|undefined|null/);
+  const page = fs.readFileSync(path.join(__dirname, '../inkcartridges/js/admin/pages/china-stock.js'), 'utf8');
+  const head = page.slice(page.indexOf('id="cs-table"'), page.indexOf('</thead>', page.indexOf('id="cs-table"')));
+  assert.equal((html.match(/<td[\s>]/g) || []).length, (head.match(/<th[\s>]/g) || []).length);
+});
+
 for (const how of ['open', 'left', 'reopened']) {
   test(`China stock: added lines are marked when the page is ${how}`, async () => {
     let answer;

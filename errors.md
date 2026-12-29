@@ -41,6 +41,24 @@ describing the same incident.
 
 ---
 
+## ERR-429 — China stock: products of the same cost got very different sale prices, and some suggestions were refused at Activate — **FIXED** (2026-12-29)
+
+**What happened.** On the admin China stock page a product with a competitor was priced 1% under that
+competitor, however far above cost. A product with no competitor got the bare target price. Two colours
+with the same cost could make very different profits. A suggestion could also equal the normal price, and
+the apply route refuses that.
+
+**Fix (backend `computePreview`).** Every unit now earns the same share of its landed cost above
+break-even. The share is the smallest one that keeps the profit of the whole order at or above what it
+was. Limits that always hold: never under the target price, never above 1% under the competitor, always
+below the normal price. So equal costs give equal prices unless a limit stops it.
+
+**Also.** The table shows "China price" (their currency) and "Usual supplier" (`cost_price`, ex GST).
+A price the admin typed is kept; only suggestions changed.
+
+**Files.** Backend `src/routes/adminSalePools.js`, `__tests__/sale-pools-dec2026.test.js` ·
+`inkcartridges/js/admin/pages/china-stock.js` · `tests/limited-sale-dec2026.test.js`.
+
 ## ERR-428 — Admin could not record a full refund on an order older than 10 minutes, and "No stock" was not a refund reason — **FIXED** (2026-12-29)
 
 **Request (owner).** "Make it so that we are allowed to do complete refunds", and add no stock as a reason.

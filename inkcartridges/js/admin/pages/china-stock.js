@@ -283,7 +283,9 @@ function rowHtml(row, i) {
         ${notes.map(n => `<div style="color:var(--text-muted)">${esc(n)}</div>`).join('')}</td>
       <td style="text-align:right">${line.qty}</td>
       <td style="text-align:right">${share}</td>
+      <td style="text-align:right">${line.unit_cost.toFixed(2)}</td>
       <td style="text-align:right">${money(row.landed_cost_ex_gst)}</td>
+      <td style="text-align:right">${money(row.supplier_price_ex_gst)}</td>
       <td style="text-align:right"><strong>${money(row.break_even)}</strong></td>
       <td style="text-align:right">${money(row.floor_price)}</td>
       <td style="text-align:right">${row.competitor ? money(row.competitor.price) : '—'}</td>
@@ -336,14 +338,16 @@ function renderPreview(total, missing) {
       Each 1.00 of goods costs us <strong>NZ$${rate.toFixed(4)}</strong> with shipping and fees.</p>
     <div class="admin-table-wrap"><table class="admin-table" id="cs-table" style="font-variant-numeric:tabular-nums">
       <thead><tr>
-        <th></th><th>Product</th><th class="cell-right">Qty</th><th class="cell-right">Share of cost</th><th class="cell-right">Our cost${gstSub(GST_EXCL)}</th>
+        <th></th><th>Product</th><th class="cell-right">Qty</th><th class="cell-right">Share of cost</th><th class="cell-right">China price<span class="admin-th-sub">their currency</span></th>
+        <th class="cell-right">Our cost${gstSub(GST_EXCL)}</th><th class="cell-right">Usual supplier${gstSub(GST_EXCL)}</th>
         <th class="cell-right">Break-even${gstSub(GST_INCL)}</th><th class="cell-right">Price for target${gstSub(GST_INCL)}</th><th class="cell-right">Competitor${gstSub(GST_INCL)}</th>
         <th class="cell-right">Normal price${gstSub(GST_INCL)}</th><th class="cell-right">Sale price${gstSub(GST_INCL)}</th><th class="cell-right">Above break-even, each${gstSub(GST_INCL)}</th><th></th>
       </tr></thead>
       <tbody>${_rows.map(rowHtml).join('')}</tbody>
     </table></div>
     <p style="color:var(--text-muted);font-size:13px">Break-even covers our cost, GST, the card fee, loyalty points and
-      the courier when shipping is free. Do not add these units to the normal stock number as well: they are counted on top of it.</p>
+      the courier when shipping is free. Sale prices are suggestions: they spread the profit by cost, so products that
+      cost the same earn the same, unless a competitor or the normal price is too low for that. Do not add these units to the normal stock number as well: they are counted on top of it.</p>
     <div style="display:flex;gap:12px;align-items:end;flex-wrap:wrap">
       <div class="admin-form-group"><label for="cs-ends">Sale ends (optional)</label>
         <input class="admin-input" type="date" id="cs-ends" value="${esc(_draft.ends || '')}"></div>
