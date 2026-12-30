@@ -291,10 +291,18 @@ function rowHtml(row, i) {
       <td style="text-align:right">${row.competitor ? money(row.competitor.price) : '—'}</td>
       <td style="text-align:right">${money(row.retail_price)}</td>
       <td style="text-align:right"><input class="admin-input" type="number" step="0.01" min="0.01" data-price style="width:90px;text-align:right"
-        aria-label="Sale price for ${esc(row.sku)}" value="${price != null ? Number(price).toFixed(2) : ''}" ${usable ? '' : 'disabled'}></td>
+        aria-label="Sale price for ${esc(row.sku)}" value="${price != null ? Number(price).toFixed(2) : ''}" ${usable ? '' : 'disabled'}><div data-changed style="font-size:11px;font-weight:600;white-space:nowrap"></div></td>
       <td style="text-align:right" data-room></td>
       <td data-result></td>
     </tr>`;
+}
+
+/** The note for a price the admin typed, or '' when it is still the price the page filled in. */
+function changedNote(row, price) {
+  const held = row.pool_remaining > 0 && row.pool_price != null;
+  const filled = held ? row.pool_price : row.suggested_sale_price;
+  if (!(price > 0) || price === Number(filled)) return '';
+  return filled == null ? 'Your price' : `Your price. ${held ? 'On sale at' : 'Suggested'} ${money(filled)}`;
 }
 
 /** Sale price minus break-even, both from the server, GST included. */
@@ -302,6 +310,10 @@ function paintRoom(tr) {
   const row = _rows[Number(tr.dataset.row)];
   const price = parseFloat(tr.querySelector('[data-price]').value);
   const cell = tr.querySelector('[data-room]');
+  const note = changedNote(row, price);
+  tr.style.background = note ? 'rgba(244,196,48,0.28)' : '';
+  tr.querySelector('[data-price]').style.borderColor = note ? 'var(--yellow)' : '';
+  tr.querySelector('[data-changed]').textContent = note;
   if (!(price > 0) || row.break_even == null) { cell.textContent = '—'; return; }
   const room = Math.round((price - row.break_even) * 100) / 100;
   const problem = room < 0 ? 'Loses money'
@@ -347,7 +359,8 @@ function renderPreview(total, missing) {
     </table></div>
     <p style="color:var(--text-muted);font-size:13px">Break-even covers our cost, GST, the card fee, loyalty points and
       the courier when shipping is free. Sale prices are suggestions: they spread the profit by cost, so products that
-      cost the same earn the same, unless a competitor or the normal price is too low for that. Do not add these units to the normal stock number as well: they are counted on top of it.</p>
+      cost the same earn the same, unless a competitor or the normal price is too low for that. Rows in yellow have a
+      price you typed. Do not add these units to the normal stock number as well: they are counted on top of it.</p>
     <div style="display:flex;gap:12px;align-items:end;flex-wrap:wrap">
       <div class="admin-form-group"><label for="cs-ends">Sale ends (optional)</label>
         <input class="admin-input" type="date" id="cs-ends" value="${esc(_draft.ends || '')}"></div>

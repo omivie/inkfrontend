@@ -149,7 +149,7 @@ function chinaPage(api) {
   vm.runInContext(src + `
     loadPools = async () => {};
     _owner = 'me';
-    globalThis.T = { apply, rowHtml, runPreview, confirmApply, changePool, page, saveDraft, syncDraft, setDone, parseLines, loadDraft,
+    globalThis.T = { apply, rowHtml, paintRoom, runPreview, confirmApply, changePool, page, saveDraft, syncDraft, setDone, parseLines, loadDraft,
       draft: () => _draft,
       set(o) { if (o.draft) _draft = o.draft; if ('container' in o) _container = o.container; if (o.rows) _rows = o.rows; if (o.lines) _lines = o.lines; },
       rows: () => _rows, busy: () => _busy };`, ctx);
@@ -195,6 +195,23 @@ test('China stock: a row shows the China price and the usual supplier price, and
   const page = fs.readFileSync(path.join(__dirname, '../inkcartridges/js/admin/pages/china-stock.js'), 'utf8');
   const head = page.slice(page.indexOf('id="cs-table"'), page.indexOf('</thead>', page.indexOf('id="cs-table"')));
   assert.equal((html.match(/<td[\s>]/g) || []).length, (head.match(/<th[\s>]/g) || []).length);
+});
+
+test('China stock: a row with a typed price is highlighted, and only that row', () => {
+  const { T } = chinaPage({});
+  const paint = (row, value) => {
+    T.set({ rows: [{ break_even: 10, retail_price: 40, ...row }] });
+    const cells = { '[data-price]': { value, style: {} }, '[data-room]': { style: {} }, '[data-changed]': {} };
+    const tr = { dataset: { row: '0' }, style: {}, querySelector: (q) => cells[q] };
+    T.paintRoom(tr);
+    return [tr.style.background, cells['[data-changed]'].textContent];
+  };
+  assert.deepEqual(paint({ suggested_sale_price: 20 }, '20.00'), ['', '']);
+  assert.deepEqual(paint({ suggested_sale_price: 20 }, '25'), ['rgba(244,196,48,0.28)', 'Your price. Suggested $20.00']);
+  assert.deepEqual(paint({ suggested_sale_price: 20 }, ''), ['', '']);
+  assert.deepEqual(paint({ suggested_sale_price: 20, pool_remaining: 3, pool_price: 18 }, '18.00'), ['', '']);
+  assert.equal(paint({ suggested_sale_price: 20, pool_remaining: 3, pool_price: 18 }, '19')[1], 'Your price. On sale at $18.00');
+  assert.match(T.rowHtml.toString(), /data-changed/);
 });
 
 for (const how of ['open', 'left', 'reopened']) {
