@@ -772,6 +772,11 @@ section.checkout-page .form-group--phone:has(.phone-number:placeholder-shown:not
 section.checkout-page .checkout-optin,
 section.checkout-page .form-group--checkbox { display: flex; align-items: center; gap: 10px; margin: 12px 0 0; font-size: 14px; color: #000; }
 section.checkout-page .form-group--checkbox .form-label--checkbox { position: static; margin: 0; font-size: 14px; color: #000; text-transform: none; letter-spacing: 0; }
+/* The reorder reminder is the one box worth a second look (2 of 33 paid orders
+   ticked it in Dec 2026): framed, tick on the first line. Never pre-ticked. */
+section.checkout-page #reminder-consent-optin { align-items: flex-start; padding: 12px; border: 1px solid var(--shop-line); border-radius: 12px; background: #f5f9fc; }
+section.checkout-page #reminder-consent-optin strong { font-weight: 600; }
+section.checkout-page #reminder-consent-optin small { color: var(--shop-muted); font-size: 13px; }
 section.checkout-page input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--shop-blue); flex: 0 0 auto; }
 
 /* Shipping method: one bordered list, price on the right. */
@@ -1238,7 +1243,9 @@ section.cart-page .cart-free-ship-unlock { margin-top: 12px; }
 /* Phones: the product image starts level with the name, not half-way down a
    line made tall by the pack and volume notes. */
 @media (max-width: 768px) {
-    section.cart-page .cart-item__image { align-self: start; }
+    /* 60px = the phone grid's image column (pages.css .cart-item). At the
+       desktop 80px the image covered the first letters of the name. */
+    section.cart-page .cart-item__image { align-self: start; width: 60px; height: 60px; }
 }
 /* Phones: three 111px columns clipped the Region select to "Select re".
    City takes its own row; Region and Postcode share the next. */

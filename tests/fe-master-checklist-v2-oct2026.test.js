@@ -345,6 +345,9 @@ const PDP = 'js/product-detail-page.js';
 function pdpSelf() {
     const self = {};
     self.pageYieldText = method(PDP, 'pageYieldText', self);
+    self.MIN_PLAUSIBLE_YIELD = 50;
+    self.plausibleYield = method(PDP, 'plausibleYield', self);
+    self.costPer1000Text = method(PDP, 'costPer1000Text', self, { formatPrice: (n) => '$' + Number(n).toFixed(2) });
     self.capacityLabel = method(PDP, 'capacityLabel', self);
     self.compatibleAlternativesHtml = method(PDP, 'compatibleAlternativesHtml', self, { Security, storageUrl: (u) => u });
     return self;

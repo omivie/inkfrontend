@@ -5179,7 +5179,7 @@ body.filter-sort-open { overflow: hidden; }
 
 .order-status--pending {
     background-color: var(--color-warning-bg);
-    color: var(--color-warning);
+    color: var(--color-text); /* yellow on pale yellow was 1.5:1 */
 }
 
 .order-status--processing {
@@ -8474,8 +8474,10 @@ a.account-review-card__product:focus-visible {
 }
 
 /* Content Area */
+/* Keeps the section below off the first screen, so a short answer (an empty
+   search) does not pull it up where the skeleton was (CLS 0.28, Jan 2027). */
 .drilldown-content {
-    min-height: 0;
+    min-height: 75vh;
 }
 
 @keyframes fadeIn {
@@ -14755,3 +14757,6 @@ html[data-landing="toner"] .drilldown-title__landing--toner { display: inline; }
 @media (max-width: 767.98px) {
     .shop-page .drilldown-header__left .drilldown-breadcrumb__list { min-height: 44px; align-items: center; }
 }
+
+/* "Add $X more for free shipping" under the product's delivery line. */
+#product-free-ship-progress { margin: 4px 0 0; font-size: var(--font-size-sm); color: var(--color-text-muted); }

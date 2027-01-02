@@ -80,11 +80,13 @@
             // Check email verification status
             await this.checkEmailVerification();
 
-            // Reveal checkout form (was hidden to prevent interaction before init)
-            const loadingEl = document.getElementById('checkout-loading');
-            if (loadingEl) loadingEl.style.display = 'none';
+            // Open the checkout form (inert until now, so nothing typed is lost to the prefill)
             const form = document.getElementById('checkout-form');
-            if (form) form.classList.remove('checkout-form--loading');
+            if (form) {
+                form.classList.remove('checkout-form--loading');
+                form.inert = false;
+                form.removeAttribute('aria-busy');
+            }
 
             // ONE PAGE, ONE BUTTON (ERR-316 phase 4, owner 2026-10-13: "almost
             // exactly like smartink"). Every section is open; the card form is

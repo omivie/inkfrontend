@@ -22,13 +22,13 @@
     <link rel="preload" href="/assets/fonts/inter-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="/assets/fonts/plus-jakarta-sans-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/css/base.css?v=9ac3d8a9">
-    <link rel="stylesheet" href="/css/layout.css?v=86874728">
-    <link rel="stylesheet" href="/css/components.css?v=6e46dcb3">
+    <link rel="stylesheet" href="/css/layout.css?v=d5f67267">
+    <link rel="stylesheet" href="/css/components.css?v=ef6032bd">
     <link rel="stylesheet" href="/css/modern-effects.css?v=9a8a4cf9">
-    <link rel="stylesheet" href="/css/pages.css?v=7083f778">
+    <link rel="stylesheet" href="/css/pages.css?v=deafaac5">
     <link rel="stylesheet" href="/css/search.css?v=c6187359">
-    <link rel="stylesheet" href="/css/checkout-compact.css?v=c20d8fe6">
-    <link rel="stylesheet" href="/css/cart-checkout.css?v=17713b43">
+    <link rel="stylesheet" href="/css/checkout-compact.css?v=c1c1db70">
+    <link rel="stylesheet" href="/css/cart-checkout.css?v=824dda1d">
 
     <script defer src="https://js.stripe.com/v3/"></script>
     <script defer src="https://www.paypal.com/sdk/js?client-id=ASCSnoeTrj2EkqTuWH_JBnuCzYzGVcGk05BpeeTu46up60pJIBsbVN0Z6Prvj9Bjq6YXsGYNOOfKwHAG&currency=NZD&disable-funding=card"></script>
@@ -66,12 +66,6 @@
 
                 <div class="checkout-layout">
                     <div class="checkout-form-wrapper">
-                        <!-- Loading state — visible until JS init completes -->
-                        <div class="checkout-loading" id="checkout-loading">
-                            <div class="loading-spinner"></div>
-                            <p>Loading checkout...</p>
-                        </div>
-
                         <!-- Express checkout (ERR-316 phase 3): the cart's own Apple Pay /
                              Google Pay module (js/cart-wallet.js, same ids — one per page).
                              The wallet sheet collects the address itself, so it works
@@ -87,7 +81,11 @@
                             </div>
                         </section>
 
-                        <form class="checkout-form checkout-form--loading" id="checkout-form" novalidate>
+                        <!-- In its final place from the first paint, and inert until
+                             checkout-page.js init() is done. It used to be display:none
+                             behind a spinner, and its arrival pushed the payment block
+                             off the screen (CLS 0.58 on a phone, Jan 2027). -->
+                        <form class="checkout-form checkout-form--loading" id="checkout-form" novalidate inert aria-busy="true">
 
                             <fieldset class="checkout-section">
                                 <legend class="checkout-section__heading">Contact</legend>
@@ -122,7 +120,7 @@
                                              bfcache restore. Only a tick sends reminder_consent: true. -->
                                         <label class="checkout-optin" id="reminder-consent-optin">
                                             <input type="checkbox" id="reminder-consent" name="reminder-consent" autocomplete="off">
-                                            <span>Email me when my cartridges are likely running low, so I can reorder in time.<br><small>A reminder around when they should run low, and one follow-up a week later if you haven't reordered. Unsubscribe any time.</small></span>
+                                            <span><strong>Email me when my cartridges are likely running low, so I can reorder in time.</strong><br><small>A reminder around when they should run low, and one follow-up a week later if you haven't reordered. Unsubscribe any time.</small></span>
                                         </label>
                                     </div>
                                 </div>
@@ -605,7 +603,7 @@
     <script defer src="/js/auth.js?v=53e5098e"></script>
     <script defer src="/js/business.js?v=10145d95"></script>
     <script defer src="/js/printer-context.js?v=ee09e81f"></script>
-    <script defer src="/js/cart.js?v=17c6787e"></script>
+    <script defer src="/js/cart.js?v=bdf381ba"></script>
     <script defer src="/js/cart-drawer.js?v=3d1fd06c"></script>
     <script defer src="/js/cart-analytics.js?v=84cbf2de"></script>
     <script defer src="/js/products.js?v=895402dd"></script>
@@ -616,7 +614,7 @@
     <script defer src="/js/modern-effects.js?v=2a4368fc"></script>
 
     <script defer src="/js/payment-page.js?v=ef6f5125"></script>
-    <script defer src="/js/checkout-page.js?v=d734d34b"></script>
+    <script defer src="/js/checkout-page.js?v=b224ea86"></script>
     <script defer src="/js/checkout-compact.js?v=c2664625"></script>
     <script defer src="/js/cart-quote-pdf.js?v=057da012"></script>
     <script defer src="/js/cart-wallet.js?v=27298f53"></script>

@@ -5309,6 +5309,9 @@
                 <div class="search-recovery__rails"></div>
             `;
             const railsHost = panel.querySelector('.search-recovery__rails');
+            // The panel takes the skeleton's place; appended above a skeleton
+            // still on screen it pushed every placeholder card down 103px.
+            this.showLoading(false);
             this.elements.levelProducts.appendChild(panel);
 
             // Backend `data.recovery.rails[]` lists exactly which rails to
@@ -6488,6 +6491,10 @@
             set('og-title',         'content', title);
             set('og-description',   'content', description);
             set('og-url',           'content', canonical);
+            // shop.html ships no canonical (one file serves every listing URL).
+            if (!document.getElementById('canonical-url')) {
+                document.head.appendChild(Object.assign(document.createElement('link'), { id: 'canonical-url', rel: 'canonical' }));
+            }
             set('canonical-url',    'href',    canonical);
             // Keep hreflang alternates pointed at the live canonical (single
             // locale, self-referential) so filtered views don't go stale.

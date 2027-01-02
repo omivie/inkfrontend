@@ -33,16 +33,12 @@ const VERCEL_JSON = JSON.parse(fs.readFileSync(path.join(ROOT, 'inkcartridges', 
 // HTML scaffolding — the <link id="canonical-url"> must exist so JS can set it
 // ─────────────────────────────────────────────────────────────────────────────
 
-test('shop.html declares <link id="canonical-url" rel="canonical">', () => {
-    assert.match(SHOP_HTML, /<link\s+id="canonical-url"\s+rel="canonical"\s+href="[^"]+"/,
-        'shop.html must declare the canonical <link> so shop-page.js can rewrite href on level change');
+test('shop.html ships NO static canonical: one file serves every listing URL', () => {
+    assert.doesNotMatch(SHOP_HTML, /rel="canonical"/);
 });
 
-test('shop.html canonical default points at https://www.inkcartridges.co.nz/shop', () => {
-    const m = SHOP_HTML.match(/<link\s+id="canonical-url"\s+rel="canonical"\s+href="([^"]+)"/);
-    assert.ok(m, 'canonical <link> must be present');
-    assert.equal(m[1], 'https://www.inkcartridges.co.nz/shop',
-        'default canonical href must be the bare /shop URL — query is rewritten by JS on drilldown');
+test('shop-page.js creates #canonical-url when the shell has none', () => {
+    assert.match(SHOP_JS, /createElement\('link'\), \{ id: 'canonical-url', rel: 'canonical' \}/);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

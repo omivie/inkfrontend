@@ -644,7 +644,11 @@
                 document.getElementById('twitter-image').content = og.image || info.image_url;
             }
 
-            // Canonical URL
+            // Canonical URL. The shell ships none (an empty href resolves to the
+            // current URL, tracking params included), so create it here.
+            if (!document.getElementById('canonical-url')) {
+                document.head.appendChild(Object.assign(document.createElement('link'), { id: 'canonical-url', rel: 'canonical' }));
+            }
             document.getElementById('canonical-url').href = canonicalUrl;
 
             // hreflang alternates track the canonical (single locale, self-referential).
@@ -893,6 +897,7 @@
             // Item 32 (ERR-374 follow-up): reveal the Add row only once the rows
             // ABOVE it (value lines, volume ladder) have their final height.
             this._revealBuyBox([valueLinesDone, volumeDone]);
+            Promise.allSettled([valueLinesDone, volumeDone]).then(() => this.syncFreeShip());
 
             // GST trust signal lives in the static "Incl. GST" badge rendered
             // beside the price (html/product/index.html). The dollar breakdown
@@ -1846,7 +1851,8 @@
                     : '';
                 const yieldText = this.pageYieldText(a.page_yield);
                 const capacity = a.same_capacity === false ? this.capacityLabel(a.yield_tier, info.yield_tier) : '';
-                const facts = [yieldText, capacity].filter(Boolean)
+                const cost = this.costPer1000Text(a.retail_price, a.page_yield);
+                const facts = [yieldText, capacity, cost].filter(Boolean)
                     .map((t) => `<span class="compat-alt__fact">${Security.escapeHtml(t)}</span>`).join('');
                 const action = a.in_stock === false
                     ? `<span class="compat-alt__oos">Out of stock</span>`
@@ -1865,8 +1871,56 @@
                     + `</li>`;
             }).join('');
             const heading = rows.length > 1 ? 'Our compatible versions' : 'Our compatible version';
+            const ownCost = this.costPer1000Text(info.retail_price, info.page_yield || info.pageYield);
             return `<h2 class="compat-alt__heading" id="compat-alt-heading">${heading}</h2>`
+                + (ownCost ? `<p class="compat-alt__facts">This genuine product: ${Security.escapeHtml(ownCost)}</p>` : '')
                 + `<ul class="compat-alt__list">${cards}</ul>`;
+        },
+
+        /**
+         * PURE: "$4.10 per 1,000 pages", or '' unless `pageYield` is a plain
+         * page count (3000, "1,000", "Up to 550"). ml, metres, per-roll and
+         * ranges give nothing: a figure is never estimated.
+         */
+        costPer1000Text(price, pageYield) {
+            const t = String(pageYield ?? '').trim().replace(/^up\s+to\s+/i, '');
+            const p = Number(price);
+            if (!/^\d[\d,]*$/.test(t) || !this.plausibleYield(t) || !(p > 0)) return '';
+            return `${formatPrice(p / this.plausibleYield(t) * 1000)} per 1,000 pages`;
+        },
+
+        /** PURE: the progress line under Add; '' when the threshold or a figure is unknown. */
+        freeShipProgressText(threshold, subtotal, lineTotal) {
+            if (!(threshold > 0) || !(subtotal >= 0) || !(lineTotal > 0)) return '';
+            const gap = Math.round(threshold * 100) - Math.round((subtotal + lineTotal) * 100);
+            return gap > 0 ? `Add ${formatPrice(gap / 100)} more for free shipping` : 'This order ships free';
+        },
+
+        /**
+         * Cart subtotal + this item at the quantity in the box. The threshold is
+         * the cart summary's, else value-props'; a cart with lines but no server
+         * summary has an unknown subtotal, so the line hides. Called on quantity
+         * change and by Cart on every repaint.
+         */
+        syncFreeShip() {
+            const el = document.getElementById('product-free-ship-progress');
+            if (!el) return;
+            const cart = typeof Cart !== 'undefined' ? Cart : null;
+            const qtyInput = document.getElementById('qty-input');
+            let text = '';
+            if (cart && !cart.loading && this.product && qtyInput && document.getElementById('add-to-cart-btn')) {
+                const s = cart.serverSummary;
+                const threshold = Number(s && s.free_shipping_threshold) || this._freeShipThreshold;
+                const subtotal = s && s.subtotal != null ? Number(s.subtotal) : (cart.items.length ? NaN : 0);
+                const qty = Math.max(1, parseInt(qtyInput.value, 10) || 1);
+                const split = this._saleSplit();
+                const lineTotal = split
+                    ? SaleOffer.read(this.product).price * split.saleUnits + split.normalUnit * split.normalUnits
+                    : this._normalUnitAt(qty) * qty;
+                text = this.freeShipProgressText(threshold, subtotal, lineTotal);
+            }
+            el.textContent = text;
+            el.hidden = !text;
         },
 
         /** PURE: "1,000 pages" from `page_yield` (a string such as "1,000", or a number); '' when absent. */
@@ -1985,6 +2039,7 @@
             const vp = (typeof ValueProps !== 'undefined') ? await ValueProps.load() : { ok: false, error: 'ValueProps missing' };
             const ship = vp.ok ? ValueProps.freeShipping(vp.data) : null;
             el.dataset.valueProps = vp.ok ? 'ok' : 'unavailable';
+            this._freeShipThreshold = ship ? ship.threshold : null;
 
             const lines = [];
             // Points are printed only when the PRODUCT carries `reward_points`
@@ -3372,7 +3427,7 @@
             // path that moves it repaints the ladder. One call site each rather
             // than a single listener, because the decrease/increase buttons set
             // .value directly and never fire a `change` event.
-            const onQtyChanged = () => { this.syncVolumePricing(); this.syncPointsLine(); };
+            const onQtyChanged = () => { this.syncVolumePricing(); this.syncPointsLine(); this.syncFreeShip(); };
             document.getElementById('qty-decrease').addEventListener('click', () => {
                 if (qtyInput.value > 1) qtyInput.value = parseInt(qtyInput.value) - 1;
                 qtyIncreaseBtn.disabled = false;

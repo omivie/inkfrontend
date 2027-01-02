@@ -3457,6 +3457,7 @@ const Cart = {
         try { localStorage.setItem('cart_count', itemCount); } catch (e) { /* ignore */ }
 
         if (typeof CartDrawer !== 'undefined') CartDrawer.refresh();
+        if (typeof ProductPage !== 'undefined') ProductPage.syncFreeShip();
 
         // Only update summary section if on cart page
         if (!document.querySelector('.cart-page')) return;
@@ -4592,6 +4593,7 @@ const Cart = {
         }
 
         if (typeof CartDrawer !== 'undefined') CartDrawer.refresh();
+        if (typeof ProductPage !== 'undefined') ProductPage.syncFreeShip();
     },
 
     /**

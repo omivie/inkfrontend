@@ -112,7 +112,7 @@ const BACKEND_MIRROR = {
         'Consumer Guarantees Act 1993 are unaffected.',
     legalEntity:
         'InkCartridges.co.nz is operated by Office Consumables Ltd (NZBN 9429033934204, GST 94-509-459).',
-    copyright: '© 2026 Office Consumables Ltd. All rights reserved.',
+    copyright: `© ${new Date().getFullYear()} Office Consumables Ltd. All rights reserved.`,
 };
 
 test('§2 trademark / CGA disclaimer is byte-identical to the backend', () => {

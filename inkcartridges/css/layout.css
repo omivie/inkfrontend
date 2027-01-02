@@ -2273,6 +2273,27 @@
     line-height: 44px;
 }
 
+/* Phones: the links alone can be wider than the screen ("Toner Cartridges /
+   TN2445" ended at 532px of 390), so the one line scrolls sideways. */
+@media (max-width: 767.98px) {
+    .breadcrumb .breadcrumb__list {
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+    .breadcrumb .breadcrumb__list::-webkit-scrollbar { display: none; }
+}
+/* Touch: text links that stand alone get a 44px tap area, same look. */
+@media (pointer: coarse) {
+    .auth-form__forgot,
+    .search-alias-banner__link,
+    .guide-link > a,
+    .product-info__rating { position: relative; }
+    .auth-form__forgot::after,
+    .search-alias-banner__link::after,
+    .guide-link > a::after,
+    .product-info__rating::after { content: ""; position: absolute; inset: -14px 0; }
+}
+
 .breadcrumb__link {
     color: var(--color-text-light);
     transition: color var(--transition-fast);
